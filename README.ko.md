@@ -1,0 +1,214 @@
+# NewLife.Imaging - 순수 관리형 이미징 라이브러리
+
+![GitHub top language](https://img.shields.io/github/languages/top/newlifex/NewLife.Imaging?logo=github)
+![GitHub License](https://img.shields.io/github/license/NewLifeX/NewLife.Imaging?logo=github)
+![NuGet Downloads](https://img.shields.io/nuget/dt/NewLife.Imaging?logo=nuget)
+![NuGet](https://img.shields.io/nuget/v/NewLife.Imaging?logo=nuget)
+![NuGet prerelease](https://img.shields.io/nuget/vpre/NewLife.Imaging?label=dev%20nuget&logo=nuget)
+[![test](https://github.com/NewLifeX/NewLife.Imaging/actions/workflows/test.yml/badge.svg?branch=master)](https://github.com/NewLifeX/NewLife.Imaging/actions/workflows/test.yml)
+![locales](https://img.shields.io/badge/locales-11-2ea44f?logo=dotnet)
+![platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS%20%7C%20Android%20%7C%20iOS-blue)
+![arch](https://img.shields.io/badge/arch-AnyCPU-orange)
+[![contributors](https://img.shields.io/github/contributors/NewLifeX/NewLife.Imaging?logo=github)](https://github.com/NewLifeX/NewLife.Imaging/graphs/contributors)
+
+<!-- lang:start -->
+🌐 [English](README.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [Español](README.es.md) | [Deutsch](README.de.md) | [日本語](README.ja.md) | [Français](README.fr.md) | [Português](README.pt.md) | [Русский](README.ru.md) | [العربية](README.ar.md)
+<!-- lang:end -->
+
+> 이 번역은 [영어 버전](README.md)보다 늦을 수 있습니다.
+
+순수 관리형 .NET 이미징 기반 라이브러리입니다. JPEG, PNG, GIF, BMP, ICO, QOI, PNM 코덱, 픽셀 처리, 그리기 기본 요소와 메타데이터를 제공하며 기본적으로 네이티브 의존성이 없습니다.
+
+소스: https://github.com/NewLifeX/NewLife.Imaging  
+NuGet: `NewLife.Imaging`
+
+## 빠른 시작
+
+```bash
+dotnet add package NewLife.Imaging
+```
+
+```csharp
+using NewLife.Imaging;
+
+var frame = ImageFrame.Create(640, 480, PixelFormat.Rgb24);
+var row = frame.GetRowSpan(0);
+row[0] = 255;
+Console.WriteLine(ImageInfo.From(frame));
+
+// SIMD 브리지를 통해 JPEG, PNG, WebP 또는 AVIF 디코딩
+var photo = NewLife.Imaging.Codecs.ImageCodecs.Decode(File.ReadAllBytes("photo.jpg"));
+
+// 로그인 페이지용 캡차 생성
+var captcha = NewLife.Imaging.Drawing.CaptchaGenerator.Generate();
+File.WriteAllBytes("captcha.png", captcha.ToPng());
+```
+
+대상 프레임워크: `net45`, `netstandard2.0`, `netstandard2.1`, `net8.0`, `net10.0`.
+
+## 기능
+
+픽셀 모델, 코덱 계약, 픽셀 처리, 그리기 기본 요소와 순수 관리형 코덱을 제공합니다. JPEG, PNG, GIF, BMP, ICO, QOI, PNM은 메인 패키지에서 인코딩과 디코딩을 수행합니다. TIFF와 WebP 디코딩은 v1.1에서 제공될 예정입니다. 메타데이터는 EXIF 방향/DPI, PNG 텍스트 청크, JPEG 주석, 원시 ICC 프로필을 다룹니다.
+
+<details>
+<summary><b>이미지 코덱</b></summary>
+
+| 기능 | 제공 가치 |
+| --- | --- |
+| 이미지 프레임 모델 | 모든 NewLife 라이브러리가 공유하는 단일 평면 버퍼, 픽셀 형식, 스트라이드 규칙 |
+| 픽셀 형식 | Gray8, Rgb24, Bgr24, Rgba32, Bgra32와 명시적 바이트 레이아웃 |
+| 코덱 계약 | `IImageCodec`과 스레드 안전한 `ImageCodecs` 레지스트리로 확장자 및 매직 바이트 조회 |
+| JPEG, PNG, GIF, BMP, ICO, QOI, PNM | 순수 관리형 인코딩 및 디코딩 |
+| WebP, TIFF | 순수 관리형 인코딩 구현; TIFF는 비압축 기준 |
+| 형식 판별 | `FindByData`로 여섯 가지 형식의 매직 바이트 판별 |
+
+</details>
+
+<details>
+<summary><b>이미지 처리</b></summary>
+
+현재 구현됨: 픽셀 형식 변환, 최근접 이웃 및 쌍선형 보간 크기 조정, 자르기, 직각 회전, 뒤집기, 그레이스케일, Otsu 이진화, 밝기/대비 조정. 나머지 항목은 계획 중입니다.
+
+| 기능 | 제공 가치 |
+| --- | --- |
+| 픽셀 형식 변환 | 모델을 벗어나지 않고 RGB, BGR, RGBA, BGRA, 그레이스케일 간 변환 |
+| 크기 조정 및 자르기 | 최근접 이웃, 쌍선형, 쌍삼차, 영역 평균; 사각형 자르기와 캔버스 확장 |
+| 회전 및 뒤집기 | 직각 무손실 경로와 임의 각도 회전 |
+| 색상 조정 | 채널별 밝기, 대비, 채도, 감마 |
+| 그레이스케일 및 임계값 | 가중 그레이스케일, 고정 임계값, Otsu 이진화 |
+| 컨볼루션 | 평균/가우시안 블러, 샤프닝, Sobel 가장자리 검출 |
+| 알파 합성 | 사전 곱셈, 역 곱셈, 일반적인 Porter-Duff 모드 |
+| 히스토그램 및 양자화 | 자동 레벨, 평활화, 팔레트 양자화, 디더링 |
+
+</details>
+
+<details>
+<summary><b>그리기 기본 요소</b></summary>
+
+현재 구현됨: 캔버스 지우기와 채우기, Bresenham 직선, 사각형, 8x8 비트맵 텍스트, 이미지 블리팅, 캡차 생성. 나머지 항목은 계획 중입니다.
+
+| 기능 | 제공 가치 |
+| --- | --- |
+| 기본 도형 | 프레임에 직접 그리는 직선, 사각형, 원, 타원, 다각형 |
+| 앤티앨리어싱 | 선과 다각형 가장자리의 커버리지 기반 혼합 |
+| 비트맵 텍스트 | 내장 8x16 ASCII 글꼴, 확대/축소와 전경/배경색 지원 |
+| 이미지 합성 | 블리팅, 확대 그리기, 알파 블렌드, 불투명 덮어쓰기 |
+| 캡차 이미지 | 무작위 문자에 방해선과 잡음 점을 더해 관리자 로그인 페이지에 바로 사용 |
+| 클리핑 및 마스크 | 사각형 클립 영역과 단일 채널 마스크 |
+| 그라데이션 | 여러 색상 지점을 가진 선형 및 방사형 그라데이션 |
+
+</details>
+
+<details>
+<summary><b>메타데이터</b></summary>
+
+| 기능 | 제공 가치 |
+| --- | --- |
+| EXIF | 카메라, 시간, 노출, GPS 태그 읽기/쓰기 |
+| ICC 프로필 | 프로필 설명 읽기와 인코딩 시 원본 데이터 삽입 |
+| DPI 및 물리 크기 | 단위가 있는 가로/세로 해상도 |
+| 방향 | EXIF 방향을 읽어 픽셀 자동 회전 |
+| 애니메이션 정보 | GIF와 WebP의 프레임 지연, 반복 횟수, 처리 방법 |
+| 텍스트 청크 | PNG tEXt/zTXt/iTXt와 JPEG COM 마커 |
+
+</details>
+
+<details>
+<summary><b>어댑터</b></summary>
+
+| 기능 | 제공 가치 |
+| --- | --- |
+| System.Drawing | Windows 전용 레거시 코드를 위한 `Bitmap` ↔ `ImageFrame` 브리지 |
+| WPF, WinUI, Avalonia | 별도 패키지의 UI 비트맵 브리지 |
+| SkiaSharp | 기존 Skia 스택을 위한 `SKBitmap`, `SKImage` 브리지 |
+| 내장 코덱 | JPEG, PNG, GIF, BMP, ICO, QOI, PNM이 메인 패키지에 포함되며 타사 코덱 종속성이 없습니다 |
+| VideoFrame | NewLife.Video 리포지토리에서 구현된 비디오 프레임 어댑터 |
+| Office, Cube, Vision | 문서, 관리 사이트, 비전 파이프라인이 공유하는 픽셀 모델 |
+
+</details>
+
+## 생태계 지도
+
+NewLife는 독립적으로 버전이 관리되는 오픈소스 프로젝트의 계층형 생태계입니다. 아래 지도는 모든 NewLife 리포지토리에서 그대로 동일하게 공유되며, 각 프로젝트는 코드 리포지토리와 기본 NuGet 패키지로 연결됩니다.
+
+| 프로젝트 | 한 줄 소개 | 다운로드 |
+| --- | --- | --- |
+| **기반** | | |
+| [NewLife.Core](https://github.com/NewLifeX/X) | 로깅, 구성, 캐시, 네트워크, 직렬화, 스케줄링, APM 추적. | [![NuGet](https://img.shields.io/nuget/dt/NewLife.Core?style=flat-square&logo=nuget&label=downloads)](https://www.nuget.org/packages/NewLife.Core) |
+| [NewLife.XCode](https://github.com/NewLifeX/NewLife.XCode) | 데이터 미들웨어: 단일 테이블 수백억 건, 자동 분할 테이블, 읽기/쓰기 분리, 10여 종 데이터베이스 지원. | [![NuGet](https://img.shields.io/nuget/dt/NewLife.XCode?style=flat-square&logo=nuget&label=downloads)](https://www.nuget.org/packages/NewLife.XCode) |
+| [NewLife.Net](https://github.com/NewLifeX/NewLife.Net) | 고성능 네트워크 라이브러리: 단일 노드 177만 pps, 14.5 Gbps(TCP 1KB, 2026-10 실측), 400만 Tcp 장기 연결. | [![NuGet](https://img.shields.io/nuget/dt/NewLife.Net?style=flat-square&logo=nuget&label=downloads)](https://www.nuget.org/packages/NewLife.Net) |
+| [NewLife.Remoting](https://github.com/NewLifeX/NewLife.Remoting) | CS 애플리케이션과 IoT 장치를 위한 프로토콜 통신 및 RPC 프레임워크. | [![NuGet](https://img.shields.io/nuget/dt/NewLife.Remoting?style=flat-square&logo=nuget&label=downloads)](https://www.nuget.org/packages/NewLife.Remoting) |
+| [NewLife.Agent](https://github.com/NewLifeX/NewLife.Agent) | .NET 애플리케이션을 운영체제 데몬으로 설치: Windows 서비스와 Linux systemd. | [![NuGet](https://img.shields.io/nuget/dt/NewLife.Agent?style=flat-square&logo=nuget&label=downloads)](https://www.nuget.org/packages/NewLife.Agent) |
+| [NewLife.Templates](https://github.com/NewLifeX/NewLife.Zero) | 콘솔, Web, API, 서비스, 데이터, IoT용 `dotnet new` 프로젝트 템플릿. | [![NuGet](https://img.shields.io/nuget/dt/NewLife.Templates?style=flat-square&logo=nuget&label=downloads)](https://www.nuget.org/packages/NewLife.Templates) |
+| **데이터 및 메시징** | | |
+| [NewLife.Redis](https://github.com/NewLifeX/NewLife.Redis) | Redis 클라이언트: 마이크로초 수준 지연, 백만 수준 처리량, 메시지 큐 내장. | [![NuGet](https://img.shields.io/nuget/dt/NewLife.Redis?style=flat-square&logo=nuget&label=downloads)](https://www.nuget.org/packages/NewLife.Redis) |
+| [NewLife.RocketMQ](https://github.com/NewLifeX/NewLife.RocketMQ) | Apache RocketMQ와 알리바바 클라우드 메시지 큐를 지원하는 순수 관리형 RocketMQ 클라이언트. | [![NuGet](https://img.shields.io/nuget/dt/NewLife.RocketMQ?style=flat-square&logo=nuget&label=downloads)](https://www.nuget.org/packages/NewLife.RocketMQ) |
+| [NewLife.MQTT](https://github.com/NewLifeX/NewLife.MQTT) | MQTT 클라이언트와 서버, 알리바바 클라우드 IoT 연결 포함. | [![NuGet](https://img.shields.io/nuget/dt/NewLife.MQTT?style=flat-square&logo=nuget&label=downloads)](https://www.nuget.org/packages/NewLife.MQTT) |
+| [NewLife.NovaDb](https://github.com/NewLifeX/NewLife.NovaDb) | C# 하이브리드 데이터베이스: 임베디드/네트워크 두 모드, 관계형, 시계열, 메시지 큐, KV를 하나로. | [![NuGet](https://img.shields.io/nuget/dt/NewLife.NovaDb?style=flat-square&logo=nuget&label=downloads)](https://www.nuget.org/packages/NewLife.NovaDb) |
+| [NewLife.MySql](https://github.com/NewLifeX/NewLife.MySql) | NewLife 데이터 스택 위에 구축한 MySql 드라이버와 도우미 계층. | [![NuGet](https://img.shields.io/nuget/dt/NewLife.MySql?style=flat-square&logo=nuget&label=downloads)](https://www.nuget.org/packages/NewLife.MySql) |
+| [NewLife.TDengine](https://github.com/NewLifeX/NewLife.TDengine) | REST, WebSocket, 네이티브 RPC를 지원하는 순수 관리형 TDengine ADO.NET 드라이버입니다. 네이티브 의존성이 없습니다. | [![NuGet](https://img.shields.io/nuget/dt/NewLife.TDengine?style=flat-square&logo=nuget&label=downloads)](https://www.nuget.org/packages/NewLife.TDengine) |
+| [NewLife.Presto](https://github.com/NewLifeX/NewLife.Presto) | 서드파티 의존성 없이 XCode ORM과 연동되는 순수 C# Presto/Trino ADO.NET 드라이버입니다. | [![NuGet](https://img.shields.io/nuget/dt/NewLife.Presto?style=flat-square&logo=nuget&label=downloads)](https://www.nuget.org/packages/NewLife.Presto) |
+| **Web 및 분산** | | |
+| [NewLife.Cube](https://github.com/NewLifeX/NewLife.Cube) | 빠른 관리 플랫폼 프레임워크: 권한, SSO, OAuth 서버, CRUD 스캐폴딩. | [![NuGet](https://img.shields.io/nuget/dt/NewLife.Cube?style=flat-square&logo=nuget&label=downloads)](https://www.nuget.org/packages/NewLife.Cube) |
+| [NewLife.Cube.React](https://github.com/NewLifeX/NewLife.Cube.React) | Cube 프런트엔드 분리 예제입니다. WebAPI 백엔드 + Swagger와 React/Vue/Blazor 클라이언트를 제공합니다. | [![NuGet](https://img.shields.io/nuget/dt/NewLife.Cube.React?style=flat-square&logo=nuget&label=downloads)](https://www.nuget.org/packages/NewLife.Cube.React) |
+| [Stardust](https://github.com/NewLifeX/Stardust) | 분산 서비스 플랫폼: 노드 관리, APM, 구성 센터, 등록 센터, 배포 센터. | [![NuGet](https://img.shields.io/nuget/dt/NewLife.Stardust?style=flat-square&logo=nuget&label=downloads)](https://www.nuget.org/packages/NewLife.Stardust) |
+| [AntJob](https://github.com/NewLifeX/AntJob) | 샤딩, 재시도, 백필을 지원하는 분산 작업 및 실시간 데이터 스케줄링 플랫폼. | [![NuGet](https://img.shields.io/nuget/dt/NewLife.AntJob?style=flat-square&logo=nuget&label=downloads)](https://www.nuget.org/packages/NewLife.AntJob) |
+| **AI 및 비전** | | |
+| [NewLife.AI](https://github.com/NewLifeX/NewLife.AI) | 46개 LLM 공급자를 통합 연결하는 클라이언트와 바로 사용할 수 있는 ChatAI 웹 채팅 애플리케이션. | [![NuGet](https://img.shields.io/nuget/dt/NewLife.AI?style=flat-square&logo=nuget&label=downloads)](https://www.nuget.org/packages/NewLife.AI) |
+| [NewLife.Imaging](https://github.com/NewLifeX/NewLife.Imaging) | 순수 관리형 이미징 기반 라이브러리입니다. 픽셀 모델, 코덱 계약, 그리기, 메타데이터를 제공하며 네이티브 의존성이 없습니다. | — |
+| [NewLife.Vision](https://github.com/NewLifeX/NewLife.Vision) | OCR, 바코드, 객체 감지, 얼굴 인식을 NewLife.Imaging 위에 구축하는 비전 알고리즘 라이브러리입니다. | — |
+| [NewLife.ML](https://github.com/NewLifeX/NewLife.ML) | .NET용 표 형식 머신러닝입니다. 데이터베이스 테이블과 Excel 시트를 배포 가능한 예측·분류 모델로 바꿉니다. | — |
+| **산업 및 IoT** | | |
+| [NewLife.IoT](https://github.com/NewLifeX/NewLife.IoT) | 프로토콜 계약과 장치 추상을 정의하는 IoT 표준 라이브러리. | [![NuGet](https://img.shields.io/nuget/dt/NewLife.IoT?style=flat-square&logo=nuget&label=downloads)](https://www.nuget.org/packages/NewLife.IoT) |
+| [NewLife.Modbus](https://github.com/NewLifeX/NewLife.Modbus) | NewLife.IoT 기반으로 구현한 Modbus TCP/RTU/ASCII. | [![NuGet](https://img.shields.io/nuget/dt/NewLife.Modbus?style=flat-square&logo=nuget&label=downloads)](https://www.nuget.org/packages/NewLife.Modbus) |
+| [NewLife.Siemens](https://github.com/NewLifeX/NewLife.Siemens) | NewLife.IoT 기반으로 구현한 지멘스 PLC 프로토콜. | [![NuGet](https://img.shields.io/nuget/dt/NewLife.Siemens?style=flat-square&logo=nuget&label=downloads)](https://www.nuget.org/packages/NewLife.Siemens) |
+| [NewLife.Omron](https://github.com/NewLifeX/NewLife.Omron) | NewLife.IoT 기반으로 구현한 오므론 PLC 프로토콜. | [![NuGet](https://img.shields.io/nuget/dt/NewLife.Omron?style=flat-square&logo=nuget&label=downloads)](https://www.nuget.org/packages/NewLife.Omron) |
+| [NewLife.Melsec](https://github.com/NewLifeX/NewLife.Melsec) | NewLife.IoT 기반으로 구현한 미쓰비시 Melsec PLC 프로토콜. | [![NuGet](https://img.shields.io/nuget/dt/NewLife.Melsec?style=flat-square&logo=nuget&label=downloads)](https://www.nuget.org/packages/NewLife.Melsec) |
+| [NewLife.Schneider](https://github.com/NewLifeX/NewLife.Schneider) | Modbus TCP 기반 슈나이더 PLC 통신 드라이버입니다. | [![NuGet](https://img.shields.io/nuget/dt/NewLife.Schneider?style=flat-square&logo=nuget&label=downloads)](https://www.nuget.org/packages/NewLife.Schneider) |
+| [NewLife.OPC](https://github.com/NewLifeX/NewLife.OPC) | 산업 데이터 수집용 OPC 클라이언트. | — |
+| [NewLife.BACnet](https://github.com/NewLifeX/NewLife.BACnet) | BACnet 빌딩 자동화 프로토콜 스택. | [![NuGet](https://img.shields.io/nuget/dt/NewLife.BACnet?style=flat-square&logo=nuget&label=downloads)](https://www.nuget.org/packages/NewLife.BACnet) |
+| [NewLife.LoRa](https://github.com/NewLifeX/NewLife.LoRa) | 초저전력 장거리 IoT 통신 프로토콜 LoRaWAN입니다. | [![NuGet](https://img.shields.io/nuget/dt/NewLife.LoRa?style=flat-square&logo=nuget&label=downloads)](https://www.nuget.org/packages/NewLife.LoRa) |
+| [ZeroIoT](https://github.com/NewLifeX/ZeroIoT) | 게이트웨이와 장치 관리를 갖춘 경량 오픈소스 IoT 플랫폼. | — |
+| **차량 텔레매틱스** | | |
+| [NewLife.JT808](https://github.com/NewLifeX/NewLife.JT808) | JT/T 808 차량 위치 프로토콜: 70개 이상 메시지 본문, 2011/2013/2019 지원. | [![NuGet](https://img.shields.io/nuget/dt/NewLife.JT808?style=flat-square&logo=nuget&label=downloads)](https://www.nuget.org/packages/NewLife.JT808) |
+| [NewLife.JT809](https://github.com/NewLifeX/NewLife.JT809) | 운송 관리 부서를 위한 JT/T 809 플랫폼 간 프로토콜. | [![NuGet](https://img.shields.io/nuget/dt/NewLife.JT809?style=flat-square&logo=nuget&label=downloads)](https://www.nuget.org/packages/NewLife.JT809) |
+| [NewLife.JT1078](https://github.com/NewLifeX/NewLife.JT1078) | JT/T 1078 차량용 비디오: RTP 파싱, FLV/fMP4 리먹싱, 라이브 스트리밍. | [![NuGet](https://img.shields.io/nuget/dt/NewLife.JT1078?style=flat-square&logo=nuget&label=downloads)](https://www.nuget.org/packages/NewLife.JT1078) |
+| **도메인 컴포넌트** | | |
+| [NewLife.Office](https://github.com/NewLifeX/NewLife.Office) | Excel, Word, PPT, PDF 등 15개 이상 문서 형식을 하나의 패키지로. | [![NuGet](https://img.shields.io/nuget/dt/NewLife.Office?style=flat-square&logo=nuget&label=downloads)](https://www.nuget.org/packages/NewLife.Office) |
+| [NewLife.Audio](https://github.com/NewLifeX/NewLife.Audio) | 크로스 플랫폼 오디오: 코덱, 장치 IO, DSP, 컨테이너, 스트리밍. | [![NuGet](https://img.shields.io/nuget/dt/NewLife.Audio?style=flat-square&logo=nuget&label=downloads)](https://www.nuget.org/packages/NewLife.Audio) |
+| [NewLife.Video](https://github.com/NewLifeX/NewLife.Video) | 비디오 코덱, 컨테이너 형식, 프레임 처리, 스트리밍. | [![NuGet](https://img.shields.io/nuget/dt/NewLife.Video?style=flat-square&logo=nuget&label=downloads)](https://www.nuget.org/packages/NewLife.Video) |
+| [NewLife.Map](https://github.com/NewLifeX/NewLife.Map) | 바이두/고덕/텐센트/톈디투 지도 통합 인터페이스, 지오코딩과 좌표 변환 지원. | [![NuGet](https://img.shields.io/nuget/dt/NewLife.Map?style=flat-square&logo=nuget&label=downloads)](https://www.nuget.org/packages/NewLife.Map) |
+| [NewLife.IP](https://github.com/NewLifeX/NewLife.IP) | IPv4 위치 정보: 오프라인 메모리 매핑 데이터베이스와 온라인 API 이중 소스. | [![NuGet](https://img.shields.io/nuget/dt/NewLife.IP?style=flat-square&logo=nuget&label=downloads)](https://www.nuget.org/packages/NewLife.IP) |
+| [NewLife.Holiday](https://github.com/NewLifeX/NewLife.Holiday) | 중국 공휴일과 대체 근무일을 판별하는 라이브러리입니다. 연도별 공휴일 데이터와 음력 명절을 지원하며 완전히 오프라인으로 동작합니다. | [![NuGet](https://img.shields.io/nuget/dt/NewLife.Holiday?style=flat-square&logo=nuget&label=downloads)](https://www.nuget.org/packages/NewLife.Holiday) |
+| **도구 및 제품** | | |
+| [CrazyCoder](https://github.com/NewLifeX/XCoder) | 개발자 도구 모음: 네트워크, 시리얼 포트, 암호화, 정규식, Modbus, MQTT. | [![NuGet](https://img.shields.io/nuget/dt/NewLife.XCoder?style=flat-square&logo=nuget&label=downloads)](https://www.nuget.org/packages/NewLife.XCoder) |
+| [NewLife.UnitTest](https://github.com/NewLifeX/NewLife.UnitTest) | 단위 테스트 확장 라이브러리입니다. 테스트 기본 클래스, 데이터 기반 테스트, 의존성 주입 도우미를 제공합니다. | [![NuGet](https://img.shields.io/nuget/dt/NewLife.UnitTest?style=flat-square&logo=nuget&label=downloads)](https://www.nuget.org/packages/NewLife.UnitTest) |
+| [GitCandy](https://github.com/NewLifeX/GitCandy) | 셀프 호스팅 Git 소스 코드 관리 시스템. | — |
+| [LuckyClover](https://github.com/NewLifeX/LuckyClover) | 구버전 호스트에서 시작할 때 일치하는 .NET 런타임을 자동으로 설치합니다. | — |
+
+> 배지는 각 프로젝트의 기본 패키지를 나타냅니다. 테마, 확장, 위성 패키지는 해당 NuGet 페이지에서 확인하세요. 여기에 나열하지 않은 30여 개 패키지(FTP, Office 확장, 각종 프로토콜 드라이버 등)는 [NewLifeX 조직](https://github.com/NewLifeX)과 [newlifex.com](https://newlifex.com)에서 확인할 수 있습니다.
+
+## 문서
+
+| 문서 | 설명 |
+| --- | --- |
+| [요구 사항](Doc/需求文档.md) | 비전, 핵심 목표, 모듈 분할 |
+| [기능 목록](Doc/模块清单.md) | 구현, 테스트, 문서 상태 |
+| [아키텍처](Doc/架构设计.md) | 구조, 경계, 주요 설계 결정 |
+| [경쟁 분석](Doc/竞品分析.md) | ImageSharp, SkiaSharp, Magick.NET 등과 비교 |
+| [변경 기록](Doc/ChangeLog.md) | 버전 기록 |
+| [예제](Samples/ImagingDemo) | 실행 가능한 콘솔 예제 |
+
+## 기여
+
+이슈와 풀 리퀘스트를 환영합니다. 제출 전에 CI와 동일한 검사를 실행하세요:
+
+```bash
+dotnet build -c Release
+dotnet test -c Release
+pwsh -File Tools/Scripts/check-readmes.ps1
+```
+
+## 라이선스
+
+[MIT 라이선스](LICENSE)
