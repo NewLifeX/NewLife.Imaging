@@ -47,7 +47,7 @@ public sealed class BmpCodec : ImageCodec
     /// <param name="data">BMP 数据</param>
     /// <param name="options">解码选项</param>
     /// <returns>解码得到的图像帧</returns>
-    public override ImageFrame Decode(ReadOnlyMemory<Byte> data, ImageDecodeOptions options = null) => ApplyOptions(BmpDecoder.Decode(data), options);
+    public override ImageFrame Decode(ReadOnlyMemory<Byte> data, ImageDecodeOptions options = null) => ApplyOptions(BmpDecoder.Decode(data, options?.Format), options);
 
     /// <summary>读取 BMP 文件头信息</summary>
     /// <param name="data">BMP 数据</param>

@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+
 namespace NewLife.Imaging.Codecs.Bmp;
 
 /// <summary>BMP 解码器</summary>
@@ -5,9 +7,12 @@ namespace NewLife.Imaging.Codecs.Bmp;
 internal static class BmpDecoder
 {
     /// <summary>解码 BMP 数据</summary>
-    public static ImageFrame Decode(ReadOnlyMemory<Byte> data) => Decode(data.Span);
+    public static ImageFrame Decode(ReadOnlyMemory<Byte> data) => Decode(data.Span, null);
 
-    private static ImageFrame Decode(ReadOnlySpan<Byte> data)
+    /// <summary>解码 BMP 数据，可指定目标像素格式以避免二次转换</summary>
+    public static ImageFrame Decode(ReadOnlyMemory<Byte> data, PixelFormat? target) => Decode(data.Span, target);
+
+    private static ImageFrame Decode(ReadOnlySpan<Byte> data, PixelFormat? target)
     {
         if (data.Length < 26 || data[0] != 'B' || data[1] != 'M') throw new InvalidDataException("Not a BMP file.");
 
@@ -103,7 +108,10 @@ internal static class BmpDecoder
         }
 
         var hasAlpha = bitCount == 32 && (alphaMask != 0 || compression == 6 || HasAlpha(data, pixelOffset, width, height));
-        var frame = new ImageFrame(width, height, hasAlpha ? PixelFormat.Rgba32 : PixelFormat.Rgb24);
+        // 24 位与 32 位可直接写目标 32 位格式，省掉 RGB/灰度中间帧与整图转换
+        var direct = target is PixelFormat.Rgba32 or PixelFormat.Bgra32 && bitCount is 24 or 32;
+        var format = direct ? target.Value : hasAlpha ? PixelFormat.Rgba32 : PixelFormat.Rgb24;
+        var frame = new ImageFrame(width, height, format);
         var rowBytes = ((width * bitCount + 31) / 32) * 4;
         var stride = frame.Stride;
         var pixels = frame.GetPixelSpan();
@@ -160,16 +168,40 @@ internal static class BmpDecoder
 
                 case 24:
                 {
-                    for (var x = 0; x < width; x++)
+                    if (frame.Format == PixelFormat.Rgba32)
                     {
-                        var offset = source + x * 3;
-                        WriteRgb(pixels, destination, x, data[offset + 2], data[offset + 1], data[offset]);
+                        var dst = MemoryMarshal.Cast<Byte, UInt32>(pixels.Slice(destination, width * 4));
+                        for (var x = 0; x < width; x++)
+                        {
+                            var offset = source + x * 3;
+                            dst[x] = (UInt32)data[offset + 2] | (UInt32)data[offset + 1] << 8 | (UInt32)data[offset] << 16 | 0xFF000000u;
+                        }
+                    }
+                    else if (frame.Format == PixelFormat.Bgra32)
+                    {
+                        var dst = MemoryMarshal.Cast<Byte, UInt32>(pixels.Slice(destination, width * 4));
+                        for (var x = 0; x < width; x++)
+                        {
+                            var offset = source + x * 3;
+                            dst[x] = (UInt32)data[offset] | (UInt32)data[offset + 1] << 8 | (UInt32)data[offset + 2] << 16 | 0xFF000000u;
+                        }
+                    }
+                    else
+                    {
+                        for (var x = 0; x < width; x++)
+                        {
+                            var offset = source + x * 3;
+                            WriteRgb(pixels, destination, x, data[offset + 2], data[offset + 1], data[offset]);
+                        }
                     }
                     break;
                 }
 
                 case 32:
                 {
+                    var packedTarget = frame.Format is PixelFormat.Rgba32 or PixelFormat.Bgra32;
+                    var dst = packedTarget ? MemoryMarshal.Cast<Byte, UInt32>(pixels.Slice(destination, width * 4)) : default;
+                    var rgba = frame.Format == PixelFormat.Rgba32;
                     for (var x = 0; x < width; x++)
                     {
                         var offset = source + x * 4;
@@ -180,13 +212,11 @@ internal static class BmpDecoder
                         var a = alphaMask != 0 ? Extract(value, alphaMask) : data[offset + 3];
                         if (alphaMask == 0 && !hasAlpha) a = 255;
 
-                        if (frame.Format == PixelFormat.Rgba32)
+                        if (packedTarget)
                         {
-                            var pixel = destination + x * 4;
-                            pixels[pixel] = r;
-                            pixels[pixel + 1] = g;
-                            pixels[pixel + 2] = b;
-                            pixels[pixel + 3] = a;
+                            dst[x] = rgba
+                                ? (UInt32)r | (UInt32)g << 8 | (UInt32)b << 16 | (UInt32)a << 24
+                                : (UInt32)b | (UInt32)g << 8 | (UInt32)r << 16 | (UInt32)a << 24;
                         }
                         else
                         {

@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace NewLife.Imaging.Codecs.Pnm;
@@ -7,9 +8,12 @@ namespace NewLife.Imaging.Codecs.Pnm;
 internal static class PnmDecoder
 {
     /// <summary>解码 Netpbm 数据</summary>
-    public static ImageFrame Decode(ReadOnlyMemory<Byte> data) => Decode(data.Span);
+    public static ImageFrame Decode(ReadOnlyMemory<Byte> data) => Decode(data.Span, null);
 
-    private static ImageFrame Decode(ReadOnlySpan<Byte> data)
+    /// <summary>解码 Netpbm 数据，可指定目标像素格式以避免二次转换</summary>
+    public static ImageFrame Decode(ReadOnlyMemory<Byte> data, PixelFormat? target) => Decode(data.Span, target);
+
+    private static ImageFrame Decode(ReadOnlySpan<Byte> data, PixelFormat? target)
     {
         if (data.Length < 2 || data[0] != 'P' || data[1] < '1' || data[1] > '7') throw new InvalidDataException("Not a Netpbm file.");
 
@@ -40,10 +44,10 @@ internal static class PnmDecoder
                 return DecodePbmRaw(ref reader, width, height);
             case "P5":
                 reader.SkipOneWhitespace();
-                return DecodePgmRaw(ref reader, width, height, maxValue);
+                return DecodePgmRaw(ref reader, width, height, maxValue, target);
             case "P6":
                 reader.SkipOneWhitespace();
-                return DecodePpmRaw(ref reader, width, height, maxValue);
+                return DecodePpmRaw(ref reader, width, height, maxValue, target);
             default:
                 throw new NotSupportedException($"Netpbm format {magic} is not supported.");
         }
@@ -147,39 +151,71 @@ internal static class PnmDecoder
         return frame;
     }
 
-    private static ImageFrame DecodePgmRaw(ref PnmReader reader, Int32 width, Int32 height, Int32 maxValue)
+    private static ImageFrame DecodePgmRaw(ref PnmReader reader, Int32 width, Int32 height, Int32 maxValue, PixelFormat? target)
     {
-        var frame = new ImageFrame(width, height, PixelFormat.Gray8);
         if (maxValue == 255)
         {
+            if (target == PixelFormat.Rgba32)
+            {
+                var rgba = new ImageFrame(width, height, PixelFormat.Rgba32);
+                for (var y = 0; y < height; y++)
+                {
+                    var source = reader.ReadSpan(width);
+                    var dst = MemoryMarshal.Cast<Byte, UInt32>(rgba.GetRowSpan(y));
+                    for (var x = 0; x < width; x++) dst[x] = source[x] * 0x010101u | 0xFF000000u;
+                }
+
+                return rgba;
+            }
+
+            var frame = new ImageFrame(width, height, PixelFormat.Gray8);
             for (var y = 0; y < height; y++) reader.ReadExactly(frame.GetRowSpan(y).Slice(0, width));
             return frame;
         }
 
+        var result = new ImageFrame(width, height, PixelFormat.Gray8);
         var table = BuildScaleTable(maxValue);
         for (var y = 0; y < height; y++)
         {
-            var row = frame.GetRowSpan(y);
+            var row = result.GetRowSpan(y);
             for (var x = 0; x < width; x++) row[x] = table[reader.ReadSample(maxValue)];
         }
 
-        return frame;
+        return result;
     }
 
-    private static ImageFrame DecodePpmRaw(ref PnmReader reader, Int32 width, Int32 height, Int32 maxValue)
+    private static ImageFrame DecodePpmRaw(ref PnmReader reader, Int32 width, Int32 height, Int32 maxValue, PixelFormat? target)
     {
-        var frame = new ImageFrame(width, height, PixelFormat.Rgb24);
         if (maxValue == 255)
         {
+            if (target == PixelFormat.Rgba32)
+            {
+                var rgba = new ImageFrame(width, height, PixelFormat.Rgba32);
+                for (var y = 0; y < height; y++)
+                {
+                    var source = reader.ReadSpan(width * 3);
+                    var dst = MemoryMarshal.Cast<Byte, UInt32>(rgba.GetRowSpan(y));
+                    for (var x = 0; x < width; x++)
+                    {
+                        var o = x * 3;
+                        dst[x] = (UInt32)source[o] | (UInt32)source[o + 1] << 8 | (UInt32)source[o + 2] << 16 | 0xFF000000u;
+                    }
+                }
+
+                return rgba;
+            }
+
+            var frame = new ImageFrame(width, height, PixelFormat.Rgb24);
             var length = width * 3;
             for (var y = 0; y < height; y++) reader.ReadExactly(frame.GetRowSpan(y).Slice(0, length));
             return frame;
         }
 
+        var result = new ImageFrame(width, height, PixelFormat.Rgb24);
         var table = BuildScaleTable(maxValue);
         for (var y = 0; y < height; y++)
         {
-            var row = frame.GetRowSpan(y);
+            var row = result.GetRowSpan(y);
             for (var x = 0; x < width; x++)
             {
                 var offset = x * 3;
@@ -189,7 +225,7 @@ internal static class PnmDecoder
             }
         }
 
-        return frame;
+        return result;
     }
 
     /// <summary>为 0~maxValue 建立缩放查表，避免逐采样点做整数除法</summary>
@@ -313,6 +349,16 @@ internal static class PnmDecoder
             if (_position + destination.Length > _data.Length) throw new InvalidDataException("The Netpbm data is truncated.");
             _data.Slice(_position, destination.Length).CopyTo(destination);
             _position += destination.Length;
+        }
+
+        /// <summary>直接暴露下一段只读数据，供解码器零拷贝转换</summary>
+        public ReadOnlySpan<Byte> ReadSpan(Int32 length)
+        {
+            if (_position + length > _data.Length) throw new InvalidDataException("The Netpbm data is truncated.");
+            var span = _data.Slice(_position, length);
+            _position += length;
+
+            return span;
         }
 
         public Int32 ReadSample(Int32 maxValue)

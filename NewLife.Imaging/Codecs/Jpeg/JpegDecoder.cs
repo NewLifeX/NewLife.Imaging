@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 #if NET8_0_OR_GREATER
 using System.Runtime.Intrinsics;
 #endif
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace NewLife.Imaging.Codecs.Jpeg;
@@ -19,9 +20,12 @@ internal static class JpegDecoder
     private static readonly Byte[] _photoshopPrefix = Encoding.ASCII.GetBytes("Photoshop 3.0\0");
 
     /// <summary>解码 JPEG 数据</summary>
-    public static ImageFrame Decode(ReadOnlyMemory<Byte> data, IProgress<ImageProgress> progress = null) => Decode(data.Span, progress);
+    public static ImageFrame Decode(ReadOnlyMemory<Byte> data, IProgress<ImageProgress> progress = null) => Decode(data.Span, progress, null);
 
-    private static ImageFrame Decode(ReadOnlySpan<Byte> data, IProgress<ImageProgress> progress)
+    /// <summary>解码 JPEG 数据，可指定目标像素格式</summary>
+    public static ImageFrame Decode(ReadOnlyMemory<Byte> data, PixelFormat? target, IProgress<ImageProgress> progress = null) => Decode(data.Span, progress, target);
+
+    private static ImageFrame Decode(ReadOnlySpan<Byte> data, IProgress<ImageProgress> progress, PixelFormat? target)
     {
         if (data.Length < 2 || data[0] != 0xFF || data[1] != 0xD8) throw new InvalidDataException("Not a JPEG file.");
 
@@ -95,7 +99,7 @@ internal static class JpegDecoder
 
         if (state.Progressive) FinalizeProgressive(state);
 
-        return CreateFrame(state);
+        return CreateFrame(state, target);
     }
 
     /// <summary>读取 JPEG 文件头信息</summary>
@@ -868,7 +872,7 @@ internal static class JpegDecoder
         JpegDct.Inverse(coefficients, component.Plane, component.PlaneWidth, component.PlaneHeight, blockX, blockY);
     }
 
-    private static ImageFrame CreateFrame(JpegState state)
+    private static ImageFrame CreateFrame(JpegState state, PixelFormat? targetFormat)
     {
         var width = state.Width;
         var height = state.Height;
@@ -899,7 +903,9 @@ internal static class JpegDecoder
 
         if (state.Components.Count == 3)
         {
-            var frame = new ImageFrame(width, height, PixelFormat.Rgb24);
+            var rgbaTarget = targetFormat == PixelFormat.Rgba32;
+            var frame = new ImageFrame(width, height, rgbaTarget ? PixelFormat.Rgba32 : PixelFormat.Rgb24);
+            var pixels32 = rgbaTarget ? MemoryMarshal.Cast<Byte, UInt32>(frame.GetPixelSpan()) : default;
             var ySampler = new PlaneSampler(state.Components[0], state.MaxH, state.MaxV, width);
             var cbSampler = new PlaneSampler(state.Components[1], state.MaxH, state.MaxV, width);
             var crSampler = new PlaneSampler(state.Components[2], state.MaxH, state.MaxV, width);
@@ -921,6 +927,7 @@ internal static class JpegDecoder
                     crSampler.ReadRow(y, crLine);
 
                     var row = frame.GetRowSpan(y);
+                    var row32 = rgbaTarget ? pixels32.Slice(y * width, width) : default;
                     var offset = 0;
                     var x = 0;
 #if NET8_0_OR_GREATER
@@ -954,12 +961,20 @@ internal static class JpegDecoder
                         Vector256.StoreUnsafe(gv, ref green[0]);
                         Vector256.StoreUnsafe(bv, ref blue[0]);
 
-                        for (var k = 0; k < 8; k++)
+                        if (rgbaTarget)
                         {
-                            row[offset] = (Byte)red[k];
-                            row[offset + 1] = (Byte)green[k];
-                            row[offset + 2] = (Byte)blue[k];
-                            offset += 3;
+                            for (var k = 0; k < 8; k++)
+                                row32[x + k] = (UInt32)red[k] | (UInt32)green[k] << 8 | (UInt32)blue[k] << 16 | 0xFF000000u;
+                        }
+                        else
+                        {
+                            for (var k = 0; k < 8; k++)
+                            {
+                                row[offset] = (Byte)red[k];
+                                row[offset + 1] = (Byte)green[k];
+                                row[offset + 2] = (Byte)blue[k];
+                                offset += 3;
+                            }
                         }
                     }
 #endif
@@ -976,7 +991,11 @@ internal static class JpegDecoder
                         var b = Clamp(luma + ((_cbToB[cb] + 32768) >> 16));
 
                         // 三个通道打包成 32 位一次写入，最后一个像素可能越过行尾，单独处理
-                        if (x < lastPixel && offset + 4 <= row.Length)
+                        if (rgbaTarget)
+                        {
+                            row32[x] = (UInt32)r | (UInt32)g << 8 | (UInt32)b << 16 | 0xFF000000u;
+                        }
+                        else if (x < lastPixel && offset + 4 <= row.Length)
                         {
                             var packed = (UInt32)r | ((UInt32)g << 8) | ((UInt32)b << 16);
                             Unsafe.WriteUnaligned(ref row[offset], packed);
