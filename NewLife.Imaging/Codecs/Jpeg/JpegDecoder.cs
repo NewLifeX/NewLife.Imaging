@@ -915,6 +915,19 @@ internal static class JpegDecoder
             var yRow = ArrayPool<Int32>.Shared.Rent(width);
             var cbRow = ArrayPool<Int32>.Shared.Rent(width);
             var crRow = ArrayPool<Int32>.Shared.Rent(width);
+#if NET8_0_OR_GREATER
+            // 暂存区与常量向量放在行循环外，避免逐行重复分配栈空间
+            Span<Int32> red = stackalloc Int32[8];
+            Span<Int32> green = stackalloc Int32[8];
+            Span<Int32> blue = stackalloc Int32[8];
+            var crR = Vector256.Create(91881);
+            var cbG = Vector256.Create(22554);
+            var crG = Vector256.Create(46802);
+            var cbB = Vector256.Create(116130);
+            var half = Vector256.Create(32768);
+            var center = Vector256.Create(128);
+            var upper = Vector256.Create(255);
+#endif
             try
             {
                 for (var y = 0; y < height; y++)
@@ -931,18 +944,6 @@ internal static class JpegDecoder
                     var offset = 0;
                     var x = 0;
 #if NET8_0_OR_GREATER
-                    // 8 像素一组向量化定点转换，标量尾段处理余数
-                    Span<Int32> red = stackalloc Int32[8];
-                    Span<Int32> green = stackalloc Int32[8];
-                    Span<Int32> blue = stackalloc Int32[8];
-                    var crR = Vector256.Create(91881);
-                    var cbG = Vector256.Create(22554);
-                    var crG = Vector256.Create(46802);
-                    var cbB = Vector256.Create(116130);
-                    var half = Vector256.Create(32768);
-                    var center = Vector256.Create(128);
-                    var upper = Vector256.Create(255);
-
                     for (; x <= width - 8; x += 8)
                     {
                         var luma = Vector256.LoadUnsafe(ref lumaRow[x]);
