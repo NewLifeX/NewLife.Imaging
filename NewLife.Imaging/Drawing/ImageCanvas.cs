@@ -191,8 +191,19 @@ public sealed partial class ImageCanvas
     /// <param name="color">颜色，32 位格式按 Alpha 混合</param>
     /// <param name="scale">字符放大倍数，1 表示 8x8 原始大小</param>
     /// <returns>文本占用的宽度与高度（像素），文本为空时均为 0</returns>
-    /// <remarks>使用 <see cref="BitmapFont"/> 内置 8x8 点阵字体，等宽排版。</remarks>
-    public (Int32 Width, Int32 Height) DrawText(String text, Int32 x, Int32 y, ImageColor color, Int32 scale = 1) => DrawTextCore(text, x, y, color, scale, null);
+    /// <remarks>使用 <see cref="BitmapFont"/> 内置 8x8 点阵字体，等宽排版；需要 8x16 字形时用 scaleX=1、scaleY=2。</remarks>
+    public (Int32 Width, Int32 Height) DrawText(String text, Int32 x, Int32 y, ImageColor color, Int32 scale = 1) => DrawTextCore(text, x, y, color, scale, scale, null);
+
+    /// <summary>按横向与纵向不同倍数绘制文本</summary>
+    /// <param name="text">文本，支持 \n 换行</param>
+    /// <param name="x">左上角 X 坐标</param>
+    /// <param name="y">左上角 Y 坐标</param>
+    /// <param name="color">文字颜色</param>
+    /// <param name="scaleX">横向放大倍数，1 表示 8 像素宽</param>
+    /// <param name="scaleY">纵向放大倍数，2 表示 16 像素高</param>
+    /// <returns>文本占用的宽度与高度（像素）</returns>
+    public (Int32 Width, Int32 Height) DrawText(String text, Int32 x, Int32 y, ImageColor color, Int32 scaleX, Int32 scaleY) =>
+        DrawTextCore(text, x, y, color, scaleX, scaleY, null);
 
     /// <summary>绘制带背景色的文本</summary>
     /// <param name="text">文本，支持 \n 换行</param>
@@ -203,16 +214,29 @@ public sealed partial class ImageCanvas
     /// <param name="background">每个字符格的背景色</param>
     /// <returns>文本占用的宽度与高度（像素）</returns>
     public (Int32 Width, Int32 Height) DrawText(String text, Int32 x, Int32 y, ImageColor color, Int32 scale, ImageColor background) =>
-        DrawTextCore(text, x, y, color, scale, background);
+        DrawTextCore(text, x, y, color, scale, scale, background);
 
-    private (Int32 Width, Int32 Height) DrawTextCore(String text, Int32 x, Int32 y, ImageColor color, Int32 scale, ImageColor? background)
+    /// <summary>按横向与纵向不同倍数绘制带背景色的文本</summary>
+    /// <param name="text">文本，支持 \n 换行</param>
+    /// <param name="x">左上角 X 坐标</param>
+    /// <param name="y">左上角 Y 坐标</param>
+    /// <param name="color">文字颜色</param>
+    /// <param name="scaleX">横向放大倍数</param>
+    /// <param name="scaleY">纵向放大倍数</param>
+    /// <param name="background">每个字符格的背景色</param>
+    /// <returns>文本占用的宽度与高度（像素）</returns>
+    public (Int32 Width, Int32 Height) DrawText(String text, Int32 x, Int32 y, ImageColor color, Int32 scaleX, Int32 scaleY, ImageColor background) =>
+        DrawTextCore(text, x, y, color, scaleX, scaleY, background);
+
+    private (Int32 Width, Int32 Height) DrawTextCore(String text, Int32 x, Int32 y, ImageColor color, Int32 scaleX, Int32 scaleY, ImageColor? background)
     {
         if (text == null) throw new ArgumentNullException(nameof(text));
-        if (scale <= 0) throw new ArgumentOutOfRangeException(nameof(scale), scale, "Scale must be positive");
+        if (scaleX <= 0) throw new ArgumentOutOfRangeException(nameof(scaleX), scaleX, "ScaleX must be positive");
+        if (scaleY <= 0) throw new ArgumentOutOfRangeException(nameof(scaleY), scaleY, "ScaleY must be positive");
         if (text.Length == 0) return (0, 0);
 
-        var charWidth = BitmapFont.CharWidth * scale;
-        var charHeight = BitmapFont.CharHeight * scale;
+        var charWidth = BitmapFont.CharWidth * scaleX;
+        var charHeight = BitmapFont.CharHeight * scaleY;
         var cursorX = x;
         var cursorY = y;
         var maxWidth = 0;
@@ -244,11 +268,11 @@ public sealed partial class ImageCanvas
                 {
                     if ((mask & (0x80 >> col)) == 0) continue;
 
-                    var px = cursorX + col * scale;
-                    var py = cursorY + row * scale;
-                    for (var sy = 0; sy < scale; sy++)
+                    var px = cursorX + col * scaleX;
+                    var py = cursorY + row * scaleY;
+                    for (var sy = 0; sy < scaleY; sy++)
                     {
-                        for (var sx = 0; sx < scale; sx++)
+                        for (var sx = 0; sx < scaleX; sx++)
                             SetPixel(pixels, px + sx, py + sy, color);
                     }
                 }
