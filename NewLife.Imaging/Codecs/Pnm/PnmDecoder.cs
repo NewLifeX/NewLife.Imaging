@@ -1,0 +1,376 @@
+using System.Text;
+
+namespace NewLife.Imaging.Codecs.Pnm;
+
+/// <summary>Netpbm 解码器</summary>
+/// <remarks>支持 PBM/PGM/PPM 的 ASCII 与二进制形式，以及 PAM（P7）。</remarks>
+internal static class PnmDecoder
+{
+    /// <summary>解码 Netpbm 数据</summary>
+    public static ImageFrame Decode(ReadOnlyMemory<Byte> data) => Decode(data.Span);
+
+    private static ImageFrame Decode(ReadOnlySpan<Byte> data)
+    {
+        if (data.Length < 2 || data[0] != 'P' || data[1] < '1' || data[1] > '7') throw new InvalidDataException("Not a Netpbm file.");
+
+        var reader = new PnmReader(data);
+        var magic = reader.ReadToken();
+        if (magic.Length != 2) throw new InvalidDataException("Invalid Netpbm magic.");
+
+        if (magic == "P7") return DecodePam(ref reader);
+
+        var width = reader.ReadInt();
+        var height = reader.ReadInt();
+        if (width <= 0 || height <= 0) throw new InvalidDataException("The Netpbm dimensions are invalid.");
+        if ((Int64)width * height * 4 > Int32.MaxValue) throw new InvalidDataException("The Netpbm image is too large.");
+
+        var maxValue = magic is "P1" or "P4" ? 1 : reader.ReadInt();
+        if (maxValue <= 0 || maxValue > 65535) throw new InvalidDataException("The Netpbm maximum value is invalid.");
+
+        switch (magic)
+        {
+            case "P1":
+                return DecodePbmAscii(ref reader, width, height);
+            case "P2":
+                return DecodePgmAscii(ref reader, width, height, maxValue);
+            case "P3":
+                return DecodePpmAscii(ref reader, width, height, maxValue);
+            case "P4":
+                reader.SkipOneWhitespace();
+                return DecodePbmRaw(ref reader, width, height);
+            case "P5":
+                reader.SkipOneWhitespace();
+                return DecodePgmRaw(ref reader, width, height, maxValue);
+            case "P6":
+                reader.SkipOneWhitespace();
+                return DecodePpmRaw(ref reader, width, height, maxValue);
+            default:
+                throw new NotSupportedException($"Netpbm format {magic} is not supported.");
+        }
+    }
+
+    /// <summary>读取 Netpbm 文件头信息</summary>
+    public static Boolean TryReadInfo(ReadOnlySpan<Byte> span, out ImageFileInfo info)
+    {
+        info = null;
+        if (span.Length < 2 || span[0] != 'P' || span[1] < '1' || span[1] > '7') return false;
+
+        try
+        {
+            var reader = new PnmReader(span);
+            var magic = reader.ReadToken();
+            if (magic == "P7")
+            {
+                var pam = ReadPamHeader(ref reader);
+                if (pam.Width <= 0 || pam.Height <= 0) return false;
+
+                info = new ImageFileInfo(pam.Width, pam.Height, "PNM", 1, pam.MaxValue > 255 ? 16 : 8, 1);
+                return true;
+            }
+
+            var width = reader.ReadInt();
+            var height = reader.ReadInt();
+            var maxValue = magic is "P1" or "P4" ? 1 : reader.ReadInt();
+            if (width <= 0 || height <= 0 || maxValue <= 0) return false;
+
+            info = new ImageFileInfo(width, height, "PNM", 1, maxValue > 255 ? 16 : 8, 1);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static ImageFrame DecodePbmAscii(ref PnmReader reader, Int32 width, Int32 height)
+    {
+        var frame = new ImageFrame(width, height, PixelFormat.Gray8);
+        for (var y = 0; y < height; y++)
+        {
+            var row = frame.GetRowSpan(y);
+            for (var x = 0; x < width; x++) row[x] = reader.ReadInt() == 0 ? (Byte)255 : (Byte)0;
+        }
+
+        return frame;
+    }
+
+    private static ImageFrame DecodePgmAscii(ref PnmReader reader, Int32 width, Int32 height, Int32 maxValue)
+    {
+        var frame = new ImageFrame(width, height, PixelFormat.Gray8);
+        for (var y = 0; y < height; y++)
+        {
+            var row = frame.GetRowSpan(y);
+            for (var x = 0; x < width; x++) row[x] = Scale(reader.ReadInt(), maxValue);
+        }
+
+        return frame;
+    }
+
+    private static ImageFrame DecodePpmAscii(ref PnmReader reader, Int32 width, Int32 height, Int32 maxValue)
+    {
+        var frame = new ImageFrame(width, height, PixelFormat.Rgb24);
+        for (var y = 0; y < height; y++)
+        {
+            var row = frame.GetRowSpan(y);
+            for (var x = 0; x < width; x++)
+            {
+                var offset = x * 3;
+                row[offset] = Scale(reader.ReadInt(), maxValue);
+                row[offset + 1] = Scale(reader.ReadInt(), maxValue);
+                row[offset + 2] = Scale(reader.ReadInt(), maxValue);
+            }
+        }
+
+        return frame;
+    }
+
+    private static ImageFrame DecodePbmRaw(ref PnmReader reader, Int32 width, Int32 height)
+    {
+        var frame = new ImageFrame(width, height, PixelFormat.Gray8);
+        var rowBytes = (width + 7) / 8;
+        for (var y = 0; y < height; y++)
+        {
+            var row = frame.GetRowSpan(y);
+            for (var b = 0; b < rowBytes; b++)
+            {
+                var value = reader.ReadByte();
+                for (var bit = 0; bit < 8; bit++)
+                {
+                    var x = b * 8 + bit;
+                    if (x >= width) break;
+
+                    row[x] = ((value >> (7 - bit)) & 1) == 0 ? (Byte)255 : (Byte)0;
+                }
+            }
+        }
+
+        return frame;
+    }
+
+    private static ImageFrame DecodePgmRaw(ref PnmReader reader, Int32 width, Int32 height, Int32 maxValue)
+    {
+        var frame = new ImageFrame(width, height, PixelFormat.Gray8);
+        for (var y = 0; y < height; y++)
+        {
+            var row = frame.GetRowSpan(y);
+            for (var x = 0; x < width; x++) row[x] = Scale(reader.ReadSample(maxValue), maxValue);
+        }
+
+        return frame;
+    }
+
+    private static ImageFrame DecodePpmRaw(ref PnmReader reader, Int32 width, Int32 height, Int32 maxValue)
+    {
+        var frame = new ImageFrame(width, height, PixelFormat.Rgb24);
+        for (var y = 0; y < height; y++)
+        {
+            var row = frame.GetRowSpan(y);
+            for (var x = 0; x < width; x++)
+            {
+                var offset = x * 3;
+                row[offset] = Scale(reader.ReadSample(maxValue), maxValue);
+                row[offset + 1] = Scale(reader.ReadSample(maxValue), maxValue);
+                row[offset + 2] = Scale(reader.ReadSample(maxValue), maxValue);
+            }
+        }
+
+        return frame;
+    }
+
+    private static ImageFrame DecodePam(ref PnmReader reader)
+    {
+        var pam = ReadPamHeader(ref reader);
+        if (pam.Width <= 0 || pam.Height <= 0) throw new InvalidDataException("The PAM dimensions are invalid.");
+        if (pam.Depth is < 1 or > 4) throw new NotSupportedException($"PAM with {pam.Depth} channels is not supported.");
+
+        var format = pam.Depth switch
+        {
+            1 => PixelFormat.Gray8,
+            2 => PixelFormat.Rgba32,
+            3 => PixelFormat.Rgb24,
+            _ => PixelFormat.Rgba32,
+        };
+        var frame = new ImageFrame(pam.Width, pam.Height, format);
+
+        for (var y = 0; y < pam.Height; y++)
+        {
+            var row = frame.GetRowSpan(y);
+            for (var x = 0; x < pam.Width; x++)
+            {
+                if (format == PixelFormat.Gray8)
+                {
+                    row[x] = Scale(reader.ReadSample(pam.MaxValue), pam.MaxValue);
+                }
+                else if (format == PixelFormat.Rgb24)
+                {
+                    var offset = x * 3;
+                    row[offset] = Scale(reader.ReadSample(pam.MaxValue), pam.MaxValue);
+                    row[offset + 1] = Scale(reader.ReadSample(pam.MaxValue), pam.MaxValue);
+                    row[offset + 2] = Scale(reader.ReadSample(pam.MaxValue), pam.MaxValue);
+                }
+                else
+                {
+                    var offset = x * 4;
+                    var gray = Scale(reader.ReadSample(pam.MaxValue), pam.MaxValue);
+                    var alpha = Scale(reader.ReadSample(pam.MaxValue), pam.MaxValue);
+                    if (pam.Depth == 2)
+                    {
+                        row[offset] = gray;
+                        row[offset + 1] = gray;
+                        row[offset + 2] = gray;
+                        row[offset + 3] = alpha;
+                    }
+                    else
+                    {
+                        row[offset] = gray;
+                        row[offset + 1] = Scale(reader.ReadSample(pam.MaxValue), pam.MaxValue);
+                        row[offset + 2] = Scale(reader.ReadSample(pam.MaxValue), pam.MaxValue);
+                        row[offset + 3] = alpha;
+                    }
+                }
+            }
+        }
+
+        return frame;
+    }
+
+    private static PamHeader ReadPamHeader(ref PnmReader reader)
+    {
+        var width = 0;
+        var height = 0;
+        var depth = 1;
+        var maxValue = 255;
+
+        while (true)
+        {
+            var line = reader.ReadLine();
+            if (line == null) throw new InvalidDataException("The PAM header is truncated.");
+            if (line.StartsWith("ENDHDR", StringComparison.Ordinal)) break;
+            if (line.Length == 0 || line[0] == '#') continue;
+
+            var parts = line.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length < 2) continue;
+
+            switch (parts[0])
+            {
+                case "WIDTH": width = Int32.Parse(parts[1]); break;
+                case "HEIGHT": height = Int32.Parse(parts[1]); break;
+                case "DEPTH": depth = Int32.Parse(parts[1]); break;
+                case "MAXVAL": maxValue = Int32.Parse(parts[1]); break;
+            }
+        }
+
+        return new PamHeader(width, height, depth, maxValue);
+    }
+
+    private static Byte Scale(Int32 value, Int32 maxValue)
+    {
+        if (maxValue == 255) return (Byte)Math.Min(255, Math.Max(0, value));
+
+        return (Byte)Math.Min(255, Math.Max(0, (value * 255 + maxValue / 2) / maxValue));
+    }
+
+    private ref struct PnmReader
+    {
+        private readonly ReadOnlySpan<Byte> _data;
+        private Int32 _position;
+
+        public PnmReader(ReadOnlySpan<Byte> data) => _data = data;
+
+        public Byte ReadByte()
+        {
+            if (_position >= _data.Length) throw new InvalidDataException("The Netpbm data is truncated.");
+            return _data[_position++];
+        }
+
+        public Int32 ReadSample(Int32 maxValue)
+        {
+            if (maxValue <= 255) return ReadByte();
+
+            var high = ReadByte();
+            var low = ReadByte();
+            return high << 8 | low;
+        }
+
+        public void Skip(Int32 count) => _position += count;
+
+        public void SkipOneWhitespace()
+        {
+            if (_position < _data.Length && IsWhitespace(_data[_position])) _position++;
+        }
+
+        public String ReadToken()
+        {
+            SkipWhitespaceAndComments();
+            if (_position >= _data.Length) return null;
+
+            var start = _position;
+            while (_position < _data.Length && !IsWhitespace(_data[_position]) && _data[_position] != '#') _position++;
+
+            return EncodingCompat.GetString(Encoding.ASCII, _data.Slice(start, _position - start));
+        }
+
+        public Int32 ReadInt()
+        {
+            var token = ReadToken();
+            if (token == null) throw new InvalidDataException("The Netpbm header is truncated.");
+
+            return Int32.Parse(token);
+        }
+
+        public String ReadLine()
+        {
+            if (_position >= _data.Length) return null;
+
+            var start = _position;
+            while (_position < _data.Length && _data[_position] != '\n') _position++;
+            var end = _position;
+            if (_position < _data.Length) _position++;
+
+            if (end > start && _data[end - 1] == '\r') end--;
+            return EncodingCompat.GetString(Encoding.ASCII, _data.Slice(start, end - start));
+        }
+
+        private void SkipWhitespaceAndComments()
+        {
+            while (_position < _data.Length)
+            {
+                var value = _data[_position];
+                if (IsWhitespace(value))
+                {
+                    _position++;
+                    continue;
+                }
+
+                if (value == '#')
+                {
+                    while (_position < _data.Length && _data[_position] != '\n') _position++;
+                    continue;
+                }
+
+                break;
+            }
+        }
+
+        private static Boolean IsWhitespace(Byte value) => value is (Byte)' ' or (Byte)'\t' or (Byte)'\r' or (Byte)'\n' or (Byte)'\f';
+    }
+
+    private readonly struct PamHeader
+    {
+        public readonly Int32 Width;
+        public readonly Int32 Height;
+        public readonly Int32 Depth;
+        public readonly Int32 MaxValue;
+
+        public PamHeader(Int32 width, Int32 height, Int32 depth, Int32 maxValue)
+        {
+            Width = width;
+            Height = height;
+            Depth = depth;
+            MaxValue = maxValue;
+        }
+    }
+}
+
+
+
