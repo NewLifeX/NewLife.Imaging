@@ -1,3 +1,5 @@
+using System.Buffers;
+using NewLife.Data;
 using NewLife.Imaging.Processing;
 
 namespace NewLife.Imaging.Codecs;
@@ -103,6 +105,65 @@ public static class ImageCodecs
     /// <param name="format">目标像素格式</param>
     /// <returns>解码后的图像帧</returns>
     public static ImageFrame Decode(ReadOnlyMemory<Byte> data, PixelFormat format) => Decode(data, new ImageDecodeOptions { Format = format });
+
+    /// <summary>按数据特征识别格式并解码，输出像素由池化数据包承载</summary>
+    /// <param name="data">图像数据</param>
+    /// <param name="options">解码选项；<see cref="ImageDecodeOptions.OutputBuffer"/> 会被忽略</param>
+    /// <returns>图像帧租约；释放租约即归还像素内存</returns>
+    /// <remarks>
+    /// 先用文件头推算目标格式所需的字节数，再用 <see cref="OwnerPacket"/> 租用缓冲解码，
+    /// 解码器可直接写入该缓冲时不会再分配输出数组。头部不可读或尺寸异常时退化为普通解码，
+    /// 返回的帧自带数组，释放租约无副作用。
+    /// </remarks>
+    public static ImageFrameLease DecodeOwned(ReadOnlyMemory<Byte> data, ImageDecodeOptions options = null)
+    {
+        var format = options?.Format ?? PixelFormat.Rgba32;
+        var length = 0L;
+        if (TryReadInfo(data.Span, out var info) && info != null && info.Width > 0 && info.Height > 0)
+            length = (Int64)info.Width * info.Height * format.GetBytesPerPixel();
+
+        if (length is <= 0 or > Int32.MaxValue)
+        {
+            var plain = Decode(data, options);
+
+            return new ImageFrameLease(plain, new FixedMemoryOwner(plain.Data));
+        }
+
+        var packet = new OwnerPacket((Int32)length);
+        try
+        {
+            var frame = Decode(data, CopyWithBuffer(options, format, packet.GetMemory()));
+
+            return new ImageFrameLease(frame, new ImageMemory.PacketMemoryOwner(packet));
+        }
+        catch
+        {
+            packet.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>复制解码选项并替换输出缓冲</summary>
+    private static ImageDecodeOptions CopyWithBuffer(ImageDecodeOptions options, PixelFormat format, Memory<Byte> buffer) => new()
+    {
+        Format = format,
+        MaxPixels = options?.MaxPixels ?? 0,
+        MaxFrames = options?.MaxFrames ?? 0,
+        ApplyOrientation = options?.ApplyOrientation ?? false,
+        Region = options?.Region,
+        ScaleDenominator = options?.ScaleDenominator ?? 1,
+        Pool = options?.Pool,
+        Progress = options?.Progress,
+        OutputBuffer = buffer,
+    };
+
+    /// <summary>包装帧自带数组的所有者，释放时无操作</summary>
+    private sealed class FixedMemoryOwner(Memory<Byte> memory) : IMemoryOwner<Byte>
+    {
+        public Memory<Byte> Memory => memory;
+
+        public void Dispose() { }
+    }
 
     /// <summary>从流异步解码</summary>
     /// <param name="stream">图像流</param>

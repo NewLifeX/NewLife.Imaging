@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Runtime.InteropServices;
+using NewLife.Data;
 
 namespace NewLife.Imaging;
 
@@ -66,6 +67,21 @@ public static class ImageMemory
         return LeaseFrame(AllocatePooled(length, pool), width, height, format, stride);
     }
 
+    /// <summary>用 NewLife 数据包租用像素缓冲区并创建图像帧，释放租约时归还数据包</summary>
+    /// <param name="width">宽度（像素）</param>
+    /// <param name="height">高度（像素）</param>
+    /// <param name="format">像素格式</param>
+    /// <param name="stride">行跨度（字节），小于等于 0 时按紧密排列计算</param>
+    /// <returns>图像帧租约</returns>
+    /// <remarks><see cref="OwnerPacket"/> 自带引用计数与切片共享，适合需要把帧像素在多个租约间传递的场景。</remarks>
+    public static ImageFrameLease RentPacketFrame(Int32 width, Int32 height, PixelFormat format, Int32 stride = 0)
+    {
+        var length = ImageFrame.GetBufferLength(width, height, format, ref stride);
+        var packet = new OwnerPacket(length);
+
+        return LeaseFrame(new PacketMemoryOwner(packet), width, height, format, stride);
+    }
+
     /// <summary>包装已有内存所有者并创建图像帧，释放租约时一并释放所有者</summary>
     /// <param name="owner">像素内存所有者，可为托管数组、池化、非托管或映射视图</param>
     /// <param name="width">宽度（像素）</param>
@@ -80,6 +96,14 @@ public static class ImageMemory
         var frame = new ImageFrame(width, height, format, stride, owner.Memory);
 
         return new ImageFrameLease(frame, owner);
+    }
+
+    /// <summary>把 NewLife 数据包适配为像素内存所有者，释放时归还数据包</summary>
+    internal sealed class PacketMemoryOwner(IOwnerPacket packet) : IMemoryOwner<Byte>
+    {
+        public Memory<Byte> Memory => packet.GetMemory();
+
+        public void Dispose() => packet.Dispose();
     }
 
     /// <summary>托管数组内存所有者，释放时仅断开引用</summary>

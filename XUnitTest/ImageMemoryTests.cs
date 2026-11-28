@@ -26,6 +26,36 @@ public class ImageMemoryTests
     }
 
     [Fact]
+    [DisplayName("DecodeOwned_像素由数据包承载_释放即归还")]
+    public void DecodeOwnedUsesPacket()
+    {
+        var source = ImageFrame.Create(12, 9, PixelFormat.Rgba32);
+        for (var y = 0; y < 9; y++)
+        {
+            var row = source.GetRowSpan(y);
+            for (var x = 0; x < row.Length; x++) row[x] = (Byte)(x * 11 + y * 5);
+        }
+
+        var png = new PngCodec().Encode(source);
+        var expected = ImageCodecs.Decode(png, new ImageDecodeOptions { Format = PixelFormat.Rgba32 });
+
+        var lease = ImageCodecs.DecodeOwned(png, new ImageDecodeOptions { Format = PixelFormat.Rgba32 });
+        try
+        {
+            Assert.False(lease.IsDisposed);
+            // 输出帧直接落在租约的数据包内存上
+            Assert.True(lease.Frame.Data.Equals(lease.Owner.Memory.Slice(0, lease.Frame.Data.Length)));
+            Assert.Equal(expected.GetPixelSpan().ToArray(), lease.Frame.GetPixelSpan().ToArray());
+        }
+        finally
+        {
+            lease.Dispose();
+        }
+
+        Assert.True(lease.IsDisposed);
+    }
+
+    [Fact]
     [DisplayName("解码输出缓冲_长度足够时直接包装调用方缓冲")]
     public void DecodeUsesOutputBuffer()
     {
