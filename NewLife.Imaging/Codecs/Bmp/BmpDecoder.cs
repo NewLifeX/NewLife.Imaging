@@ -1,5 +1,7 @@
 using System.Runtime.InteropServices;
 
+using NewLife.Imaging.Processing;
+
 namespace NewLife.Imaging.Codecs.Bmp;
 
 /// <summary>BMP 解码器</summary>
@@ -168,23 +170,12 @@ internal static class BmpDecoder
 
                 case 24:
                 {
-                    if (frame.Format == PixelFormat.Rgba32)
+                    if (frame.Format is PixelFormat.Rgba32 or PixelFormat.Bgra32)
                     {
-                        var dst = MemoryMarshal.Cast<Byte, UInt32>(pixels.Slice(destination, width * 4));
-                        for (var x = 0; x < width; x++)
-                        {
-                            var offset = source + x * 3;
-                            dst[x] = (UInt32)data[offset + 2] | (UInt32)data[offset + 1] << 8 | (UInt32)data[offset] << 16 | 0xFF000000u;
-                        }
-                    }
-                    else if (frame.Format == PixelFormat.Bgra32)
-                    {
-                        var dst = MemoryMarshal.Cast<Byte, UInt32>(pixels.Slice(destination, width * 4));
-                        for (var x = 0; x < width; x++)
-                        {
-                            var offset = source + x * 3;
-                            dst[x] = (UInt32)data[offset] | (UInt32)data[offset + 1] << 8 | (UInt32)data[offset + 2] << 16 | 0xFF000000u;
-                        }
+                        // BGR 三字节 → BGRX/RGBA 四字节，SSSE3 一次展开 4 个像素
+                        var source24 = data.Slice(source, width * 3);
+                        var target24 = pixels.Slice(destination, width * 4);
+                        ImageProcessor.ExpandToFourChannels(source24, target24, frame.Format == PixelFormat.Rgba32);
                     }
                     else
                     {

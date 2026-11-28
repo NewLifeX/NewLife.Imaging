@@ -1,5 +1,6 @@
 using System.Buffers;
 using NewLife.Imaging.Codecs.Bmp;
+using NewLife.Imaging.Processing;
 
 namespace NewLife.Imaging.Codecs;
 
@@ -159,9 +160,18 @@ public sealed class BmpCodec : ImageCodec
         {
             for (var y = height - 1; y >= 0; y--)
             {
+                var span = writer.GetSpan(rowSize);
+                if (!keepAlpha && frame.Format is PixelFormat.Rgba32 or PixelFormat.Bgra32)
+                {
+                    // 四通道帧直接压成 BGR，省掉整行 RGBA 复制与逐像素拆分
+                    ImageProcessor.NarrowToThreeChannels(frame.GetRowSpan(y), span, frame.Format == PixelFormat.Rgba32);
+                    span.Slice(width * 3, rowSize - width * 3).Clear();
+                    writer.Advance(rowSize);
+                    continue;
+                }
+
                 ImageFrameRgb.ReadRowRgba(frame, y, row);
 
-                var span = writer.GetSpan(rowSize);
                 span[..rowSize].Clear();
                 for (var x = 0; x < width; x++)
                 {

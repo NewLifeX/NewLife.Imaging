@@ -93,33 +93,13 @@ public static partial class ImageProcessor
         }
     }
 
-    private static void RgbToRgba(ReadOnlySpan<Byte> s, Span<Byte> d)
-    {
-        var dst = MemoryMarshal.Cast<Byte, UInt32>(d);
-        for (Int32 x = 0, o = 0; x < dst.Length; x++, o += 3)
-            dst[x] = (UInt32)s[o] | (UInt32)s[o + 1] << 8 | (UInt32)s[o + 2] << 16 | 0xFF000000u;
-    }
+    private static void RgbToRgba(ReadOnlySpan<Byte> s, Span<Byte> d) => ExpandToFourChannels(s, d, false);
 
-    private static void BgrToRgba(ReadOnlySpan<Byte> s, Span<Byte> d)
-    {
-        var dst = MemoryMarshal.Cast<Byte, UInt32>(d);
-        for (Int32 x = 0, o = 0; x < dst.Length; x++, o += 3)
-            dst[x] = (UInt32)s[o + 2] | (UInt32)s[o + 1] << 8 | (UInt32)s[o] << 16 | 0xFF000000u;
-    }
+    private static void BgrToRgba(ReadOnlySpan<Byte> s, Span<Byte> d) => ExpandToFourChannels(s, d, true);
 
-    private static void RgbToBgra(ReadOnlySpan<Byte> s, Span<Byte> d)
-    {
-        var dst = MemoryMarshal.Cast<Byte, UInt32>(d);
-        for (Int32 x = 0, o = 0; x < dst.Length; x++, o += 3)
-            dst[x] = (UInt32)s[o + 2] | (UInt32)s[o + 1] << 8 | (UInt32)s[o] << 16 | 0xFF000000u;
-    }
+    private static void RgbToBgra(ReadOnlySpan<Byte> s, Span<Byte> d) => ExpandToFourChannels(s, d, true);
 
-    private static void BgrToBgra(ReadOnlySpan<Byte> s, Span<Byte> d)
-    {
-        var dst = MemoryMarshal.Cast<Byte, UInt32>(d);
-        for (Int32 x = 0, o = 0; x < dst.Length; x++, o += 3)
-            dst[x] = (UInt32)s[o] | (UInt32)s[o + 1] << 8 | (UInt32)s[o + 2] << 16 | 0xFF000000u;
-    }
+    private static void BgrToBgra(ReadOnlySpan<Byte> s, Span<Byte> d) => ExpandToFourChannels(s, d, false);
 
     private static void RgbaToBgra(ReadOnlySpan<Byte> s, Span<Byte> d)
     {

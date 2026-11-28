@@ -1,6 +1,8 @@
 using System.Runtime.InteropServices;
 using System.Text;
 
+using NewLife.Imaging.Processing;
+
 namespace NewLife.Imaging.Codecs.Pnm;
 
 /// <summary>Netpbm 解码器</summary>
@@ -194,12 +196,7 @@ internal static class PnmDecoder
                 for (var y = 0; y < height; y++)
                 {
                     var source = reader.ReadSpan(width * 3);
-                    var dst = MemoryMarshal.Cast<Byte, UInt32>(rgba.GetRowSpan(y));
-                    for (var x = 0; x < width; x++)
-                    {
-                        var o = x * 3;
-                        dst[x] = (UInt32)source[o] | (UInt32)source[o + 1] << 8 | (UInt32)source[o + 2] << 16 | 0xFF000000u;
-                    }
+                    ImageProcessor.ExpandToFourChannels(source, rgba.GetRowSpan(y), false);
                 }
 
                 return rgba;
