@@ -255,6 +255,23 @@ public class EncoderFormatTests
     }
 
     [Fact]
+    [DisplayName("GIF 编码选项可输出隔行帧")]
+    public void GifOptionsSelectInterlaced()
+    {
+        var frame = TestImages.CreateSolid(17, 13, PixelFormat.Rgba32, 20, 40, 60);
+        var data = new GifCodec().Encode(frame, new GifEncodeOptions { Interlaced = true });
+
+        var globalPacked = data[10];
+        var paletteSize = 3 * (1 << ((globalPacked & 7) + 1));
+        var descriptor = 13 + paletteSize;
+        Assert.Equal(0x2C, data[descriptor]);
+        Assert.NotEqual(0, data[descriptor + 9] & 0x40);
+
+        var decoded = new GifCodec().Decode(data);
+        Assert.Equal(TestImages.ToRgb24(frame), TestImages.ToRgb24(decoded));
+    }
+
+    [Fact]
     [DisplayName("JPEG 灰度图只写亮度分量")]
     public void JpegGrayUsesSingleComponent()
     {
