@@ -1,0 +1,1126 @@
+using System.Buffers;
+using System.Runtime.CompilerServices;
+#if NET8_0_OR_GREATER
+using System.Runtime.Intrinsics;
+#endif
+using System.Text;
+
+namespace NewLife.Imaging.Codecs.Jpeg;
+
+/// <summary>JPEG 解码器</summary>
+/// <remarks>
+/// 支持 baseline 顺序 JPEG：灰度/YCbCr、4:4:4/4:2:2/4:2:0、标准/自定义 Huffman 表、重启间隔。
+/// 渐进式与扩展顺序暂不支持；CMYK/YCCK 已支持。
+/// </remarks>
+internal static class JpegDecoder
+{
+    private static readonly Byte[] _exifPrefix = [0x45, 0x78, 0x69, 0x66, 0, 0];
+    private static readonly Byte[] _xmpPrefix = Encoding.ASCII.GetBytes("http://ns.adobe.com/xap/1.0/\0");
+    private static readonly Byte[] _photoshopPrefix = Encoding.ASCII.GetBytes("Photoshop 3.0\0");
+
+    /// <summary>解码 JPEG 数据</summary>
+    public static ImageFrame Decode(ReadOnlyMemory<Byte> data) => Decode(data.Span);
+
+    private static ImageFrame Decode(ReadOnlySpan<Byte> data)
+    {
+        if (data.Length < 2 || data[0] != 0xFF || data[1] != 0xD8) throw new InvalidDataException("Not a JPEG file.");
+
+        var state = new JpegState();
+        var position = 2;
+
+        while (position < data.Length)
+        {
+            var marker = ReadMarker(data, ref position);
+            if (marker == 0xD9) break;
+            if (marker == 0x00 || marker == 0x01 || marker is >= 0xD0 and <= 0xD7) continue;
+
+            if (position + 2 > data.Length) throw new InvalidDataException("The JPEG marker is truncated.");
+            var length = ReadU16(data, position);
+            if (length < 2 || position + length > data.Length) throw new InvalidDataException("The JPEG segment length is invalid.");
+
+            var payload = data.Slice(position + 2, length - 2);
+            switch (marker)
+            {
+                case 0xDB:
+                    ParseDqt(state, payload);
+                    break;
+
+                case 0xC0:
+                    ParseSof(state, payload, false);
+                    break;
+
+                case 0xC1:
+                    ParseSof(state, payload, false);
+                    throw new NotSupportedException("Extended sequential JPEG is not supported yet.");
+
+                case 0xC2:
+                    ParseSof(state, payload, true);
+                    throw new NotSupportedException("Progressive JPEG is not supported yet.");
+
+                case 0xC4:
+                    ParseDht(state, payload);
+                    break;
+
+                case 0xDD:
+                    if (payload.Length >= 2) state.RestartInterval = ReadU16(payload, 0);
+                    break;
+
+                case 0xEE:
+                    if (payload.Length >= 12 && payload[0] == 'A' && payload[1] == 'd' && payload[2] == 'o' && payload[3] == 'b' && payload[4] == 'e')
+                    {
+                        state.Adobe = true;
+                        state.AdobeTransform = payload[11];
+                    }
+                    break;
+
+                case 0xDA:
+                {
+                    var scan = ParseSos(state, payload);
+                    var entropyStart = position + length;
+                    var entropyEnd = FindNextMarker(data, entropyStart);
+                    DecodeScan(state, data, entropyStart, entropyEnd, scan);
+                    position = entropyEnd;
+                    continue;
+                }
+            }
+
+            position += length;
+        }
+
+        if (state.Width <= 0 || state.Height <= 0 || state.Components.Count == 0)
+            throw new InvalidDataException("The JPEG frame header is missing.");
+
+        return CreateFrame(state);
+    }
+
+    /// <summary>读取 JPEG 文件头信息</summary>
+    public static Boolean TryReadInfo(ReadOnlySpan<Byte> span, out ImageFileInfo info)
+    {
+        info = null;
+        if (span.Length < 2 || span[0] != 0xFF || span[1] != 0xD8) return false;
+
+        var data = span;
+        var position = 2;
+        var width = 0;
+        var height = 0;
+        var precision = 8;
+        var orientation = 1;
+        var dpiX = 0d;
+        var dpiY = 0d;
+
+        while (position < data.Length)
+        {
+            var marker = ReadMarker(data, ref position);
+            if (marker == 0xD9 || marker == 0xDA) break;
+
+            if (position + 2 > data.Length) break;
+            var length = ReadU16(data, position);
+            if (length < 2 || position + length > data.Length) break;
+
+            var payload = data.Slice(position + 2, length - 2);
+            if (marker is 0xC0 or 0xC1 or 0xC2 or 0xC3)
+            {
+                if (payload.Length < 6) break;
+
+                precision = payload[0];
+                height = ReadU16(payload, 1);
+                width = ReadU16(payload, 3);
+            }
+            else if (marker == 0xE1)
+            {
+                ParseExif(payload, ref orientation, ref dpiX, ref dpiY);
+            }
+            else if (marker == 0xE0)
+            {
+                ParseJfif(payload, ref dpiX, ref dpiY);
+            }
+
+            position += length;
+        }
+
+        if (width <= 0 || height <= 0) return false;
+
+        info = new ImageFileInfo(width, height, "JPEG", 1, precision, orientation, dpiX, dpiY);
+        return true;
+    }
+
+    /// <summary>读取 JPEG 元数据</summary>
+    public static Boolean TryReadMetadata(ReadOnlySpan<Byte> span, out ImageMetadata metadata)
+    {
+        metadata = null;
+        if (span.Length < 2 || span[0] != 0xFF || span[1] != 0xD8) return false;
+
+        var data = span;
+        var result = new ImageMetadata();
+        var orientation = 1;
+        var dpiX = 0d;
+        var dpiY = 0d;
+        var icc = new SortedDictionary<Int32, Byte[]>();
+        var position = 2;
+
+        while (position < data.Length)
+        {
+            var marker = ReadMarker(data, ref position);
+            if (marker == 0xD9 || marker == 0xDA) break;
+
+            if (position + 2 > data.Length) break;
+            var length = ReadU16(data, position);
+            if (length < 2 || position + length > data.Length) break;
+
+            var payload = data.Slice(position + 2, length - 2);
+            switch (marker)
+            {
+                case 0xE0:
+                    ParseJfif(payload, ref dpiX, ref dpiY);
+                    break;
+                case 0xE1:
+                    if (StartsWith(payload, _exifPrefix))
+                    {
+                        result.Exif = payload.Slice(_exifPrefix.Length).ToArray();
+                        ParseExif(payload, ref orientation, ref dpiX, ref dpiY);
+                    }
+                    else if (StartsWith(payload, _xmpPrefix))
+                    {
+                        result.Xmp = payload.Slice(_xmpPrefix.Length).ToArray();
+                    }
+                    break;
+                case 0xE2:
+                    ParseIcc(payload, icc);
+                    break;
+                case 0xED:
+                    if (StartsWith(payload, _photoshopPrefix)) result.Iptc = payload.Slice(_photoshopPrefix.Length).ToArray();
+                    break;
+                case 0xFE:
+                    result.Comment = Encoding.UTF8.GetString(payload.ToArray());
+                    break;
+            }
+
+            position += length;
+        }
+
+        result.Orientation = orientation;
+        result.DpiX = dpiX;
+        result.DpiY = dpiY;
+        if (icc.Count > 0)
+        {
+            using var profile = new MemoryStream();
+            foreach (var chunk in icc.Values) profile.Write(chunk, 0, chunk.Length);
+            result.IccProfile = profile.ToArray();
+        }
+
+        metadata = result;
+        return true;
+    }
+
+    private static Boolean StartsWith(ReadOnlySpan<Byte> data, ReadOnlySpan<Byte> prefix)
+    {
+        if (data.Length < prefix.Length) return false;
+
+        for (var i = 0; i < prefix.Length; i++)
+        {
+            if (data[i] != prefix[i]) return false;
+        }
+
+        return true;
+    }
+
+    private static void ParseIcc(ReadOnlySpan<Byte> payload, SortedDictionary<Int32, Byte[]> chunks)
+    {
+        if (payload.Length < 14) return;
+        if (payload[0] != 'I' || payload[1] != 'C' || payload[2] != 'C' || payload[3] != '_' ||
+            payload[4] != 'P' || payload[5] != 'R' || payload[6] != 'O' || payload[7] != 'F' ||
+            payload[8] != 'I' || payload[9] != 'L' || payload[10] != 'E' || payload[11] != 0) return;
+
+        var sequence = payload[12];
+        var data = new Byte[payload.Length - 14];
+        payload.Slice(14).CopyTo(data);
+
+        if (!chunks.ContainsKey(sequence)) chunks[sequence] = data;
+    }
+
+    private static void ParseJfif(ReadOnlySpan<Byte> payload, ref Double dpiX, ref Double dpiY)
+    {
+        if (payload.Length < 12 || payload[0] != 'J' || payload[1] != 'F' || payload[2] != 'I' || payload[3] != 'F' || payload[4] != 0) return;
+
+        var units = payload[7];
+        var x = ReadU16(payload, 8);
+        var y = ReadU16(payload, 10);
+        if (x <= 0 || y <= 0) return;
+
+        if (units == 1)
+        {
+            dpiX = x;
+            dpiY = y;
+        }
+        else if (units == 2)
+        {
+            dpiX = x * 2.54;
+            dpiY = y * 2.54;
+        }
+    }
+
+    private static void ParseExif(ReadOnlySpan<Byte> payload, ref Int32 orientation, ref Double dpiX, ref Double dpiY)
+    {
+        if (payload.Length < 14 || payload[0] != 'E' || payload[1] != 'x' || payload[2] != 'i' || payload[3] != 'f' || payload[4] != 0 || payload[5] != 0) return;
+
+        var tiff = payload.Slice(6);
+        var little = tiff[0] == 'I' && tiff[1] == 'I';
+        var big = tiff[0] == 'M' && tiff[1] == 'M';
+        if (!little && !big) return;
+        if (ReadU16(tiff, 2, little) != 42) return;
+
+        var ifdOffset = (Int32)ReadU32(tiff, 4, little);
+        if (ifdOffset < 0 || ifdOffset + 2 > tiff.Length) return;
+
+        var count = ReadU16(tiff, ifdOffset, little);
+        var position = ifdOffset + 2;
+        Double? xResolution = null;
+        Double? yResolution = null;
+        var unit = 2;
+
+        for (var i = 0; i < count && position + 12 <= tiff.Length; i++)
+        {
+            var tag = ReadU16(tiff, position, little);
+            var value = ReadU32(tiff, position + 8, little);
+
+            switch (tag)
+            {
+                case 0x0112:
+                    orientation = ReadU16(tiff, position + 8, little);
+                    break;
+
+                case 0x011A:
+                    xResolution = ReadRational(tiff, (Int32)value, little);
+                    break;
+
+                case 0x011B:
+                    yResolution = ReadRational(tiff, (Int32)value, little);
+                    break;
+
+                case 0x0128:
+                    unit = ReadU16(tiff, position + 8, little);
+                    break;
+            }
+
+            position += 12;
+        }
+
+        if (xResolution.HasValue && yResolution.HasValue && xResolution.Value > 0 && yResolution.Value > 0)
+        {
+            dpiX = xResolution.Value;
+            dpiY = yResolution.Value;
+            if (unit == 3)
+            {
+                dpiX *= 2.54;
+                dpiY *= 2.54;
+            }
+        }
+    }
+
+    private static Double ReadRational(ReadOnlySpan<Byte> data, Int32 offset, Boolean little)
+    {
+        if (offset < 0 || offset + 8 > data.Length) return 0;
+
+        var numerator = ReadU32(data, offset, little);
+        var denominator = ReadU32(data, offset + 4, little);
+        if (denominator == 0) return 0;
+
+        return (Double)numerator / denominator;
+    }
+
+    private static Int32 ReadU16(ReadOnlySpan<Byte> data, Int32 offset, Boolean little) =>
+        little ? data[offset] | data[offset + 1] << 8 : data[offset] << 8 | data[offset + 1];
+
+    private static UInt32 ReadU32(ReadOnlySpan<Byte> data, Int32 offset, Boolean little) =>
+        little
+            ? (UInt32)(data[offset] | data[offset + 1] << 8 | data[offset + 2] << 16 | data[offset + 3] << 24)
+            : (UInt32)(data[offset] << 24 | data[offset + 1] << 16 | data[offset + 2] << 8 | data[offset + 3]);
+
+    private static Int32 ReadMarker(ReadOnlySpan<Byte> data, ref Int32 position)
+    {
+        while (position < data.Length)
+        {
+            if (data[position] != 0xFF)
+            {
+                position++;
+                continue;
+            }
+
+            while (position < data.Length && data[position] == 0xFF) position++;
+            if (position >= data.Length) return 0xD9;
+
+            var marker = data[position++];
+            if (marker == 0x00) continue;
+
+            return marker;
+        }
+
+        return 0xD9;
+    }
+
+    private static Int32 ReadU16(ReadOnlySpan<Byte> data, Int32 offset) => (data[offset] << 8) | data[offset + 1];
+
+    private static void ParseDqt(JpegState state, ReadOnlySpan<Byte> payload)
+    {
+        var position = 0;
+        while (position < payload.Length)
+        {
+            var tableInfo = payload[position++];
+            var precision = tableInfo >> 4;
+            var tableId = tableInfo & 15;
+            if (tableId > 3 || precision > 1) throw new InvalidDataException("Invalid JPEG quantization table.");
+
+            var table = new Int32[64];
+            for (var i = 0; i < 64; i++)
+            {
+                Int32 value;
+                if (precision == 0)
+                {
+                    if (position >= payload.Length) throw new InvalidDataException("The JPEG quantization table is truncated.");
+                    value = payload[position++];
+                }
+                else
+                {
+                    if (position + 1 >= payload.Length) throw new InvalidDataException("The JPEG quantization table is truncated.");
+                    value = (payload[position] << 8) | payload[position + 1];
+                    position += 2;
+                }
+
+                table[JpegShared.ZigZag[i]] = value;
+            }
+
+            state.QuantTables[tableId] = table;
+        }
+    }
+
+    private static void ParseSof(JpegState state, ReadOnlySpan<Byte> payload, Boolean progressive)
+    {
+        if (payload.Length < 6) throw new InvalidDataException("The JPEG frame header is truncated.");
+
+        var precision = payload[0];
+        var height = ReadU16(payload, 1);
+        var width = ReadU16(payload, 3);
+        var count = payload[5];
+        if (precision != 8) throw new NotSupportedException($"JPEG precision {precision} is not supported.");
+        if (width <= 0 || height <= 0) throw new InvalidDataException("The JPEG dimensions are invalid.");
+        if (count is not (1 or 3 or 4)) throw new NotSupportedException($"JPEG with {count} components is not supported.");
+
+        state.Width = width;
+        state.Height = height;
+        state.Precision = precision;
+        state.Progressive = progressive;
+        state.Components.Clear();
+
+        var maxH = 1;
+        var maxV = 1;
+        var position = 6;
+        for (var i = 0; i < count; i++)
+        {
+            if (position + 3 > payload.Length) throw new InvalidDataException("The JPEG component list is truncated.");
+
+            var id = payload[position++];
+            var sampling = payload[position++];
+            var quantId = payload[position++];
+            var h = sampling >> 4;
+            var v = sampling & 15;
+            if (h is < 1 or > 4 || v is < 1 or > 4) throw new InvalidDataException("Invalid JPEG sampling factors.");
+            if (quantId > 3) throw new InvalidDataException("Invalid JPEG quantization table id.");
+
+            state.Components.Add(new JpegComponent
+            {
+                Id = id,
+                H = h,
+                V = v,
+                QuantTableId = quantId,
+            });
+
+            if (h > maxH) maxH = h;
+            if (v > maxV) maxV = v;
+        }
+
+        state.MaxH = maxH;
+        state.MaxV = maxV;
+
+        foreach (var component in state.Components)
+        {
+            component.PlaneWidth = (width * component.H + maxH - 1) / maxH;
+            component.PlaneHeight = (height * component.V + maxV - 1) / maxV;
+            component.BlocksWide = (component.PlaneWidth + 7) / 8;
+            component.BlocksHigh = (component.PlaneHeight + 7) / 8;
+            component.Plane = new Byte[component.PlaneWidth * component.PlaneHeight];
+        }
+    }
+
+    private static void ParseDht(JpegState state, ReadOnlySpan<Byte> payload)
+    {
+        var position = 0;
+        while (position < payload.Length)
+        {
+            if (position + 17 > payload.Length) throw new InvalidDataException("The JPEG Huffman table is truncated.");
+
+            var tableInfo = payload[position++];
+            var tableClass = tableInfo >> 4;
+            var tableId = tableInfo & 15;
+            if (tableClass > 1 || tableId > 3) throw new InvalidDataException("Invalid JPEG Huffman table id.");
+
+            var bits = new Byte[16];
+            var total = 0;
+            for (var i = 0; i < 16; i++)
+            {
+                bits[i] = payload[position++];
+                total += bits[i];
+            }
+
+            if (position + total > payload.Length) throw new InvalidDataException("The JPEG Huffman table is truncated.");
+
+            var values = new Byte[total];
+            for (var i = 0; i < total; i++) values[i] = payload[position++];
+
+            var table = new JpegHuffmanTable(bits, values);
+            if (tableClass == 0) state.DcTables[tableId] = table;
+            else state.AcTables[tableId] = table;
+        }
+    }
+
+    private static JpegScanComponent[] ParseSos(JpegState state, ReadOnlySpan<Byte> payload)
+    {
+        if (payload.Length < 4) throw new InvalidDataException("The JPEG scan header is truncated.");
+
+        var count = payload[0];
+        if (count < 1 || payload.Length < 4 + count * 2) throw new InvalidDataException("The JPEG scan header is invalid.");
+
+        var scan = new JpegScanComponent[count];
+        var position = 1;
+        for (var i = 0; i < count; i++)
+        {
+            var id = payload[position++];
+            var tables = payload[position++];
+            var component = state.Components.Find(e => e.Id == id) ?? throw new InvalidDataException($"JPEG component {id} is missing.");
+            scan[i] = new JpegScanComponent
+            {
+                Component = component,
+                DcTableId = tables >> 4,
+                AcTableId = tables & 15,
+            };
+        }
+
+        var ss = payload[position++];
+        var se = payload[position++];
+        var ahAl = payload[position++];
+        if (ss != 0 || se != 63 || ahAl != 0) throw new NotSupportedException("Progressive JPEG is not supported yet.");
+
+        return scan;
+    }
+
+    private static Int32 FindNextMarker(ReadOnlySpan<Byte> data, Int32 start)
+    {
+        for (var i = start; i + 1 < data.Length; i++)
+        {
+            if (data[i] != 0xFF) continue;
+
+            var next = data[i + 1];
+            if (next == 0x00)
+            {
+                i++;
+                continue;
+            }
+            if (next == 0xFF) continue;
+            if (next is >= 0xD0 and <= 0xD7)
+            {
+                i++;
+                continue;
+            }
+
+            return i;
+        }
+
+        return data.Length;
+    }
+
+    private static void DecodeScan(JpegState state, ReadOnlySpan<Byte> data, Int32 start, Int32 end, JpegScanComponent[] scan)
+    {
+        foreach (var component in state.Components) component.DcPrediction = 0;
+
+        var reader = new JpegBitReader(data, start, end);
+        var restartCounter = 0;
+
+        if (scan.Length == 1)
+        {
+            var component = scan[0].Component;
+            for (var blockY = 0; blockY < component.BlocksHigh; blockY++)
+            {
+                for (var blockX = 0; blockX < component.BlocksWide; blockX++)
+                {
+                    DecodeBlock(state, ref reader, scan[0], blockX, blockY);
+
+                    if (state.RestartInterval > 0 && ++restartCounter == state.RestartInterval)
+                    {
+                        reader.TrySkipRestart();
+                        ResetPredictions(state);
+                        restartCounter = 0;
+                    }
+                }
+            }
+        }
+        else
+        {
+            var mcuWidth = state.MaxH * 8;
+            var mcuHeight = state.MaxV * 8;
+            var mcusX = (state.Width + mcuWidth - 1) / mcuWidth;
+            var mcusY = (state.Height + mcuHeight - 1) / mcuHeight;
+
+            for (var mcuY = 0; mcuY < mcusY; mcuY++)
+            {
+                for (var mcuX = 0; mcuX < mcusX; mcuX++)
+                {
+                    foreach (var item in scan)
+                    {
+                        var component = item.Component;
+                        for (var v = 0; v < component.V; v++)
+                        {
+                            for (var h = 0; h < component.H; h++)
+                            {
+                                DecodeBlock(state, ref reader, item, mcuX * component.H + h, mcuY * component.V + v);
+                            }
+                        }
+                    }
+
+                    if (state.RestartInterval > 0 && ++restartCounter == state.RestartInterval)
+                    {
+                        reader.TrySkipRestart();
+                        ResetPredictions(state);
+                        restartCounter = 0;
+                    }
+                }
+            }
+        }
+    }
+
+    private static void ResetPredictions(JpegState state)
+    {
+        foreach (var component in state.Components) component.DcPrediction = 0;
+    }
+
+    private static void DecodeBlock(JpegState state, ref JpegBitReader reader, JpegScanComponent scan, Int32 blockX, Int32 blockY)
+    {
+        var component = scan.Component;
+        var dcTable = state.DcTables[scan.DcTableId] ?? throw new InvalidDataException("The JPEG DC Huffman table is missing.");
+        var acTable = state.AcTables[scan.AcTableId] ?? throw new InvalidDataException("The JPEG AC Huffman table is missing.");
+        var quantTable = state.QuantTables[component.QuantTableId] ?? throw new InvalidDataException("The JPEG quantization table is missing.");
+
+        Span<Int32> coefficients = stackalloc Int32[64];
+        var category = dcTable.Decode(ref reader);
+        var difference = reader.ReceiveExtend(category);
+        component.DcPrediction += difference;
+        coefficients[0] = component.DcPrediction;
+
+        for (var k = 1; k < 64;)
+        {
+            var rs = acTable.Decode(ref reader);
+            var run = rs >> 4;
+            var size = rs & 15;
+            if (size == 0)
+            {
+                if (run == 15)
+                {
+                    k += 16;
+                    continue;
+                }
+                break;
+            }
+
+            k += run;
+            if (k > 63) throw new InvalidDataException("Invalid JPEG AC run length.");
+
+            coefficients[JpegShared.ZigZag[k]] = reader.ReceiveExtend(size);
+            k++;
+        }
+
+        for (var i = 0; i < 64; i++) coefficients[i] *= quantTable[i];
+
+        JpegDct.Inverse(coefficients, component.Plane, component.PlaneWidth, component.PlaneHeight, blockX, blockY);
+    }
+
+    private static ImageFrame CreateFrame(JpegState state)
+    {
+        var width = state.Width;
+        var height = state.Height;
+
+        if (state.Components.Count == 1)
+        {
+            var frame = new ImageFrame(width, height, PixelFormat.Gray8);
+            var sampler = new PlaneSampler(state.Components[0], state.MaxH, state.MaxV, width);
+            var row = ArrayPool<Int32>.Shared.Rent(width);
+            try
+            {
+                for (var y = 0; y < height; y++)
+                {
+                    var luma = row.AsSpan(0, width);
+                    sampler.ReadRow(y, luma);
+
+                    var target = frame.GetRowSpan(y);
+                    for (var x = 0; x < width; x++) target[x] = Clamp(luma[x]);
+                }
+            }
+            finally
+            {
+                ArrayPool<Int32>.Shared.Return(row);
+            }
+
+            return frame;
+        }
+
+        if (state.Components.Count == 3)
+        {
+            var frame = new ImageFrame(width, height, PixelFormat.Rgb24);
+            var ySampler = new PlaneSampler(state.Components[0], state.MaxH, state.MaxV, width);
+            var cbSampler = new PlaneSampler(state.Components[1], state.MaxH, state.MaxV, width);
+            var crSampler = new PlaneSampler(state.Components[2], state.MaxH, state.MaxV, width);
+
+            // 定点系数的乘法表是常量，逐像素只剩查表与加减
+            // 三个分量逐行采样到整型行缓冲，再统一做定点色彩转换，避免逐像素重复计算采样坐标
+            var yRow = ArrayPool<Int32>.Shared.Rent(width);
+            var cbRow = ArrayPool<Int32>.Shared.Rent(width);
+            var crRow = ArrayPool<Int32>.Shared.Rent(width);
+            try
+            {
+                for (var y = 0; y < height; y++)
+                {
+                    var lumaRow = yRow.AsSpan(0, width);
+                    var cbLine = cbRow.AsSpan(0, width);
+                    var crLine = crRow.AsSpan(0, width);
+                    ySampler.ReadRow(y, lumaRow);
+                    cbSampler.ReadRow(y, cbLine);
+                    crSampler.ReadRow(y, crLine);
+
+                    var row = frame.GetRowSpan(y);
+                    var offset = 0;
+                    var x = 0;
+#if NET8_0_OR_GREATER
+                    // 8 像素一组向量化定点转换，标量尾段处理余数
+                    Span<Int32> red = stackalloc Int32[8];
+                    Span<Int32> green = stackalloc Int32[8];
+                    Span<Int32> blue = stackalloc Int32[8];
+                    var crR = Vector256.Create(91881);
+                    var cbG = Vector256.Create(22554);
+                    var crG = Vector256.Create(46802);
+                    var cbB = Vector256.Create(116130);
+                    var half = Vector256.Create(32768);
+                    var center = Vector256.Create(128);
+                    var upper = Vector256.Create(255);
+
+                    for (; x <= width - 8; x += 8)
+                    {
+                        var luma = Vector256.LoadUnsafe(ref lumaRow[x]);
+                        var cb = Vector256.LoadUnsafe(ref cbLine[x]) - center;
+                        var cr = Vector256.LoadUnsafe(ref crLine[x]) - center;
+
+                        var rv = Vector256.ShiftRightArithmetic(cr * crR + half, 16) + luma;
+                        var gv = luma - Vector256.ShiftRightArithmetic(cb * cbG + cr * crG + half, 16);
+                        var bv = Vector256.ShiftRightArithmetic(cb * cbB + half, 16) + luma;
+
+                        rv = Vector256.Min(Vector256.Max(rv, Vector256<Int32>.Zero), upper);
+                        gv = Vector256.Min(Vector256.Max(gv, Vector256<Int32>.Zero), upper);
+                        bv = Vector256.Min(Vector256.Max(bv, Vector256<Int32>.Zero), upper);
+
+                        Vector256.StoreUnsafe(rv, ref red[0]);
+                        Vector256.StoreUnsafe(gv, ref green[0]);
+                        Vector256.StoreUnsafe(bv, ref blue[0]);
+
+                        for (var k = 0; k < 8; k++)
+                        {
+                            row[offset] = (Byte)red[k];
+                            row[offset + 1] = (Byte)green[k];
+                            row[offset + 2] = (Byte)blue[k];
+                            offset += 3;
+                        }
+                    }
+#endif
+                    var lastPixel = width - 1;
+                    for (; x < width; x++)
+                    {
+                        var luma = lumaRow[x];
+                        var cb = cbLine[x];
+                        var cr = crLine[x];
+
+                        // 定点 YCbCr→RGB，与浮点实现相差不超过 1 级
+                        var r = Clamp(luma + ((_crToR[cr] + 32768) >> 16));
+                        var g = Clamp(luma - ((_cbToG[cb] + _crToG[cr] + 32768) >> 16));
+                        var b = Clamp(luma + ((_cbToB[cb] + 32768) >> 16));
+
+                        // 三个通道打包成 32 位一次写入，最后一个像素可能越过行尾，单独处理
+                        if (x < lastPixel && offset + 4 <= row.Length)
+                        {
+                            var packed = (UInt32)r | ((UInt32)g << 8) | ((UInt32)b << 16);
+                            Unsafe.WriteUnaligned(ref row[offset], packed);
+                        }
+                        else
+                        {
+                            row[offset] = r;
+                            row[offset + 1] = g;
+                            row[offset + 2] = b;
+                        }
+
+                        offset += 3;
+                    }
+                }
+            }
+            finally
+            {
+                ArrayPool<Int32>.Shared.Return(crRow);
+                ArrayPool<Int32>.Shared.Return(cbRow);
+                ArrayPool<Int32>.Shared.Return(yRow);
+            }
+
+            return frame;
+        }
+
+        if (state.Components.Count == 4) return CreateCmykFrame(state);
+
+        throw new NotSupportedException("JPEG with more than four components is not supported yet.");
+    }
+
+    private static ImageFrame CreateCmykFrame(JpegState state)
+    {
+        var width = state.Width;
+        var height = state.Height;
+        var frame = new ImageFrame(width, height, PixelFormat.Rgb24);
+        var cSampler = new PlaneSampler(state.Components[0], state.MaxH, state.MaxV, width);
+        var mSampler = new PlaneSampler(state.Components[1], state.MaxH, state.MaxV, width);
+        var ySampler = new PlaneSampler(state.Components[2], state.MaxH, state.MaxV, width);
+        var kSampler = new PlaneSampler(state.Components[3], state.MaxH, state.MaxV, width);
+        var cRow = ArrayPool<Int32>.Shared.Rent(width);
+        var mRow = ArrayPool<Int32>.Shared.Rent(width);
+        var yRow = ArrayPool<Int32>.Shared.Rent(width);
+        var kRow = ArrayPool<Int32>.Shared.Rent(width);
+        try
+        {
+            for (var y = 0; y < height; y++)
+            {
+                var cLine = cRow.AsSpan(0, width);
+                var mLine = mRow.AsSpan(0, width);
+                var yLine = yRow.AsSpan(0, width);
+                var kLine = kRow.AsSpan(0, width);
+                cSampler.ReadRow(y, cLine);
+                mSampler.ReadRow(y, mLine);
+                ySampler.ReadRow(y, yLine);
+                kSampler.ReadRow(y, kLine);
+
+                var row = frame.GetRowSpan(y);
+                var offset = 0;
+                for (var x = 0; x < width; x++)
+                {
+                    var c = (Int32)Clamp(cLine[x]);
+                    var m = (Int32)Clamp(mLine[x]);
+                    var yy = (Int32)Clamp(yLine[x]);
+                    var k = (Int32)Clamp(kLine[x]);
+
+                    if (state.Adobe)
+                    {
+                        if (state.AdobeTransform == 2)
+                        {
+                            // YCCK：前三通道先按 YCbCr 转 RGB，再转回 CMY 与 K 合成
+                            var luma = c;
+                            var cb = m;
+                            var cr = yy;
+                            var r0 = Clamp(luma + ((_crToR[cr] + 32768) >> 16));
+                            var g0 = Clamp(luma - ((_cbToG[cb] + _crToG[cr] + 32768) >> 16));
+                            var b0 = Clamp(luma + ((_cbToB[cb] + 32768) >> 16));
+                            c = 255 - r0;
+                            m = 255 - g0;
+                            yy = 255 - b0;
+                        }
+                        else
+                        {
+                            // Adobe CMYK JPEG 以 C/M/Y 反相值存储
+                            c = 255 - c;
+                            m = 255 - m;
+                            yy = 255 - yy;
+                        }
+
+                        // Adobe 的 K 通道同样按 255 反相存储
+                        k = 255 - k;
+                    }
+
+                    row[offset] = (Byte)(255 - Math.Min(255, c + k));
+                    row[offset + 1] = (Byte)(255 - Math.Min(255, m + k));
+                    row[offset + 2] = (Byte)(255 - Math.Min(255, yy + k));
+                    offset += 3;
+                }
+            }
+        }
+        finally
+        {
+            ArrayPool<Int32>.Shared.Return(kRow);
+            ArrayPool<Int32>.Shared.Return(yRow);
+            ArrayPool<Int32>.Shared.Return(mRow);
+            ArrayPool<Int32>.Shared.Return(cRow);
+        }
+
+        return frame;
+    }
+
+    /// <summary>定点系数的乘法表，表项为 (系数 * (采样值 - 128))</summary>
+    private static Int32[] BuildColorTable(Int32 coefficient)
+    {
+        var table = new Int32[256];
+        for (var i = 0; i < 256; i++) table[i] = coefficient * (i - 128);
+
+        return table;
+    }
+
+    private static readonly Int32[] _crToR = BuildColorTable(91881);
+    private static readonly Int32[] _cbToB = BuildColorTable(116130);
+    private static readonly Int32[] _crToG = BuildColorTable(46802);
+    private static readonly Int32[] _cbToG = BuildColorTable(22554);
+
+    /// <summary>分量平面采样器，预计算采样比例与横向权重，按行输出</summary>
+    private struct PlaneSampler
+    {
+        private readonly JpegComponent _component;
+        private readonly Int32 _maxH;
+        private readonly Int32 _maxV;
+        private readonly Int32 _scaleX;
+        private readonly Int32 _scaleY;
+        private readonly Int32[] _x0;
+        private readonly Int32[] _x1;
+        private readonly Int32[] _wx;
+
+        public PlaneSampler(JpegComponent component, Int32 maxH, Int32 maxV, Int32 width)
+        {
+            _component = component;
+            _maxH = maxH;
+            _maxV = maxV;
+            _scaleX = maxH / component.H;
+            _scaleY = maxV / component.V;
+
+            if (_scaleX == 2)
+            {
+                var x0 = new Int32[width];
+                var x1 = new Int32[width];
+                var wx = new Int32[width];
+                for (var x = 0; x < width; x++)
+                {
+                    MapHalf(x, component.PlaneWidth, out x0[x], out x1[x], out wx[x]);
+                }
+
+                _x0 = x0;
+                _x1 = x1;
+                _wx = wx;
+            }
+        }
+
+        /// <summary>采样一整行到整型缓冲，1 倍直取、2 倍双线性、其它比例退回浮点插值</summary>
+        public void ReadRow(Int32 y, Span<Int32> dest)
+        {
+            var plane = _component.Plane;
+            var planeWidth = _component.PlaneWidth;
+            var width = dest.Length;
+
+            if (_scaleX <= 1 && _scaleY <= 1)
+            {
+                var start = y * planeWidth;
+                for (var x = 0; x < width; x++) dest[x] = plane[start + x];
+                return;
+            }
+
+            if (_scaleX == 2 && _scaleY == 2)
+            {
+                // 4:2:0 常见路径：横向按 0.75/0.25 固定权重，省掉索引与权重数组
+                MapHalf(y, _component.PlaneHeight, out var y0, out var y1, out var wy);
+                var topRow = y0 * planeWidth;
+                var bottomRow = y1 * planeWidth;
+                var lastColumn = planeWidth - 1;
+                var x = 0;
+                for (; x < width; x += 2) ReadHalfPair(plane, topRow, bottomRow, lastColumn, wy, x, dest);
+
+                return;
+            }
+
+            if (_scaleX is >= 1 and <= 2 && _scaleY is >= 1 and <= 2)
+            {
+                Int32 topRow, bottomRow, wy;
+                if (_scaleY == 1)
+                {
+                    topRow = y * planeWidth;
+                    bottomRow = topRow;
+                    wy = 0;
+                }
+                else
+                {
+                    MapHalf(y, _component.PlaneHeight, out var y0, out var y1, out wy);
+                    topRow = y0 * planeWidth;
+                    bottomRow = y1 * planeWidth;
+                }
+
+                var x0 = _x0;
+                var x1 = _x1;
+                var wx = _wx;
+                if (x0 == null || x1 == null || wx == null)
+                {
+                    if (wy == 0)
+                    {
+                        for (var x = 0; x < width; x++) dest[x] = plane[topRow + x];
+                    }
+                    else
+                    {
+                        for (var x = 0; x < width; x++)
+                        {
+                            var top = plane[topRow + x];
+                            var bottom = plane[bottomRow + x];
+                            dest[x] = (top * (256 - wy) + bottom * wy + 128) >> 8;
+                        }
+                    }
+
+                    return;
+                }
+
+                for (var x = 0; x < width; x++)
+                {
+                    var left = x0[x];
+                    var right = x1[x];
+                    var weight = wx[x];
+                    var top = (plane[topRow + left] * (256 - weight) + plane[topRow + right] * weight + 128) >> 8;
+                    if (wy != 0)
+                    {
+                        var bottom = (plane[bottomRow + left] * (256 - weight) + plane[bottomRow + right] * weight + 128) >> 8;
+                        top = (top * (256 - wy) + bottom * wy + 128) >> 8;
+                    }
+
+                    dest[x] = top;
+                }
+
+                return;
+            }
+
+            for (var x = 0; x < width; x++) dest[x] = (Int32)Sample(_component, _maxH, _maxV, x, y);
+        }
+    }
+
+    /// <summary>4:2:0 横向 0.75/0.25 上采样，一次产出相邻两个像素</summary>
+    private static void ReadHalfPair(Byte[] plane, Int32 topRow, Int32 bottomRow, Int32 lastColumn, Int32 wy, Int32 x, Span<Int32> dest)
+    {
+        var k = x >> 1;
+        var current = plane[topRow + k];
+        var previous = k > 0 ? plane[topRow + k - 1] : current;
+        var next = k < lastColumn ? plane[topRow + k + 1] : current;
+
+        var even = (previous * 64 + current * 192 + 128) >> 8;
+        var odd = (current * 192 + next * 64 + 128) >> 8;
+
+        if (wy != 0)
+        {
+            var bottomCurrent = plane[bottomRow + k];
+            var bottomPrevious = k > 0 ? plane[bottomRow + k - 1] : bottomCurrent;
+            var bottomNext = k < lastColumn ? plane[bottomRow + k + 1] : bottomCurrent;
+
+            var bottomEven = (bottomPrevious * 64 + bottomCurrent * 192 + 128) >> 8;
+            var bottomOdd = (bottomCurrent * 192 + bottomNext * 64 + 128) >> 8;
+
+            even = (even * (256 - wy) + bottomEven * wy + 128) >> 8;
+            odd = (odd * (256 - wy) + bottomOdd * wy + 128) >> 8;
+        }
+
+        dest[x] = even;
+        if (x + 1 < dest.Length) dest[x + 1] = odd;
+    }
+
+    private static void MapHalf(Int32 output, Int32 length, out Int32 index0, out Int32 index1, out Int32 weight)
+    {
+        var k = output >> 1;
+        if ((output & 1) == 0)
+        {
+            if (k == 0)
+            {
+                index0 = 0;
+                index1 = Math.Min(1, length - 1);
+                weight = 0;
+            }
+            else
+            {
+                index0 = k - 1;
+                index1 = Math.Min(k, length - 1);
+                weight = 192;
+            }
+        }
+        else
+        {
+            index0 = Math.Min(k, length - 1);
+            index1 = Math.Min(index0 + 1, length - 1);
+            weight = 64;
+        }
+    }
+
+    private static Single Sample(JpegComponent component, Int32 maxH, Int32 maxV, Int32 x, Int32 y)
+    {
+        var fx = (x + 0.5f) * component.H / maxH - 0.5f;
+        var fy = (y + 0.5f) * component.V / maxV - 0.5f;
+        if (fx < 0) fx = 0;
+        if (fy < 0) fy = 0;
+        if (fx > component.PlaneWidth - 1) fx = component.PlaneWidth - 1;
+        if (fy > component.PlaneHeight - 1) fy = component.PlaneHeight - 1;
+
+        var x0 = (Int32)fx;
+        var y0 = (Int32)fy;
+        var x1 = Math.Min(x0 + 1, component.PlaneWidth - 1);
+        var y1 = Math.Min(y0 + 1, component.PlaneHeight - 1);
+        var wx = fx - x0;
+        var wy = fy - y0;
+
+        var top = component.Plane[y0 * component.PlaneWidth + x0] * (1 - wx) + component.Plane[y0 * component.PlaneWidth + x1] * wx;
+        var bottom = component.Plane[y1 * component.PlaneWidth + x0] * (1 - wx) + component.Plane[y1 * component.PlaneWidth + x1] * wx;
+
+        return top * (1 - wy) + bottom * wy;
+    }
+
+    /// <summary>分支无关的限幅，色彩转换每像素调用三次</summary>
+    private static Byte Clamp(Int32 value)
+    {
+        value &= ~(value >> 31);
+        var mask = (255 - value) >> 31;
+
+        return (Byte)((value & ~mask) | (255 & mask));
+    }
+
+    private sealed class JpegState
+    {
+        public Int32 Width;
+        public Int32 Height;
+        public Int32 Precision;
+        public Int32 MaxH = 1;
+        public Int32 MaxV = 1;
+        public Int32 RestartInterval;
+        public Boolean Progressive;
+        public Boolean Adobe;
+        public Int32 AdobeTransform;
+        public readonly List<JpegComponent> Components = [];
+        public readonly Int32[][] QuantTables = new Int32[4][];
+        public readonly JpegHuffmanTable[] DcTables = new JpegHuffmanTable[4];
+        public readonly JpegHuffmanTable[] AcTables = new JpegHuffmanTable[4];
+    }
+
+    private sealed class JpegComponent
+    {
+        public Int32 Id;
+        public Int32 H;
+        public Int32 V;
+        public Int32 QuantTableId;
+        public Int32 PlaneWidth;
+        public Int32 PlaneHeight;
+        public Int32 BlocksWide;
+        public Int32 BlocksHigh;
+        public Byte[] Plane;
+        public Int32 DcPrediction;
+    }
+
+    private sealed class JpegScanComponent
+    {
+        public JpegComponent Component;
+        public Int32 DcTableId;
+        public Int32 AcTableId;
+    }
+}
+
+
+
+

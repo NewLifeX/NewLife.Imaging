@@ -1,0 +1,550 @@
+using System.Buffers;
+using System.Text;
+
+namespace NewLife.Imaging.Codecs.Jpeg;
+
+/// <summary>JPEG 编码器</summary>
+/// <remarks>输出 baseline 顺序 JPEG：灰度、YCbCr 4:2:0/4:4:4 或 CMYK，标准 Huffman 表，质量 1~100。</remarks>
+internal static class JpegEncoder
+{
+    private static readonly JpegHuffmanEncoder _dcLuminance = new(JpegShared.LuminanceDcBits, JpegShared.LuminanceDcValues);
+    private static readonly JpegHuffmanEncoder _acLuminance = new(JpegShared.LuminanceAcBits, JpegShared.LuminanceAcValues);
+    private static readonly JpegHuffmanEncoder _dcChrominance = new(JpegShared.ChrominanceDcBits, JpegShared.ChrominanceDcValues);
+    private static readonly JpegHuffmanEncoder _acChrominance = new(JpegShared.ChrominanceAcBits, JpegShared.ChrominanceAcValues);
+    private static readonly Byte[] _exifPrefix = [0x45, 0x78, 0x69, 0x66, 0, 0];
+    private static readonly Byte[] _xmpPrefix = Encoding.ASCII.GetBytes("http://ns.adobe.com/xap/1.0/\0");
+    private static readonly Byte[] _photoshopPrefix = Encoding.ASCII.GetBytes("Photoshop 3.0\0");
+
+    /// <summary>编码图像帧为 JPEG 数据</summary>
+    public static Byte[] Encode(ImageFrame frame, Int32 quality, ImageMetadata metadata = null)
+    {
+        if (frame == null) throw new ArgumentNullException(nameof(frame));
+
+        using var output = new CodecBufferWriter(EstimateCapacity(frame));
+        Encode(frame, output, quality, metadata);
+
+        return output.ToArray();
+    }
+
+    /// <summary>编码图像帧写入目标缓冲</summary>
+    public static void Encode(ImageFrame frame, IBufferWriter<Byte> output, Int32 quality, ImageMetadata metadata = null)
+    {
+        if (frame == null) throw new ArgumentNullException(nameof(frame));
+        if (output == null) throw new ArgumentNullException(nameof(output));
+        if (quality < 1 || quality > 100) throw new ArgumentOutOfRangeException(nameof(quality), quality, "Quality must be between 1 and 100");
+
+        var width = frame.Width;
+        var height = frame.Height;
+        if (frame.Format == PixelFormat.Cmyk32)
+        {
+            EncodeCmyk(frame, output, quality, metadata);
+            return;
+        }
+
+        var gray = frame.Format == PixelFormat.Gray8;
+        var pixelCount = width * height;
+
+        var pool = ArrayPool<Byte>.Shared;
+        var row = pool.Rent(width * 3);
+        var yPlane = pool.Rent(pixelCount);
+        Byte[] cbPlane = null, crPlane = null, downCb = null, downCr = null;
+        try
+        {
+            if (!gray)
+            {
+                cbPlane = pool.Rent(pixelCount);
+                crPlane = pool.Rent(pixelCount);
+            }
+
+            // 逐行读取源帧，直接生成 Y/Cb/Cr 平面，不再保留整幅 RGB 中间缓冲
+            for (var y = 0; y < height; y++)
+            {
+                ImageFrameRgb.ReadRow(frame, y, row);
+
+                var offset = y * width;
+                for (var x = 0; x < width; x++)
+                {
+                    var i = x * 3;
+                    var r = row[i];
+                    var g = row[i + 1];
+                    var b = row[i + 2];
+
+                    // 定点 RGB→YCbCr，与浮点实现相差不超过 1 级
+                    yPlane[offset + x] = Clamp((19595 * r + 38470 * g + 7471 * b + 32768) >> 16);
+                    if (!gray)
+                    {
+                        cbPlane[offset + x] = Clamp((-11059 * r - 21709 * g + 32768 * b + 8421376) >> 16);
+                        crPlane[offset + x] = Clamp((32768 * r - 27439 * g - 5329 * b + 8421376) >> 16);
+                    }
+                }
+            }
+
+            // 高质量使用 4:4:4 保留色度细节，普通质量使用 4:2:0 减小体积
+            var use420 = !gray && quality < 95;
+            var chromaWidth = use420 ? (width + 1) / 2 : width;
+            var chromaHeight = use420 ? (height + 1) / 2 : height;
+            if (use420)
+            {
+                downCb = pool.Rent(chromaWidth * chromaHeight);
+                downCr = pool.Rent(chromaWidth * chromaHeight);
+                Downsample(cbPlane, width, height, downCb, chromaWidth, chromaHeight);
+                Downsample(crPlane, width, height, downCr, chromaWidth, chromaHeight);
+            }
+            var cb = gray ? null : use420 ? downCb : cbPlane;
+            var cr = gray ? null : use420 ? downCr : crPlane;
+
+            var quantLuminance = BuildQuantTable(JpegShared.LuminanceQuant, quality);
+            var quantChrominance = BuildQuantTable(JpegShared.ChrominanceQuant, quality);
+
+            WriteSOI(output);
+            WriteApp0(output, metadata?.DpiX ?? 0, metadata?.DpiY ?? 0);
+            WriteMetadata(output, metadata);
+            WriteDqt(output, quantLuminance, 0);
+            if (!gray) WriteDqt(output, quantChrominance, 1);
+
+            WriteSof0(output, width, height, gray, use420);
+            WriteDht(output, gray);
+            WriteSos(output, gray);
+
+            var writer = new JpegBitWriter(output);
+            var previous = new Int32[3];
+            var maxH = use420 ? 2 : 1;
+            var maxV = use420 ? 2 : 1;
+            var mcuWidth = maxH * 8;
+            var mcuHeight = maxV * 8;
+            var mcusX = (width + mcuWidth - 1) / mcuWidth;
+            var mcusY = (height + mcuHeight - 1) / mcuHeight;
+
+            for (var mcuY = 0; mcuY < mcusY; mcuY++)
+            {
+                for (var mcuX = 0; mcuX < mcusX; mcuX++)
+                {
+                    for (var v = 0; v < maxV; v++)
+                    {
+                        for (var h = 0; h < maxH; h++)
+                        {
+                            EncodeBlock(yPlane, width, height, mcuX * mcuWidth + h * 8, mcuY * mcuHeight + v * 8, quantLuminance, _dcLuminance, _acLuminance, writer, ref previous[0]);
+                        }
+                    }
+
+                    if (!gray)
+                    {
+                        EncodeBlock(cb, chromaWidth, chromaHeight, mcuX * 8, mcuY * 8, quantChrominance, _dcChrominance, _acChrominance, writer, ref previous[1]);
+                        EncodeBlock(cr, chromaWidth, chromaHeight, mcuX * 8, mcuY * 8, quantChrominance, _dcChrominance, _acChrominance, writer, ref previous[2]);
+                    }
+                }
+            }
+
+            writer.Flush();
+            output.WriteByteValue(0xFF);
+            output.WriteByteValue(0xD9);
+        }
+        finally
+        {
+            if (downCr != null) pool.Return(downCr);
+            if (downCb != null) pool.Return(downCb);
+            if (crPlane != null) pool.Return(crPlane);
+            if (cbPlane != null) pool.Return(cbPlane);
+            pool.Return(yPlane);
+            pool.Return(row);
+        }
+    }
+
+    private static void EncodeCmyk(ImageFrame frame, IBufferWriter<Byte> output, Int32 quality, ImageMetadata metadata)
+    {
+        var width = frame.Width;
+        var height = frame.Height;
+        var pixelCount = width * height;
+        var pool = ArrayPool<Byte>.Shared;
+        var cPlane = pool.Rent(pixelCount);
+        var mPlane = pool.Rent(pixelCount);
+        var yPlane = pool.Rent(pixelCount);
+        var kPlane = pool.Rent(pixelCount);
+        try
+        {
+            var pixels = frame.GetPixelSpan();
+            for (var i = 0; i < pixelCount; i++)
+            {
+                var offset = i * 4;
+                // Adobe CMYK JPEG 约定：CMY 反相存储，K 保持原值
+                cPlane[i] = (Byte)(255 - pixels[offset]);
+                mPlane[i] = (Byte)(255 - pixels[offset + 1]);
+                yPlane[i] = (Byte)(255 - pixels[offset + 2]);
+                kPlane[i] = (Byte)(255 - pixels[offset + 3]);
+            }
+
+            var quantLuminance = BuildQuantTable(JpegShared.LuminanceQuant, quality);
+
+            WriteSOI(output);
+            WriteApp0(output, metadata?.DpiX ?? 0, metadata?.DpiY ?? 0);
+            WriteApp14Cmyk(output);
+            WriteMetadata(output, metadata);
+            WriteDqt(output, quantLuminance, 0);
+            WriteSof0Cmyk(output, width, height);
+            WriteDht(output, true);
+            WriteSosCmyk(output);
+
+            var writer = new JpegBitWriter(output);
+            var previous = new Int32[4];
+            var mcusX = (width + 7) / 8;
+            var mcusY = (height + 7) / 8;
+            for (var mcuY = 0; mcuY < mcusY; mcuY++)
+            {
+                for (var mcuX = 0; mcuX < mcusX; mcuX++)
+                {
+                    var x = mcuX * 8;
+                    var y = mcuY * 8;
+                    EncodeBlock(cPlane, width, height, x, y, quantLuminance, _dcLuminance, _acLuminance, writer, ref previous[0]);
+                    EncodeBlock(mPlane, width, height, x, y, quantLuminance, _dcLuminance, _acLuminance, writer, ref previous[1]);
+                    EncodeBlock(yPlane, width, height, x, y, quantLuminance, _dcLuminance, _acLuminance, writer, ref previous[2]);
+                    EncodeBlock(kPlane, width, height, x, y, quantLuminance, _dcLuminance, _acLuminance, writer, ref previous[3]);
+                }
+            }
+
+            writer.Flush();
+            output.WriteByteValue(0xFF);
+            output.WriteByteValue(0xD9);
+        }
+        finally
+        {
+            pool.Return(kPlane);
+            pool.Return(yPlane);
+            pool.Return(mPlane);
+            pool.Return(cPlane);
+        }
+    }
+
+    private static void WriteApp14Cmyk(IBufferWriter<Byte> output)
+    {
+        var payload = new Byte[12];
+        Encoding.ASCII.GetBytes("Adobe").CopyTo(payload, 0);
+        payload[5] = 0;
+        payload[6] = 100;
+        payload[11] = 0;
+
+        WriteMarker(output, 0xEE, payload);
+    }
+
+    private static void WriteSof0Cmyk(IBufferWriter<Byte> output, Int32 width, Int32 height)
+    {
+        output.WriteByteValue(0xFF);
+        output.WriteByteValue(0xC0);
+        WriteU16(output, 20);
+        output.WriteByteValue(8);
+        WriteU16(output, height);
+        WriteU16(output, width);
+        output.WriteByteValue(4);
+        for (var i = 0; i < 4; i++)
+        {
+            output.WriteByteValue((Byte)(i + 1));
+            output.WriteByteValue(0x11);
+            output.WriteByteValue(0);
+        }
+    }
+
+    private static void WriteSosCmyk(IBufferWriter<Byte> output)
+    {
+        output.WriteByteValue(0xFF);
+        output.WriteByteValue(0xDA);
+        WriteU16(output, 14);
+        output.WriteByteValue(4);
+        for (var i = 0; i < 4; i++)
+        {
+            output.WriteByteValue((Byte)(i + 1));
+            output.WriteByteValue(0x00);
+        }
+        output.WriteByteValue(0);
+        output.WriteByteValue(63);
+        output.WriteByteValue(0);
+    }
+
+    private static Int32 EstimateCapacity(ImageFrame frame)
+    {
+        var length = (Int64)frame.Width * frame.Height / 4 + 4096;
+
+        return (Int32)Math.Min(Int32.MaxValue - 64L, length);
+    }
+
+    private static void Downsample(Byte[] source, Int32 width, Int32 height, Byte[] target, Int32 targetWidth, Int32 targetHeight)
+    {
+        for (var y = 0; y < targetHeight; y++)
+        {
+            for (var x = 0; x < targetWidth; x++)
+            {
+                var x0 = x * 2;
+                var y0 = y * 2;
+                var x1 = Math.Min(x0 + 1, width - 1);
+                var y1 = Math.Min(y0 + 1, height - 1);
+                var sum = source[y0 * width + x0] + source[y0 * width + x1] + source[y1 * width + x0] + source[y1 * width + x1];
+                target[y * targetWidth + x] = (Byte)((sum + 2) / 4);
+            }
+        }
+    }
+
+    private static void EncodeBlock(Byte[] plane, Int32 planeWidth, Int32 planeHeight, Int32 originX, Int32 originY, Int32[] quant, JpegHuffmanEncoder dcTable, JpegHuffmanEncoder acTable, JpegBitWriter writer, ref Int32 previousDc)
+    {
+        Span<Int32> block = stackalloc Int32[64];
+        for (var y = 0; y < 8; y++)
+        {
+            var sy = Math.Min(originY + y, planeHeight - 1);
+            for (var x = 0; x < 8; x++)
+            {
+                var sx = Math.Min(originX + x, planeWidth - 1);
+                block[y * 8 + x] = plane[sy * planeWidth + sx] - 128;
+            }
+        }
+
+        JpegDct.Forward(block);
+
+        for (var i = 0; i < 64; i++)
+        {
+            var value = block[i];
+            var q = quant[i] << 3;  // Forward 输出为真实 DCT 的 8 倍，按 8 倍步长量化
+            block[i] = (value + (value >= 0 ? q / 2 : -q / 2)) / q;
+        }
+
+        var difference = block[0] - previousDc;
+        previousDc = block[0];
+        var category = GetCategory(difference);
+        dcTable.Write(writer, category);
+        WriteSigned(writer, difference, category);
+
+        var run = 0;
+        for (var k = 1; k < 64; k++)
+        {
+            var value = block[JpegShared.ZigZag[k]];
+            if (value == 0)
+            {
+                run++;
+                continue;
+            }
+
+            while (run >= 16)
+            {
+                acTable.Write(writer, 0xF0);
+                run -= 16;
+            }
+
+            category = GetCategory(value);
+            acTable.Write(writer, (run << 4) | category);
+            WriteSigned(writer, value, category);
+            run = 0;
+        }
+
+        if (run > 0) acTable.Write(writer, 0x00);
+    }
+
+    private static void WriteSigned(JpegBitWriter writer, Int32 value, Int32 category)
+    {
+        if (category == 0) return;
+
+        if (value < 0) value += (1 << category) - 1;
+        writer.WriteBits(value, category);
+    }
+
+    private static Int32 GetCategory(Int32 value)
+    {
+        if (value == 0) return 0;
+
+        var category = 0;
+        if (value < 0) value = -value;
+        while (value > 0)
+        {
+            value >>= 1;
+            category++;
+        }
+
+        return category;
+    }
+
+    private static Int32[] BuildQuantTable(Int32[] standard, Int32 quality)
+    {
+        var scale = quality < 50 ? 5000 / quality : 200 - quality * 2;
+        var table = new Int32[64];
+        for (var i = 0; i < 64; i++)
+        {
+            var value = (standard[i] * scale + 50) / 100;
+            if (value < 1) value = 1;
+            else if (value > 255) value = 255;
+            table[i] = value;
+        }
+
+        return table;
+    }
+
+    private static Byte Clamp(Int32 value) => value < 0 ? (Byte)0 : value > 255 ? (Byte)255 : (Byte)value;
+
+    private static void WriteSOI(IBufferWriter<Byte> output)
+    {
+        output.WriteByteValue(0xFF);
+        output.WriteByteValue(0xD8);
+    }
+
+    private static void WriteApp0(IBufferWriter<Byte> output, Double dpiX, Double dpiY)
+    {
+        var units = dpiX > 0 || dpiY > 0 ? 1 : 0;
+        var x = units == 1 ? Math.Max(1, (Int32)Math.Round(dpiX)) : 1;
+        var y = units == 1 ? Math.Max(1, (Int32)Math.Round(dpiY > 0 ? dpiY : dpiX)) : 1;
+
+        output.WriteByteValue(0xFF);
+        output.WriteByteValue(0xE0);
+        WriteU16(output, 16);
+        output.WriteByteValue((Byte)'J');
+        output.WriteByteValue((Byte)'F');
+        output.WriteByteValue((Byte)'I');
+        output.WriteByteValue((Byte)'F');
+        output.WriteByteValue(0);
+        output.WriteByteValue(1);
+        output.WriteByteValue(1);
+        output.WriteByteValue((Byte)units);
+        WriteU16(output, x);
+        WriteU16(output, y);
+        output.WriteByteValue(0);
+        output.WriteByteValue(0);
+    }
+
+    private static void WriteMetadata(IBufferWriter<Byte> output, ImageMetadata metadata)
+    {
+        if (metadata == null) return;
+
+        if (metadata.Exif != null && metadata.Exif.Length > 0)
+        {
+            var payload = new Byte[_exifPrefix.Length + metadata.Exif.Length];
+            _exifPrefix.CopyTo(payload, 0);
+            metadata.Exif.CopyTo(payload, _exifPrefix.Length);
+            WriteMarker(output, 0xE1, payload);
+        }
+
+        if (metadata.Xmp != null && metadata.Xmp.Length > 0)
+        {
+            var payload = new Byte[_xmpPrefix.Length + metadata.Xmp.Length];
+            _xmpPrefix.CopyTo(payload, 0);
+            metadata.Xmp.CopyTo(payload, _xmpPrefix.Length);
+            WriteMarker(output, 0xE1, payload);
+        }
+
+        if (metadata.Iptc != null && metadata.Iptc.Length > 0)
+        {
+            var payload = new Byte[_photoshopPrefix.Length + metadata.Iptc.Length];
+            _photoshopPrefix.CopyTo(payload, 0);
+            metadata.Iptc.CopyTo(payload, _photoshopPrefix.Length);
+            WriteMarker(output, 0xED, payload);
+        }
+
+        if (metadata.IccProfile != null && metadata.IccProfile.Length > 0)
+        {
+            const Int32 maxChunk = 65519;
+            var count = (metadata.IccProfile.Length + maxChunk - 1) / maxChunk;
+            for (var i = 0; i < count; i++)
+            {
+                var offset = i * maxChunk;
+                var length = Math.Min(maxChunk, metadata.IccProfile.Length - offset);
+                var payload = new Byte[14 + length];
+                Encoding.ASCII.GetBytes("ICC_PROFILE\0").CopyTo(payload, 0);
+                payload[12] = (Byte)(i + 1);
+                payload[13] = (Byte)count;
+                Array.Copy(metadata.IccProfile, offset, payload, 14, length);
+                WriteMarker(output, 0xE2, payload);
+            }
+        }
+
+        if (metadata.Comment != null) WriteMarker(output, 0xFE, Encoding.UTF8.GetBytes(metadata.Comment));
+    }
+
+    private static void WriteMarker(IBufferWriter<Byte> output, Byte marker, ReadOnlySpan<Byte> payload)
+    {
+        if (payload.Length + 2 > 65535) throw new ArgumentException("JPEG metadata segment is too large", nameof(payload));
+
+        output.WriteByteValue(0xFF);
+        output.WriteByteValue(marker);
+        WriteU16(output, payload.Length + 2);
+        output.WriteBytes(payload);
+    }
+
+    private static void WriteDqt(IBufferWriter<Byte> output, Int32[] table, Int32 tableId)
+    {
+        output.WriteByteValue(0xFF);
+        output.WriteByteValue(0xDB);
+        WriteU16(output, 67);
+        output.WriteByteValue((Byte)tableId);
+        for (var i = 0; i < 64; i++) output.WriteByteValue((Byte)table[JpegShared.ZigZag[i]]);
+    }
+
+    private static void WriteSof0(IBufferWriter<Byte> output, Int32 width, Int32 height, Boolean gray, Boolean use420)
+    {
+        var count = gray ? 1 : 3;
+        output.WriteByteValue(0xFF);
+        output.WriteByteValue(0xC0);
+        WriteU16(output, 8 + count * 3);
+        output.WriteByteValue(8);
+        WriteU16(output, height);
+        WriteU16(output, width);
+        output.WriteByteValue((Byte)count);
+
+        output.WriteByteValue(1);
+        output.WriteByteValue(gray ? (Byte)0x11 : use420 ? (Byte)0x22 : (Byte)0x11);
+        output.WriteByteValue(0);
+
+        if (!gray)
+        {
+            output.WriteByteValue(2);
+            output.WriteByteValue(0x11);
+            output.WriteByteValue(1);
+            output.WriteByteValue(3);
+            output.WriteByteValue(0x11);
+            output.WriteByteValue(1);
+        }
+    }
+
+    private static void WriteDht(IBufferWriter<Byte> output, Boolean gray)
+    {
+        WriteHuffmanTable(output, 0x00, JpegShared.LuminanceDcBits, JpegShared.LuminanceDcValues);
+        WriteHuffmanTable(output, 0x10, JpegShared.LuminanceAcBits, JpegShared.LuminanceAcValues);
+
+        if (!gray)
+        {
+            WriteHuffmanTable(output, 0x01, JpegShared.ChrominanceDcBits, JpegShared.ChrominanceDcValues);
+            WriteHuffmanTable(output, 0x11, JpegShared.ChrominanceAcBits, JpegShared.ChrominanceAcValues);
+        }
+    }
+
+    private static void WriteHuffmanTable(IBufferWriter<Byte> output, Int32 tableInfo, Byte[] bits, Byte[] values)
+    {
+        output.WriteByteValue(0xFF);
+        output.WriteByteValue(0xC4);
+        WriteU16(output, 3 + 16 + values.Length);
+        output.WriteByteValue((Byte)tableInfo);
+        for (var i = 0; i < 16; i++) output.WriteByteValue(bits[i]);
+        for (var i = 0; i < values.Length; i++) output.WriteByteValue(values[i]);
+    }
+
+    private static void WriteSos(IBufferWriter<Byte> output, Boolean gray)
+    {
+        var count = gray ? 1 : 3;
+        output.WriteByteValue(0xFF);
+        output.WriteByteValue(0xDA);
+        WriteU16(output, 6 + count * 2);
+        output.WriteByteValue((Byte)count);
+
+        output.WriteByteValue(1);
+        output.WriteByteValue(0x00);
+
+        if (!gray)
+        {
+            output.WriteByteValue(2);
+            output.WriteByteValue(0x11);
+            output.WriteByteValue(3);
+            output.WriteByteValue(0x11);
+        }
+
+        output.WriteByteValue(0);
+        output.WriteByteValue(63);
+        output.WriteByteValue(0);
+    }
+
+    private static void WriteU16(IBufferWriter<Byte> output, Int32 value)
+    {
+        output.WriteByteValue((Byte)(value >> 8));
+        output.WriteByteValue((Byte)value);
+    }
+}
