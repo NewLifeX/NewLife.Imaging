@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace NewLife.Imaging.Codecs.Gif;
@@ -11,11 +12,12 @@ namespace NewLife.Imaging.Codecs.Gif;
 internal static class GifDecoder
 {
     /// <summary>解码 GIF 的第一帧</summary>
-    public static ImageFrame Decode(ReadOnlyMemory<Byte> data) => Decode(data.Span);
-
-    private static ImageFrame Decode(ReadOnlySpan<Byte> data)
+    /// <param name="data">GIF 数据</param>
+    /// <param name="outputBuffer">可选输出缓冲，长度足够时直接写入该内存以避免整幅分配</param>
+    /// <returns>解码得到的图像帧</returns>
+    public static ImageFrame Decode(ReadOnlyMemory<Byte> data, Memory<Byte> outputBuffer = default)
     {
-        var frames = DecodeFrames(data);
+        var frames = DecodeFrames(data.Span, outputBuffer);
         if (frames.Count == 0) throw new InvalidDataException("The GIF contains no frames.");
 
         return frames[0];
@@ -24,7 +26,7 @@ internal static class GifDecoder
     /// <summary>解码 GIF 的所有帧</summary>
     public static List<ImageFrame> DecodeFrames(ReadOnlyMemory<Byte> data) => DecodeFrames(data.Span);
 
-    private static List<ImageFrame> DecodeFrames(ReadOnlySpan<Byte> data)
+    private static List<ImageFrame> DecodeFrames(ReadOnlySpan<Byte> data, Memory<Byte> outputBuffer = default)
     {
         if (!IsGif(data)) throw new InvalidDataException("Not a GIF file.");
 
@@ -37,7 +39,18 @@ internal static class GifDecoder
         var globalTable = (packed & 0x80) != 0 ? ReadColorTable(data, 13, 1 << ((packed & 7) + 1)) : null;
         var position = 13 + (globalTable?.Length ?? 0);
 
-        var canvas = new Byte[width * height * 4];
+        // 画布优先使用调用方缓冲；复用时不清零，由首帧判断是否覆盖整幅来决定
+        var size = width * height * 4;
+        var canvasMemory = outputBuffer;
+        var canvasCleared = false;
+        if (canvasMemory.Length < size)
+        {
+            canvasMemory = new Byte[size].AsMemory();
+            canvasCleared = true;
+        }
+
+        var canvas = canvasMemory.Span.Slice(0, size);
+
         var frames = new List<ImageFrame>();
         var control = new GifControl();
         var lastDisposal = 0;
@@ -74,21 +87,21 @@ internal static class GifDecoder
                 }
                 else if (lastDisposal == 3 && savedCanvas != null)
                 {
-                    Buffer.BlockCopy(savedCanvas, 0, canvas, 0, canvas.Length);
+                    savedCanvas.CopyTo(canvas);
                 }
             }
 
             // 处置方式 3 需要保存当前帧绘制前的画布，供下一帧恢复
-            var before = control.Disposal == 3 ? (Byte[])canvas.Clone() : null;
+            var before = control.Disposal == 3 ? canvas.ToArray() : null;
 
             // 上一帧与画布共用缓冲时先固化，避免本帧绘制覆盖它
             if (frames.Count > 0 && lastFrameShared)
             {
-                frames[^1] = new ImageFrame(width, height, PixelFormat.Rgba32, width * 4, (Byte[])canvas.Clone());
+                frames[^1] = new ImageFrame(width, height, PixelFormat.Rgba32, width * 4, canvas.ToArray());
                 lastFrameShared = false;
             }
 
-            var frame = DecodeImage(data, ref position, globalTable, control, width, height, canvas);
+            var frame = DecodeImage(data, ref position, globalTable, control, width, height, canvas, canvasMemory, ref canvasCleared);
             frames.Add(frame);
             lastFrameShared = true;
 
@@ -298,23 +311,39 @@ internal static class GifDecoder
         }
     }
 
-    private static Byte[] ReadSubBlocks(ReadOnlySpan<Byte> data, ref Int32 position)
+    private static Byte[] ReadSubBlocks(ReadOnlySpan<Byte> data, ref Int32 position, out Int32 length)
     {
-        using var output = new MemoryStream();
+        // 先量长度再一次性租缓冲，避免 MemoryStream 扩容与 ToArray 二次拷贝
+        var total = 0;
+        var scan = position;
+        while (scan < data.Length)
+        {
+            var size = data[scan++];
+            if (size == 0) break;
+            if (scan + size > data.Length) throw new InvalidDataException("The GIF data block is truncated.");
+
+            total += size;
+            scan += size;
+        }
+
+        var buffer = ArrayPool<Byte>.Shared.Rent(total);
+        var offset = 0;
         while (position < data.Length)
         {
             var size = data[position++];
             if (size == 0) break;
             if (position + size > data.Length) throw new InvalidDataException("The GIF data block is truncated.");
 
-            StreamCompat.Write(output, data.Slice(position, size));
+            data.Slice(position, size).CopyTo(buffer.AsSpan(offset));
+            offset += size;
             position += size;
         }
 
-        return output.ToArray();
+        length = total;
+        return buffer;
     }
 
-    private static ImageFrame DecodeImage(ReadOnlySpan<Byte> data, ref Int32 position, Byte[] globalTable, GifControl control, Int32 canvasWidth, Int32 canvasHeight, Byte[] canvas)
+    private static ImageFrame DecodeImage(ReadOnlySpan<Byte> data, ref Int32 position, Byte[] globalTable, GifControl control, Int32 canvasWidth, Int32 canvasHeight, Span<Byte> canvas, Memory<Byte> canvasMemory, ref Boolean canvasCleared)
     {
         if (position + 9 > data.Length) throw new InvalidDataException("The GIF image descriptor is truncated.");
 
@@ -338,16 +367,24 @@ internal static class GifDecoder
 
         if (position >= data.Length) throw new InvalidDataException("The GIF image data is truncated.");
         var minCodeSize = data[position++];
-        var compressed = ReadSubBlocks(data, ref position);
-        var indices = DecodeLzw(compressed, minCodeSize, width * height);
+        var compressed = ReadSubBlocks(data, ref position, out var compressedLength);
         var interlaced = (packed & 0x40) != 0;
+        var pixelCount = width * height;
 
         control.Left = left;
         control.Top = top;
         control.Width = width;
         control.Height = height;
 
-        // 调色板展开成 32 位整像素，逐像素从 5 次内存访问降为 2 次；单帧整幅命中时省掉全部边界判断
+        // 首帧覆盖整幅且不透明时无需预先清零，省掉整幅内存写入
+        if (!canvasCleared)
+        {
+            var full = !interlaced && !control.Transparent && left == 0 && top == 0 && width == canvasWidth && height == canvasHeight;
+            if (!full) canvas.Clear();
+            canvasCleared = true;
+        }
+
+        // 调色板展开成 32 位整像素，逐像素从 5 次内存访问降为 2 次；LZW 直接写画布时再省掉索引缓冲与二次遍历
         var colorCount = Math.Min(256, table.Length / 3);
         var palette = ArrayPool<UInt32>.Shared.Rent(256);
         try
@@ -355,49 +392,55 @@ internal static class GifDecoder
             for (var i = 0; i < colorCount; i++)
                 palette[i] = (UInt32)table[i * 3] | (UInt32)table[i * 3 + 1] << 8 | (UInt32)table[i * 3 + 2] << 16 | 0xFF000000u;
 
-            var canvas32 = MemoryMarshal.Cast<Byte, UInt32>(canvas.AsSpan());
-            if (!interlaced && !control.Transparent && left >= 0 && top >= 0 && left + width <= canvasWidth && top + height <= canvasHeight)
+            // 调色板外的索引按透明黑处理，直写路径因此省掉每像素的范围判断
+            Array.Clear(palette, colorCount, 256 - colorCount);
+
+            if (!interlaced && !control.Transparent && left == 0 && width == canvasWidth && top >= 0 && top + height <= canvasHeight)
             {
-                for (var row = 0; row < height; row++)
-                {
-                    var source = row * width;
-                    var target = (top + row) * canvasWidth + left;
-                    for (var x = 0; x < width; x++)
-                    {
-                        var index = indices[source + x];
-                        if (index < colorCount) canvas32[target + x] = palette[index];
-                    }
-                }
+                DecodeLzw(compressed, compressedLength, minCodeSize, pixelCount, canvas, top * canvasWidth * 4, palette, default);
             }
             else
             {
-                for (var row = 0; row < height; row++)
+                var indices = ArrayPool<Byte>.Shared.Rent(pixelCount);
+                try
                 {
-                    var y = interlaced ? InterlacedRow(row, height) : row;
-                    var cy = top + y;
-                    if (cy < 0 || cy >= canvasHeight) continue;
+                    DecodeLzw(compressed, compressedLength, minCodeSize, pixelCount, default, 0, palette, indices.AsSpan(0, pixelCount));
 
-                    for (var x = 0; x < width; x++)
+                    var canvas32 = MemoryMarshal.Cast<Byte, UInt32>(canvas);
+                    for (var row = 0; row < height; row++)
                     {
-                        var cx = left + x;
-                        if (cx < 0 || cx >= canvasWidth) continue;
+                        var y = interlaced ? InterlacedRow(row, height) : row;
+                        var cy = top + y;
+                        if (cy < 0 || cy >= canvasHeight) continue;
 
-                        var index = indices[row * width + x];
-                        if (control.Transparent && index == control.TransparentIndex) continue;
-                        if (index >= colorCount) continue;
+                        var source = row * width;
+                        for (var x = 0; x < width; x++)
+                        {
+                            var cx = left + x;
+                            if (cx < 0 || cx >= canvasWidth) continue;
 
-                        canvas32[cy * canvasWidth + cx] = palette[index];
+                            var index = indices[source + x];
+                            if (control.Transparent && index == control.TransparentIndex) continue;
+                            if (index >= colorCount) continue;
+
+                            canvas32[cy * canvasWidth + cx] = palette[index];
+                        }
                     }
+                }
+                finally
+                {
+                    ArrayPool<Byte>.Shared.Return(indices);
                 }
             }
         }
         finally
         {
             ArrayPool<UInt32>.Shared.Return(palette);
+            ArrayPool<Byte>.Shared.Return(compressed);
         }
 
         // 画布直接交给最后一帧，单帧 GIF 因此省掉一次整幅拷贝
-        return new ImageFrame(canvasWidth, canvasHeight, PixelFormat.Rgba32, canvasWidth * 4, canvas);
+        return ImageFrame.CreateDecoded(canvasWidth, canvasHeight, PixelFormat.Rgba32, canvasMemory);
     }
 
     private static Int32 InterlacedRow(Int32 row, Int32 height)
@@ -419,7 +462,7 @@ internal static class GifDecoder
         }
     }
 
-    private static void ClearRect(Byte[] canvas, Int32 canvasWidth, Int32 left, Int32 top, Int32 width, Int32 height)
+    private static void ClearRect(Span<Byte> canvas, Int32 canvasWidth, Int32 left, Int32 top, Int32 width, Int32 height)
     {
         var canvasHeight = canvas.Length / (canvasWidth * 4);
         var right = Math.Min(left + width, canvasWidth);
@@ -430,86 +473,93 @@ internal static class GifDecoder
         for (var y = top; y < bottom; y++)
         {
             var offset = (y * canvasWidth + left) * 4;
-            Array.Clear(canvas, offset, (right - left) * 4);
+            canvas.Slice(offset, (right - left) * 4).Clear();
         }
     }
 
-    private static Byte[] DecodeLzw(Byte[] data, Int32 minCodeSize, Int32 pixelCount)
+    private static void DecodeLzw(Byte[] data, Int32 length, Int32 minCodeSize, Int32 pixelCount, Span<Byte> canvas, Int32 canvasBase, Span<UInt32> palette, Span<Byte> indices)
     {
         if (minCodeSize < 2 || minCodeSize > 8) throw new InvalidDataException("Invalid GIF LZW minimum code size.");
 
         var clearCode = 1 << minCodeSize;
         var endCode = clearCode + 1;
         var prefix = ArrayPool<Int32>.Shared.Rent(4096);
+        var lengthTable = ArrayPool<Int32>.Shared.Rent(4096);
         var suffix = ArrayPool<Byte>.Shared.Rent(4096);
         var first = ArrayPool<Byte>.Shared.Rent(4096);
-        var stack = ArrayPool<Byte>.Shared.Rent(4096);
+        var stack = ArrayPool<Byte>.Shared.Rent(4097);
         try
         {
-            return DecodeLzwCore(data, minCodeSize, pixelCount, clearCode, endCode, prefix, suffix, first, stack);
+            DecodeLzwCore(data, length, minCodeSize, pixelCount, canvas, canvasBase, palette, indices, clearCode, endCode, prefix, lengthTable, suffix, first, stack);
         }
         finally
         {
             ArrayPool<Int32>.Shared.Return(prefix);
+            ArrayPool<Int32>.Shared.Return(lengthTable);
             ArrayPool<Byte>.Shared.Return(suffix);
             ArrayPool<Byte>.Shared.Return(first);
             ArrayPool<Byte>.Shared.Return(stack);
         }
     }
 
-    private static Byte[] DecodeLzwCore(Byte[] data, Int32 minCodeSize, Int32 pixelCount, Int32 clearCode, Int32 endCode, Int32[] prefix, Byte[] suffix, Byte[] first, Byte[] stack)
+    private static void DecodeLzwCore(Byte[] data, Int32 length, Int32 minCodeSize, Int32 pixelCount, Span<Byte> canvas, Int32 canvasBase, Span<UInt32> palette, Span<Byte> indices, Int32 clearCode, Int32 endCode, Int32[] prefix, Int32[] lengthTable, Byte[] suffix, Byte[] first, Byte[] stack)
     {
-        var output = new Byte[pixelCount];
-        var outputPosition = 0;
+        // 全流程走引用访问，热点循环里每个像素省下 3 次数组范围判断
+        var direct = indices.IsEmpty;
+        ref var src = ref MemoryMarshal.GetReference(data.AsSpan());
+        ref var prefixRef = ref MemoryMarshal.GetReference(prefix.AsSpan());
+        ref var lengthRef = ref MemoryMarshal.GetReference(lengthTable.AsSpan());
+        ref var suffixRef = ref MemoryMarshal.GetReference(suffix.AsSpan());
+        ref var firstRef = ref MemoryMarshal.GetReference(first.AsSpan());
+        ref var stackRef = ref MemoryMarshal.GetReference(stack.AsSpan());
+        ref var canvasRef = ref MemoryMarshal.GetReference(canvas);
+        ref var paletteRef = ref MemoryMarshal.GetReference(palette);
+        ref var indexRef = ref MemoryMarshal.GetReference(indices);
 
         for (var i = 0; i < clearCode; i++)
         {
-            prefix[i] = -1;
-            suffix[i] = (Byte)i;
-            first[i] = (Byte)i;
+            Unsafe.Add(ref prefixRef, i) = -1;
+            Unsafe.Add(ref lengthRef, i) = 1;
+            Unsafe.Add(ref suffixRef, i) = (Byte)i;
+            Unsafe.Add(ref firstRef, i) = (Byte)i;
         }
 
         var next = endCode + 1;
         var codeSize = minCodeSize + 1;
         var oldCode = -1;
-        var bitBuffer = 0;
+        var outputPosition = 0;
+        var bitBuffer = 0ul;
         var bitCount = 0;
         var position = 0;
 
-        Int32 ReadCode()
-        {
-            while (bitCount < codeSize)
-            {
-                if (position >= data.Length) return endCode;
-
-                bitBuffer |= data[position++] << bitCount;
-                bitCount += 8;
-            }
-
-            var code = bitBuffer & ((1 << codeSize) - 1);
-            bitBuffer >>= codeSize;
-            bitCount -= codeSize;
-            return code;
-        }
-
-        void WriteSequence(Int32 code)
-        {
-            var count = 0;
-            while (code >= 0)
-            {
-                stack[count++] = suffix[code];
-                code = prefix[code];
-            }
-
-            while (count > 0 && outputPosition < output.Length)
-            {
-                output[outputPosition++] = stack[--count];
-            }
-        }
-
         while (true)
         {
-            var code = ReadCode();
+            // 取码内联，避免局部函数把热变量固定到栈帧
+            if (bitCount < codeSize)
+            {
+                // 一次喂入 4 字节，12 位码平均取字节次数从 1.5 次降到 0.4 次
+                if (position + 4 <= length)
+                {
+                    bitBuffer |= (UInt64)Unsafe.ReadUnaligned<UInt32>(ref Unsafe.Add(ref src, position)) << bitCount;
+                    position += 4;
+                    bitCount += 32;
+                }
+                else
+                {
+                    while (bitCount < codeSize && position < length)
+                    {
+                        bitBuffer |= (UInt64)Unsafe.Add(ref src, position++) << bitCount;
+                        bitCount += 8;
+                    }
+
+                    if (bitCount < codeSize) break;
+                }
+            }
+
+            var code = (Int32)(bitBuffer & ((1ul << codeSize) - 1));
+            bitBuffer >>= codeSize;
+            bitCount -= codeSize;
+
             if (code == endCode) break;
 
             if (code == clearCode)
@@ -523,48 +573,96 @@ internal static class GifDecoder
             if (oldCode < 0)
             {
                 if (code >= clearCode) throw new InvalidDataException("Invalid GIF LZW code.");
-                if (outputPosition < output.Length) output[outputPosition++] = suffix[code];
+                if (outputPosition < pixelCount)
+                {
+                    var index = Unsafe.Add(ref suffixRef, code);
+                    if (direct) Unsafe.WriteUnaligned(ref Unsafe.Add(ref canvasRef, canvasBase + (outputPosition << 2)), Unsafe.Add(ref paletteRef, index));
+                    else Unsafe.Add(ref indexRef, outputPosition) = index;
+                }
+
+                outputPosition++;
                 oldCode = code;
                 continue;
             }
 
-            if (code < next)
-            {
-                WriteSequence(code);
-                if (next < 4096)
-                {
-                    prefix[next] = oldCode;
-                    suffix[next] = first[code];
-                    first[next] = first[oldCode];
-                    next++;
-                    if (next == 1 << codeSize && codeSize < 12) codeSize++;
-                }
-            }
-            else if (code == next)
-            {
-                WriteSequence(oldCode);
-                if (outputPosition < output.Length) output[outputPosition++] = first[oldCode];
+            var kwkwk = code == next;
+            if (code > next) throw new InvalidDataException("Invalid GIF LZW code.");
 
-                if (next < 4096)
+            var node = kwkwk ? oldCode : code;
+            var end = outputPosition + Unsafe.Add(ref lengthRef, node);
+            if (end <= pixelCount)
+            {
+                // 已知串长后从末字节向前回填，直接落位到目标，省掉栈数组的往返搬运
+                var i = end;
+                var walk = node;
+                if (direct)
                 {
-                    prefix[next] = oldCode;
-                    suffix[next] = first[oldCode];
-                    first[next] = first[oldCode];
-                    next++;
-                    if (next == 1 << codeSize && codeSize < 12) codeSize++;
+                    while (i > outputPosition)
+                    {
+                        i--;
+                        Unsafe.WriteUnaligned(ref Unsafe.Add(ref canvasRef, canvasBase + (i << 2)), Unsafe.Add(ref paletteRef, Unsafe.Add(ref suffixRef, walk)));
+                        walk = Unsafe.Add(ref prefixRef, walk);
+                    }
                 }
+                else
+                {
+                    while (i > outputPosition)
+                    {
+                        i--;
+                        Unsafe.Add(ref indexRef, i) = Unsafe.Add(ref suffixRef, walk);
+                        walk = Unsafe.Add(ref prefixRef, walk);
+                    }
+                }
+
+                if (kwkwk)
+                {
+                    if (end < pixelCount)
+                    {
+                        var index = Unsafe.Add(ref firstRef, oldCode);
+                        if (direct) Unsafe.WriteUnaligned(ref Unsafe.Add(ref canvasRef, canvasBase + (end << 2)), Unsafe.Add(ref paletteRef, index));
+                        else Unsafe.Add(ref indexRef, end) = index;
+                    }
+
+                    end++;
+                }
+
+                outputPosition = end > pixelCount ? pixelCount : end;
             }
             else
             {
-                throw new InvalidDataException("Invalid GIF LZW code.");
+                // 帧尾截断，只写能放下的前缀
+                var depth = 0;
+                if (kwkwk) Unsafe.Add(ref stackRef, depth++) = Unsafe.Add(ref firstRef, oldCode);
+                var walk = node;
+                while (walk >= 0)
+                {
+                    Unsafe.Add(ref stackRef, depth++) = Unsafe.Add(ref suffixRef, walk);
+                    walk = Unsafe.Add(ref prefixRef, walk);
+                }
+
+                while (depth > 0 && outputPosition < pixelCount)
+                {
+                    var index = Unsafe.Add(ref stackRef, --depth);
+                    if (direct) Unsafe.WriteUnaligned(ref Unsafe.Add(ref canvasRef, canvasBase + (outputPosition << 2)), Unsafe.Add(ref paletteRef, index));
+                    else Unsafe.Add(ref indexRef, outputPosition) = index;
+                    outputPosition++;
+                }
+            }
+
+            if (next < 4096)
+            {
+                Unsafe.Add(ref prefixRef, next) = oldCode;
+                Unsafe.Add(ref lengthRef, next) = Unsafe.Add(ref lengthRef, oldCode) + 1;
+                Unsafe.Add(ref suffixRef, next) = kwkwk ? Unsafe.Add(ref firstRef, oldCode) : Unsafe.Add(ref firstRef, code);
+                Unsafe.Add(ref firstRef, next) = Unsafe.Add(ref firstRef, oldCode);
+                next++;
+                if (next == 1 << codeSize && codeSize < 12) codeSize++;
             }
 
             oldCode = code;
         }
 
-        if (outputPosition < output.Length) throw new InvalidDataException("The GIF pixel data ended early.");
-
-        return output;
+        if (outputPosition < pixelCount) throw new InvalidDataException("The GIF pixel data ended early.");
     }
 
     private sealed class GifControl

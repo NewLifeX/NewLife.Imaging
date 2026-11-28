@@ -55,7 +55,7 @@ public sealed partial class GifCodec : ImageCodec
     /// <param name="data">GIF 数据</param>
     /// <param name="options">解码选项</param>
     /// <returns>解码得到的图像帧</returns>
-    public override ImageFrame Decode(ReadOnlyMemory<Byte> data, ImageDecodeOptions options = null) => ApplyOptions(GifDecoder.Decode(data), options);
+    public override ImageFrame Decode(ReadOnlyMemory<Byte> data, ImageDecodeOptions options = null) => ApplyOptions(GifDecoder.Decode(data, options?.OutputBuffer ?? default), options);
 
     /// <summary>读取 GIF 文件头信息</summary>
     /// <param name="data">GIF 数据</param>

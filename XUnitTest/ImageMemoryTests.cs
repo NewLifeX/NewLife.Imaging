@@ -56,6 +56,40 @@ public class ImageMemoryTests
     }
 
     [Fact]
+    [DisplayName("GIF解码输出缓冲_直接写入调用方缓冲且像素一致")]
+    public void GifDecodeUsesOutputBuffer()
+    {
+        var source = ImageFrame.Create(24, 16, PixelFormat.Rgba32);
+        for (var y = 0; y < 16; y++)
+        {
+            var row = source.GetRowSpan(y);
+            for (var x = 0; x < 24; x++)
+            {
+                row[x * 4] = (Byte)(x * 9);
+                row[x * 4 + 1] = (Byte)(y * 15);
+                row[x * 4 + 2] = (Byte)((x + y) * 5);
+                row[x * 4 + 3] = 255;
+            }
+        }
+
+        var gif = new GifCodec().Encode(source);
+        var expected = new GifCodec().Decode(gif, new ImageDecodeOptions { Format = PixelFormat.Rgba32 });
+
+        var buffer = new Byte[24 * 16 * 4];
+        var actual = new GifCodec().Decode(gif, new ImageDecodeOptions { Format = PixelFormat.Rgba32, OutputBuffer = buffer });
+
+        // 帧直接指向调用方缓冲，像素与常规解码完全一致
+        Assert.True(actual.Data.Equals(buffer.AsMemory()));
+        Assert.Equal(expected.GetPixelSpan().ToArray(), actual.GetPixelSpan().ToArray());
+
+        // 缓冲不足时回退到新分配，结果仍然正确
+        var small = new Byte[64];
+        var fallback = new GifCodec().Decode(gif, new ImageDecodeOptions { Format = PixelFormat.Rgba32, OutputBuffer = small });
+        Assert.False(fallback.Data.Equals(small.AsMemory()));
+        Assert.Equal(expected.GetPixelSpan().ToArray(), fallback.GetPixelSpan().ToArray());
+    }
+
+    [Fact]
     [DisplayName("解码输出缓冲_长度足够时直接包装调用方缓冲")]
     public void DecodeUsesOutputBuffer()
     {
