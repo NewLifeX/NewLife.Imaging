@@ -6,7 +6,7 @@ using NewLife.Imaging.Processing;
 namespace NewLife.Imaging.Codecs.Tiff;
 
 /// <summary>TIFF 编码器</summary>
-/// <remarks>输出小端、单条带的 baseline TIFF，支持 8/16 位灰度与 RGB，以及可选的 Deflate 压缩。</remarks>
+/// <remarks>输出小端、单条带的 baseline TIFF，支持 8/16 位灰度、RGB、32 位浮点 RGB 与 8 位 CMYK，以及可选的 Deflate/LZW/PackBits 压缩。</remarks>
 internal static class TiffEncoder
 {
     public static void Encode(IReadOnlyList<ImageFrame> frames, IBufferWriter<Byte> output, TiffEncodeOptions options = null)
@@ -39,7 +39,7 @@ internal static class TiffEncoder
             WriteTag(stream, 257, 4, 1, page.Height);
             WriteTag(stream, 258, 3, page.SamplesPerPixel, page.SamplesPerPixel > 1 ? bitsOffset : page.BitsPerSample);
             WriteTag(stream, 259, 3, 1, page.Compression);
-            WriteTag(stream, 262, 3, 1, page.SamplesPerPixel > 1 ? 2 : 1);
+            WriteTag(stream, 262, 3, 1, page.Photometric);
             WriteTag(stream, 273, 4, 1, stripOffset);
             WriteTag(stream, 277, 3, 1, page.SamplesPerPixel);
             WriteTag(stream, 278, 4, 1, page.Height);
@@ -91,12 +91,17 @@ internal static class TiffEncoder
             var data = ReadRgbFloat(ImageProcessor.Convert(frame, PixelFormat.RgbFloat32));
             return Compress(frame.Width, frame.Height, 32, 3, data, options, 3);
         }
+        if (format == PixelFormat.Cmyk32)
+        {
+            var data = frame.GetPixelSpan().ToArray();
+            return Compress(frame.Width, frame.Height, 8, 4, data, options, 1, 5);
+        }
 
         var rgb = format == PixelFormat.Rgb24 ? frame : ImageProcessor.Convert(frame, PixelFormat.Rgb24);
         return Compress(frame.Width, frame.Height, 8, 3, ReadRgb8(rgb), options);
     }
 
-    private static Page Compress(Int32 width, Int32 height, Int32 bitsPerSample, Int32 samplesPerPixel, Byte[] data, TiffEncodeOptions options, Int32 sampleFormat = 1)
+    private static Page Compress(Int32 width, Int32 height, Int32 bitsPerSample, Int32 samplesPerPixel, Byte[] data, TiffEncodeOptions options, Int32 sampleFormat = 1, Int32 photometric = 0)
     {
         var compression = TiffCompression.None;
         var kind = options?.Compression ?? TiffCompression.None;
@@ -116,7 +121,8 @@ internal static class TiffEncoder
                 break;
         }
 
-        return new Page(width, height, bitsPerSample, samplesPerPixel, (Int32)compression, data, sampleFormat);
+        if (photometric <= 0) photometric = samplesPerPixel > 1 ? 2 : 1;
+        return new Page(width, height, bitsPerSample, samplesPerPixel, (Int32)compression, data, sampleFormat, photometric);
     }
 
     private static Byte[] ReadGray8(ImageFrame frame)
@@ -298,7 +304,7 @@ internal static class TiffEncoder
 
     private sealed class Page
     {
-        public Page(Int32 width, Int32 height, Int32 bitsPerSample, Int32 samplesPerPixel, Int32 compression, Byte[] data, Int32 sampleFormat)
+        public Page(Int32 width, Int32 height, Int32 bitsPerSample, Int32 samplesPerPixel, Int32 compression, Byte[] data, Int32 sampleFormat, Int32 photometric)
         {
             Width = width;
             Height = height;
@@ -307,6 +313,7 @@ internal static class TiffEncoder
             Compression = compression;
             Data = data;
             SampleFormat = sampleFormat;
+            Photometric = photometric;
         }
 
         public Int32 Width { get; }
@@ -320,6 +327,8 @@ internal static class TiffEncoder
         public Int32 Compression { get; }
 
         public Int32 SampleFormat { get; }
+
+        public Int32 Photometric { get; }
 
         public Byte[] Data { get; }
     }
