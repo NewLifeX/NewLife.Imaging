@@ -170,13 +170,28 @@ internal ref struct ZlibInflate
         var complement = nlen | (nlenHigh << 8);
         if ((length ^ 0xFFFF) != complement) throw new InvalidDataException("The PNG deflate stored block length is invalid.");
 
-        for (var i = 0; i < length; i++)
+        // 先排空位缓冲中已读入的整字节，再整块复制源数据，避免逐字节走位读取
+        var buffered = _bitCount >> 3;
+        if (buffered > length) buffered = length;
+        var bits = _bitBuffer;
+        for (var i = 0; i < buffered; i++)
         {
-            var value = ReadAlignedByte();
-            if (value < 0) throw new InvalidDataException("The PNG deflate stream is truncated.");
-
-            if (_written < _dest.Length) _dest[_written++] = (Byte)value;
+            if (_written < _dest.Length) _dest[_written++] = (Byte)(bits & 0xFF);
+            bits >>= 8;
         }
+        _bitBuffer = bits;
+        _bitCount -= buffered * 8;
+
+        var remain = length - buffered;
+        if (remain > _source.Length - _position) throw new InvalidDataException("The PNG deflate stream is truncated.");
+
+        var take = Math.Min(remain, _dest.Length - _written);
+        if (take > 0)
+        {
+            _source.Slice(_position, take).CopyTo(_dest.Slice(_written, take));
+            _written += take;
+        }
+        _position += remain;
     }
 
     private void InflateBlock(Huffman literal, Huffman distance)

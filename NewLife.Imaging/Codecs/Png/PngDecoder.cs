@@ -1,4 +1,8 @@
 using System.Buffers;
+#if NET8_0_OR_GREATER
+using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
+#endif
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -20,13 +24,18 @@ internal static class PngDecoder
     {
         if (!PngShared.HasSignature(data)) throw new InvalidDataException("Not a PNG file.");
 
+        // 调用方指定了池时全部走调用方的池；否则大缓冲走独立池复用
+        var customPool = pool;
         pool ??= ArrayPool<Byte>.Shared;
 
         var header = default(PngHeader);
         Byte[] palette = null;
         Byte[] trns = null;
-        // IDAT 载荷直接累积到池化缓冲，省去 MemoryStream 扩容与 ToArray 的多次拷贝
+        // 单个 IDAT 块直接引用输入，多个块才累积到池化缓冲
         using var idat = new CodecBufferWriter(Math.Max(4096, data.Length / 2));
+        var singleIdat = false;
+        var singleIdatStart = 0;
+        var singleIdatLength = 0;
 
         var offset = PngShared.Signature.Length;
         while (PngShared.TryReadChunkSpan(data, ref offset, out var type, out var payload))
@@ -43,7 +52,21 @@ internal static class PngDecoder
                     trns = payload.ToArray();
                     break;
                 case "IDAT":
-                    idat.Write(payload);
+                    if (idat.Length == 0 && !singleIdat)
+                    {
+                        singleIdat = true;
+                        singleIdatStart = offset - payload.Length - 4;
+                        singleIdatLength = payload.Length;
+                    }
+                    else
+                    {
+                        if (singleIdat)
+                        {
+                            idat.Write(data.Slice(singleIdatStart, singleIdatLength));
+                            singleIdat = false;
+                        }
+                        idat.Write(payload);
+                    }
                     break;
                 case "IEND":
                     offset = data.Length;
@@ -55,22 +78,26 @@ internal static class PngDecoder
 
         if (header.Width <= 0 || header.Height <= 0) throw new InvalidDataException("The PNG header is missing.");
         if (header.ColorType == 3 && (palette == null || palette.Length < 3)) throw new InvalidDataException("The PNG palette is missing.");
-        if (idat.Length == 0) throw new InvalidDataException("The PNG image data is missing.");
+        var idatSpan = singleIdat ? data.Slice(singleIdatStart, singleIdatLength) : idat.WrittenSpan;
+        if (idatSpan.Length == 0) throw new InvalidDataException("The PNG image data is missing.");
 
         var expected = ComputeExpectedSize(header);
         var frame = CreateFrame(header, trns, target);
 
-        // 像素流解压到池化缓冲，避免 MemoryStream 扩容与整块 ToArray
-        var raw = pool.Rent(expected);
+        // 像素流解压到池化缓冲，避免 MemoryStream 扩容与整块 ToArray；大缓冲走独立池以复用
+        var raw = customPool != null ? customPool.Rent(expected) : PngShared.RentLarge(expected);
         try
         {
-            var written = PngShared.InflateZlib(idat.WrittenSpan, raw.AsSpan(0, expected));
+            var written = PngShared.InflateZlib(idatSpan, raw.AsSpan(0, expected));
 
             DecodePixels(new ReadOnlySpan<Byte>(raw, 0, written), header, palette, trns, frame, progress, pool);
         }
         finally
         {
-            pool.Return(raw);
+            if (customPool != null)
+                customPool.Return(raw);
+            else
+                PngShared.ReturnLarge(raw);
         }
 
         return frame;
@@ -331,6 +358,9 @@ internal static class PngDecoder
     {
         pool ??= ArrayPool<Byte>.Shared;
 
+        // 非隔行 8 位整字节格式：直接反滤波到目标帧，省掉行缓冲与第二次整行拷贝
+        if (TryDecodeDirect(raw, header, trns, frame, progress, pool)) return;
+
         var channels = GetChannels(header.ColorType);
         var position = 0;
         var totalRows = 0;
@@ -379,6 +409,47 @@ internal static class PngDecoder
         }
     }
 
+    /// <summary>非隔行 8 位灰度/RGB/RGBA 直接反滤波到目标帧</summary>
+    private static Boolean TryDecodeDirect(ReadOnlySpan<Byte> raw, PngHeader header, Byte[] trns, ImageFrame frame, IProgress<ImageProgress> progress, ArrayPool<Byte> pool)
+    {
+        if (header.Interlace != 0 || header.BitDepth != 8 || trns != null) return false;
+
+        var colorType = header.ColorType;
+        if (colorType == 0 && frame.Format != PixelFormat.Gray8) return false;
+        else if (colorType == 2 && frame.Format != PixelFormat.Rgb24) return false;
+        else if (colorType == 6 && frame.Format != PixelFormat.Rgba32) return false;
+        else if (colorType is not (0 or 2 or 6)) return false;
+
+        var channels = GetChannels(colorType);
+        var rowBytes = frame.Width * channels;
+        var height = frame.Height;
+        if ((Int64)(rowBytes + 1) * height > raw.Length) throw new InvalidDataException("The PNG pixel stream is truncated.");
+
+        var first = pool.Rent(rowBytes);
+        first.AsSpan(0, rowBytes).Clear();
+        try
+        {
+            var position = 0;
+            for (var y = 0; y < height; y++)
+            {
+                var filter = raw[position++];
+                var row = frame.GetRowSpan(y);
+                raw.Slice(position, rowBytes).CopyTo(row);
+                position += rowBytes;
+
+                var above = y > 0 ? frame.GetRowSpan(y - 1) : new ReadOnlySpan<Byte>(first, 0, rowBytes);
+                Unfilter(filter, row, above, channels);
+                progress?.Report(new ImageProgress(y + 1, height, "decode"));
+            }
+        }
+        finally
+        {
+            pool.Return(first);
+        }
+
+        return true;
+    }
+
     private static void Unfilter(Int32 filter, Span<Byte> row, ReadOnlySpan<Byte> prior, Int32 bpp)
     {
         switch (filter)
@@ -408,6 +479,9 @@ internal static class PngDecoder
 
             case 4:
             {
+#if NET8_0_OR_GREATER
+                if (TryUnfilterPaethVector(row, prior, bpp)) break;
+#endif
                 var start = Math.Min(bpp, row.Length);
                 for (var i = 0; i < start; i++) row[i] += prior[i];
                 for (var i = start; i < row.Length; i++)
@@ -421,6 +495,66 @@ internal static class PngDecoder
                 throw new InvalidDataException($"Unsupported PNG filter type {filter}.");
         }
     }
+
+#if NET8_0_OR_GREATER
+    /// <summary>Paeth 反滤波逐像素向量化：同一像素的 3~4 个通道并行计算</summary>
+    private static unsafe Boolean TryUnfilterPaethVector(Span<Byte> row, ReadOnlySpan<Byte> prior, Int32 bpp)
+    {
+        if (bpp is not (3 or 4) || !Vector128.IsHardwareAccelerated) return false;
+
+        var length = row.Length;
+        if (length < 16) return false;
+
+        var head = Math.Min(bpp, length);
+        for (var i = 0; i < head; i++) row[i] += prior[i];
+
+        var mask = Vector128.Create((Int16)0xFF);
+        Span<Byte> tmp = stackalloc Byte[16];
+        var limit = length - 8;
+        var i0 = bpp;
+        for (; i0 <= limit; i0 += bpp)
+        {
+            var a = LoadByteQuad(row, i0 - bpp);
+            var b = LoadByteQuad(prior, i0);
+            var c = LoadByteQuad(prior, i0 - bpp);
+            var d = LoadByteQuad(row, i0);
+
+            var p = a + b - c;
+            var pa = Vector128.Abs(p - a);
+            var pb = Vector128.Abs(p - b);
+            var pc = Vector128.Abs(p - c);
+            var smallest = Vector128.Min(pa, Vector128.Min(pb, pc));
+            var nearest = Vector128.ConditionalSelect(Vector128.Equals(pa, smallest), a,
+                Vector128.ConditionalSelect(Vector128.Equals(pb, smallest), b, c));
+            var value = Vector128.BitwiseAnd(d + nearest, mask);
+
+            // PNG 滤波按 256 取模；值已掩到 0~255，无符号 Narrow 精确截断
+            Vector128.Narrow(value.AsUInt16(), Vector128<UInt16>.Zero).CopyTo(tmp);
+            if (bpp == 4)
+                Unsafe.WriteUnaligned(ref row[i0], Unsafe.ReadUnaligned<UInt32>(ref tmp[0]));
+            else
+            {
+                row[i0] = tmp[0];
+                row[i0 + 1] = tmp[1];
+                row[i0 + 2] = tmp[2];
+            }
+        }
+
+        for (; i0 < length; i0++) row[i0] += PngShared.Paeth(row[i0 - bpp], prior[i0], prior[i0 - bpp]);
+
+        return true;
+    }
+
+    /// <summary>把连续 8 个字节装进 8 个 Int16 通道（每字节一个通道）</summary>
+    private static Vector128<Int16> LoadByteQuad(ReadOnlySpan<Byte> data, Int32 offset)
+    {
+        var value = Unsafe.ReadUnaligned<UInt64>(ref MemoryMarshal.GetReference(data.Slice(offset)));
+        var bytes = Vector128.Create(value, 0UL).AsByte();
+        var words = Vector128.Widen(bytes).Lower;
+
+        return words.AsInt16();
+    }
+#endif
 
     /// <summary>Up 滤波逐字节相加，按 8 字节做无进位拆分的并行加法</summary>
     private static void AddPrior(Span<Byte> row, ReadOnlySpan<Byte> prior)

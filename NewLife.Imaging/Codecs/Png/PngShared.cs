@@ -36,6 +36,25 @@ internal static class PngShared
         return true;
     }
 
+    #region 大缓冲池
+    // ArrayPool.Shared 的上限约 1 MB，PNG 解压缓冲动辄数 MB，会每次新分配；这里单独池化常见大图尺寸
+    private static readonly ArrayPool<Byte> _largePool = ArrayPool<Byte>.Create(64 * 1024 * 1024, 6);
+
+    /// <summary>租用解压缓冲，大于 1 MB 时走独立大缓冲池</summary>
+    public static Byte[] RentLarge(Int32 size) => size > 1024 * 1024 ? _largePool.Rent(size) : ArrayPool<Byte>.Shared.Rent(size);
+
+    /// <summary>归还解压缓冲</summary>
+    public static void ReturnLarge(Byte[] buffer)
+    {
+        if (buffer == null) return;
+
+        if (buffer.Length > 1024 * 1024)
+            _largePool.Return(buffer);
+        else
+            ArrayPool<Byte>.Shared.Return(buffer);
+    }
+    #endregion
+
     /// <summary>读取大端 32 位无符号整数</summary>
     public static UInt32 ReadBE32(ReadOnlySpan<Byte> data, Int32 offset) =>
         (UInt32)(data[offset] << 24 | data[offset + 1] << 16 | data[offset + 2] << 8 | data[offset + 3]);
