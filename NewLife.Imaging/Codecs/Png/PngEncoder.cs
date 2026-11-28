@@ -20,7 +20,7 @@ internal static class PngEncoder
     }
 
     /// <summary>编码图像帧写入目标缓冲</summary>
-    public static void Encode(ImageFrame frame, IBufferWriter<Byte> writer, ImageMetadata metadata = null, Boolean interlaced = false)
+    public static void Encode(ImageFrame frame, IBufferWriter<Byte> writer, ImageMetadata metadata = null, Boolean interlaced = false, CompressionLevel compressionLevel = CompressionLevel.Optimal)
     {
         if (frame == null) throw new ArgumentNullException(nameof(frame));
         if (writer == null) throw new ArgumentNullException(nameof(writer));
@@ -52,7 +52,7 @@ internal static class PngEncoder
 
             var adler = 1u;
             var blockLength = 0;
-            using (var deflate = new DeflateStream(new BufferWriterStream(compressed), CompressionLevel.Optimal, true))
+            using (var deflate = new DeflateStream(new BufferWriterStream(compressed), compressionLevel, true))
             {
                 void WriteRow(Int32 length)
                 {

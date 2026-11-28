@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.IO.Compression;
 
 using NewLife.Imaging.Codecs.Png;
 
@@ -94,7 +95,29 @@ public sealed partial class PngCodec : ImageCodec, IImageFrameDecoder, IImageFra
     /// <param name="writer">目标写入器</param>
     /// <param name="options">编码选项</param>
     public override void Encode(ImageFrame frame, IBufferWriter<Byte> writer, ImageEncodeOptions options = null) =>
-        PngEncoder.Encode(frame, writer, ImageEncoder.ApplyPreservePolicy(options?.Metadata, options), options is PngEncodeOptions png && png.Interlaced);
+        PngEncoder.Encode(frame, writer, ImageEncoder.ApplyPreservePolicy(options?.Metadata, options), options is PngEncodeOptions png && png.Interlaced, GetCompressionLevel(options));
+
+    /// <summary>把 0~9 的压缩级别映射到 Deflate 压缩级别</summary>
+    private static CompressionLevel GetCompressionLevel(ImageEncodeOptions options)
+    {
+        var level = (options as PngEncodeOptions)?.CompressionLevel ?? 6;
+
+        return level switch
+        {
+            <= 0 => CompressionLevel.NoCompression,
+            <= 4 => CompressionLevel.Fastest,
+            _ => CompressionLevel.Optimal,
+        };
+    }
+
+    /// <summary>按指定 Deflate 级别编码单帧 PNG，供 APNG 逐帧编码复用</summary>
+    internal Byte[] EncodePng(ImageFrame frame, CompressionLevel compressionLevel)
+    {
+        using var output = new CodecBufferWriter();
+        PngEncoder.Encode(frame, output, null, false, compressionLevel);
+
+        return output.ToArray();
+    }
     #endregion
 }
 

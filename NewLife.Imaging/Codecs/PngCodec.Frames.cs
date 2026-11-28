@@ -224,7 +224,7 @@ public sealed partial class PngCodec
             if (_frames.Count == 0) throw new InvalidOperationException("At least one frame is required.");
 
             var loopCount = _options is PngEncodeOptions png ? png.LoopCount : 0;
-            PngAnimation.Encode(_codec, _frames, _delays, loopCount, _writer, _frameOptions);
+            PngAnimation.Encode(_codec, _frames, _delays, loopCount, _writer, _frameOptions, GetCompressionLevel(_options));
             _committed = true;
         }
 

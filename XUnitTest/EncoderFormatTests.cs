@@ -288,6 +288,38 @@ public class EncoderFormatTests
     }
 
     [Fact]
+    [DisplayName("PNG 编码选项的压缩级别影响体积且仍可解码")]
+    public void PngCompressionLevelAffectsSize()
+    {
+        var frame = TestImages.CreateGradient(64, 48);
+        var codec = new PngCodec();
+
+        var none = codec.Encode(frame, new PngEncodeOptions { CompressionLevel = 0 });
+        var best = codec.Encode(frame, new PngEncodeOptions { CompressionLevel = 9 });
+
+        Assert.True(none.Length > best.Length);
+        Assert.Equal(TestImages.ToRgba32(new PngCodec().Decode(none)), TestImages.ToRgba32(new PngCodec().Decode(best)));
+    }
+
+    [Fact]
+    [DisplayName("APNG 编码同样遵守压缩级别")]
+    public void ApngHonoursCompressionLevel()
+    {
+        var frames = new[]
+        {
+            TestImages.CreateGradient(32, 24, PixelFormat.Rgba32, 1),
+            TestImages.CreateGradient(32, 24, PixelFormat.Rgba32, 2),
+        };
+
+        var none = ImageCodecs.Encode(frames, "PNG", new PngEncodeOptions { CompressionLevel = 0 });
+        var best = ImageCodecs.Encode(frames, "PNG", new PngEncodeOptions { CompressionLevel = 9 });
+
+        Assert.True(none.Length > best.Length);
+        using var reader = ImageCodecs.OpenFrames(best);
+        Assert.Equal(2, reader.FrameCount);
+    }
+
+    [Fact]
     [DisplayName("GIF 编码选项可限制调色板颜色数")]
     public void GifOptionsLimitColorCount()
     {

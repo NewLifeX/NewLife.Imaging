@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.IO.Compression;
 using System.Text;
 
 using NewLife.Imaging.Processing;
@@ -123,7 +124,7 @@ internal static class PngAnimation
     /// <param name="loopCount">循环次数，0 表示无限</param>
     /// <param name="writer">目标写入器</param>
     /// <param name="frameOptions">逐帧选项，可为空</param>
-    public static void Encode(PngCodec codec, IReadOnlyList<ImageFrame> frames, IReadOnlyList<Int32> delays, Int32 loopCount, IBufferWriter<Byte> writer, IReadOnlyList<ImageFrameEncodeOptions> frameOptions)
+    public static void Encode(PngCodec codec, IReadOnlyList<ImageFrame> frames, IReadOnlyList<Int32> delays, Int32 loopCount, IBufferWriter<Byte> writer, IReadOnlyList<ImageFrameEncodeOptions> frameOptions, CompressionLevel compressionLevel = CompressionLevel.Optimal)
     {
         if (frames == null) throw new ArgumentNullException(nameof(frames));
         if (frames.Count == 0) throw new ArgumentException("At least one frame is required.", nameof(frames));
@@ -143,7 +144,7 @@ internal static class PngAnimation
             if (index == 0 && (frame.Width != width || frame.Height != height || left != 0 || top != 0))
                 throw new ArgumentException("The first APNG frame must cover the canvas.", nameof(frames));
 
-            var png = codec.Encode(ImageProcessor.Convert(frame, PixelFormat.Rgba32));
+            var png = codec.EncodePng(ImageProcessor.Convert(frame, PixelFormat.Rgba32), compressionLevel);
             if (!PngShared.HasSignature(png)) throw new InvalidDataException("The encoded APNG frame is not a PNG.");
             var offset = 8;
             using var idat = new MemoryStream();
