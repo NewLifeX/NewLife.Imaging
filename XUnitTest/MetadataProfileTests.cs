@@ -114,6 +114,15 @@ public class MetadataProfileTests
             Description = "Description",
             Rights = "Copyright",
             CreatorTool = "NewLife.Imaging",
+            Rating = 4,
+            Label = "Green",
+            Headline = "Headline",
+            Instructions = "Instructions",
+            City = "Shanghai",
+            Country = "CN",
+            CopyrightMarked = true,
+            UsageTerms = "Internal",
+            WebStatement = "https://example.com/license",
         };
         xmp.Creators.Add("Alice");
         xmp.Keywords.Add("one");
@@ -126,6 +135,15 @@ public class MetadataProfileTests
         Assert.Equal("Description", parsed.Description);
         Assert.Equal("Copyright", parsed.Rights);
         Assert.Equal("NewLife.Imaging", parsed.CreatorTool);
+        Assert.Equal(4, parsed.Rating);
+        Assert.Equal("Green", parsed.Label);
+        Assert.Equal("Headline", parsed.Headline);
+        Assert.Equal("Instructions", parsed.Instructions);
+        Assert.Equal("Shanghai", parsed.City);
+        Assert.Equal("CN", parsed.Country);
+        Assert.True(parsed.CopyrightMarked);
+        Assert.Equal("Internal", parsed.UsageTerms);
+        Assert.Equal("https://example.com/license", parsed.WebStatement);
         Assert.Equal(["Alice"], parsed.Creators);
         Assert.Equal(["one", "two"], parsed.Keywords);
         Assert.Contains("xmpmeta", metadata.XmpText);
