@@ -112,6 +112,21 @@ public class CrossCompatibilityTests
     }
 
     [Fact]
+    [DisplayName("C1-我编你解_ImageSharp 解码我方 Adam7 隔行 PNG")]
+    public void C1_ImageSharpDecodesOurInterlacedPng()
+    {
+        var frame = TestImages.CreateGradient(17, 11, PixelFormat.Rgba32);
+        var data = new PngCodec().Encode(frame, new PngEncodeOptions { Interlaced = true });
+
+        Assert.Equal(1, data[28]);
+        using var image = Image.Load<Rgba32>(data);
+        AssertPixelsClose(TestImages.ToRgba32(frame), image, 0);
+
+        var decoded = new PngCodec().Decode(data);
+        Assert.Equal(TestImages.ToRgba32(frame), TestImages.ToRgba32(decoded));
+    }
+
+    [Fact]
     [DisplayName("C3-我编我解_浮点灰度 TIFF 往返保留像素值")]
     public void C3_GrayFloatTiffRoundTrip()
     {
