@@ -31,6 +31,32 @@ internal static class JpegDecoder
         if (data.Length < 2 || data[0] != 0xFF || data[1] != 0xD8) throw new InvalidDataException("Not a JPEG file.");
 
         var state = new JpegState();
+        try
+        {
+            return DecodeCore(state, data, progress, target);
+        }
+        finally
+        {
+            ReleasePlanes(state);
+        }
+    }
+
+    /// <summary>把池化的分量平面归还数组池</summary>
+    /// <param name="state">解码状态</param>
+    private static void ReleasePlanes(JpegState state)
+    {
+        foreach (var component in state.Components)
+        {
+            if (!component.PlanePooled || component.Plane == null) continue;
+
+            ArrayPool<Byte>.Shared.Return(component.Plane);
+            component.Plane = null;
+            component.PlanePooled = false;
+        }
+    }
+
+    private static ImageFrame DecodeCore(JpegState state, ReadOnlySpan<Byte> data, IProgress<ImageProgress> progress, PixelFormat? target)
+    {
         var position = 2;
 
         while (position < data.Length)
@@ -457,7 +483,11 @@ internal static class JpegDecoder
             component.PlaneHeight = (height * component.V + maxV - 1) / maxV;
             component.BlocksWide = (component.PlaneWidth + 7) / 8;
             component.BlocksHigh = (component.PlaneHeight + 7) / 8;
-            component.Plane = new Byte[component.PlaneWidth * component.PlaneHeight];
+            var planeSize = component.PlaneWidth * component.PlaneHeight;
+            component.Plane = ArrayPool<Byte>.Shared.Rent(planeSize);
+            component.PlanePooled = true;
+            // 池化数组可能含旧数据，清零以保持与原非池化版本一致
+            component.Plane.AsSpan(0, planeSize).Clear();
             if (progressive)
             {
                 var mcusX = (width + maxH * 8 - 1) / (maxH * 8);
@@ -1448,6 +1478,7 @@ internal static class JpegDecoder
         public Int32 CoefficientsWide;
         public Int32 CoefficientsHigh;
         public Byte[] Plane;
+        public Boolean PlanePooled;
         public Int32[] Coefficients;
         public Int32 DcPrediction;
     }
