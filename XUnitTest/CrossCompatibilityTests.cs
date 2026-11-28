@@ -143,6 +143,21 @@ public class CrossCompatibilityTests
     }
 
     [Fact]
+    [DisplayName("C1-我编你解_ImageSharp 解码我方渐进式 CMYK JPEG")]
+    public void C1_ImageSharpDecodesOurProgressiveCmykJpeg()
+    {
+        var frame = CreateCmykFrame(19, 13);
+        var expected = ImageProcessor.Convert(frame, PixelFormat.Rgb24);
+        var data = new JpegCodec().Encode(frame, new JpegEncodeOptions { Progressive = true, Quality = 95 });
+
+        using var image = Image.Load<Rgba32>(data);
+
+        Assert.Equal(19, image.Width);
+        Assert.Equal(13, image.Height);
+        Assert.InRange(MeanAbsError(TestImages.ToRgba32(expected), image, 3), 0, 12);
+    }
+
+    [Fact]
     [DisplayName("C1-我编你解_ImageSharp 解码我方 JPEG 色差在容差内")]
     public void C1_ImageSharpDecodesOurJpeg()
     {
@@ -212,6 +227,29 @@ public class CrossCompatibilityTests
         Assert.Equal(baseline.Width, decoded.Width);
         Assert.Equal(baseline.Height, decoded.Height);
         Assert.InRange(MeanAbsError(TestImages.ToRgba32(decoded), baseline, 3), 0, 12);
+    }
+
+    [Fact]
+    [DisplayName("C1-我编你解_ImageSharp 解码我方渐进式 JPEG")]
+    public void C1_ImageSharpDecodesOurProgressiveJpeg()
+    {
+        var frame = TestImages.CreateNoise(17, 11);
+        var data = new JpegCodec().Encode(frame, new JpegEncodeOptions { Progressive = true, Quality = 90 });
+
+        using var baseline = Image.Load<Rgba32>(data);
+        Assert.Equal(frame.Width, baseline.Width);
+        Assert.Equal(frame.Height, baseline.Height);
+        Assert.InRange(MeanAbsError(TestImages.ToRgba32(frame), baseline, 3), 0, 12);
+
+        var decoded = new JpegCodec().Decode(data);
+        Assert.InRange(MeanAbsError(TestImages.ToRgba32(decoded), baseline, 3), 0, 6);
+
+        var gray = new ImageFrame(9, 7, PixelFormat.Gray8);
+        for (var i = 0; i < gray.GetPixelSpan().Length; i++) gray.GetPixelSpan()[i] = (Byte)(i * 5);
+        var grayData = new JpegCodec().Encode(gray, new JpegEncodeOptions { Progressive = true, Quality = 90 });
+        using var grayBaseline = Image.Load<Rgba32>(grayData);
+        var grayDecoded = new JpegCodec().Decode(grayData);
+        Assert.InRange(MeanAbsError(TestImages.ToRgba32(grayDecoded), grayBaseline, 3), 0, 6);
     }
 
     [Fact]
