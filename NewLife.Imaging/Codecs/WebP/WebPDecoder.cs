@@ -665,16 +665,64 @@ internal static class WebPDecoder
                 var q = 4 * ((y >> transform.Bits) * tilesPerRow);
                 var predictor = transform.Data[q + 1] & 0x0f;
                 q += 4;
-                for (var x = 1; x < width; x++)
+                var x = 1;
+                while (x < width)
                 {
                     if ((x & mask) == 0)
                     {
                         predictor = transform.Data[q + 1] & 0x0f;
                         q += 4;
                     }
-                    AddPredictedPixel(pixels, p, top, predictor);
-                    p += 4;
-                    top += 4;
+
+                    // 同一预测模式在方块内连续，按方块走专用循环，省掉逐像素的分支与调用
+                    var end = Math.Min(width, (x | mask) + 1);
+                    switch (predictor)
+                    {
+                        case 0:
+                            for (; x < end; x++) { pixels[p + 3] = (Byte)(pixels[p + 3] + 255); p += 4; top += 4; }
+                            break;
+                        case 1:
+                            for (; x < end; x++) { AddPixel(pixels, p, pixels, p - 4); p += 4; top += 4; }
+                            break;
+                        case 2:
+                            for (; x < end; x++) { AddPixel(pixels, p, pixels, top); p += 4; top += 4; }
+                            break;
+                        case 3:
+                            for (; x < end; x++) { AddPixel(pixels, p, pixels, top + 4); p += 4; top += 4; }
+                            break;
+                        case 4:
+                            for (; x < end; x++) { AddPixel(pixels, p, pixels, top - 4); p += 4; top += 4; }
+                            break;
+                        case 5:
+                            for (; x < end; x++) { AddComponentAverage3(pixels, p, p - 4, top, top + 4); p += 4; top += 4; }
+                            break;
+                        case 6:
+                            for (; x < end; x++) { AddComponentAverage2(pixels, p, p - 4, top - 4); p += 4; top += 4; }
+                            break;
+                        case 7:
+                            for (; x < end; x++) { AddComponentAverage2(pixels, p, p - 4, top); p += 4; top += 4; }
+                            break;
+                        case 8:
+                            for (; x < end; x++) { AddComponentAverage2(pixels, p, top - 4, top); p += 4; top += 4; }
+                            break;
+                        case 9:
+                            for (; x < end; x++) { AddComponentAverage2(pixels, p, top, top + 4); p += 4; top += 4; }
+                            break;
+                        case 10:
+                            for (; x < end; x++) { AddComponentAverage4(pixels, p, p - 4, top - 4, top, top + 4); p += 4; top += 4; }
+                            break;
+                        case 11:
+                            for (; x < end; x++) { AddComponentSelect(pixels, p, p - 4, top, top - 4); p += 4; top += 4; }
+                            break;
+                        case 12:
+                            for (; x < end; x++) { AddComponentClampFull(pixels, p, p - 4, top, top - 4); p += 4; top += 4; }
+                            break;
+                        case 13:
+                            for (; x < end; x++) { AddComponentClampHalf(pixels, p, p - 4, top, top - 4); p += 4; top += 4; }
+                            break;
+                        default:
+                            throw new InvalidDataException("The VP8L predictor mode is invalid.");
+                    }
                 }
             }
         }
@@ -779,57 +827,6 @@ internal static class WebPDecoder
             dst[dstOffset + 1] = (Byte)(dst[dstOffset + 1] + src[srcOffset + 1]);
             dst[dstOffset + 2] = (Byte)(dst[dstOffset + 2] + src[srcOffset + 2]);
             dst[dstOffset + 3] = (Byte)(dst[dstOffset + 3] + src[srcOffset + 3]);
-        }
-
-        private static void AddPredictedPixel(Byte[] pixels, Int32 p, Int32 top, Int32 predictor)
-        {
-            switch (predictor)
-            {
-                case 0:
-                    pixels[p + 3] = (Byte)(pixels[p + 3] + 255);
-                    break;
-                case 1:
-                    AddPixel(pixels, p, pixels, p - 4);
-                    break;
-                case 2:
-                    AddPixel(pixels, p, pixels, top);
-                    break;
-                case 3:
-                    AddPixel(pixels, p, pixels, top + 4);
-                    break;
-                case 4:
-                    AddPixel(pixels, p, pixels, top - 4);
-                    break;
-                case 5:
-                    AddComponentAverage3(pixels, p, p - 4, top, top + 4);
-                    break;
-                case 6:
-                    AddComponentAverage2(pixels, p, p - 4, top - 4);
-                    break;
-                case 7:
-                    AddComponentAverage2(pixels, p, p - 4, top);
-                    break;
-                case 8:
-                    AddComponentAverage2(pixels, p, top - 4, top);
-                    break;
-                case 9:
-                    AddComponentAverage2(pixels, p, top, top + 4);
-                    break;
-                case 10:
-                    AddComponentAverage4(pixels, p, p - 4, top - 4, top, top + 4);
-                    break;
-                case 11:
-                    AddComponentSelect(pixels, p, p - 4, top, top - 4);
-                    break;
-                case 12:
-                    AddComponentClampFull(pixels, p, p - 4, top, top - 4);
-                    break;
-                case 13:
-                    AddComponentClampHalf(pixels, p, p - 4, top, top - 4);
-                    break;
-                default:
-                    throw new InvalidDataException("The VP8L predictor mode is invalid.");
-            }
         }
 
         private static void AddComponentAverage2(Byte[] pixels, Int32 p, Int32 a, Int32 b)
