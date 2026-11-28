@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Runtime.CompilerServices;
 #if NET8_0_OR_GREATER
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 #endif
 using System.Runtime.InteropServices;
 
@@ -588,6 +589,13 @@ internal static class JpegDct
 
             // 第二遍：按行做一维 IDCT 并写入平面
             const Int32 shift = ConstBits + Pass1Bits + 3;
+#if NET8_0_OR_GREATER
+            if (maxX == 8 && maxY == 8 && Vector256.IsHardwareAccelerated)
+            {
+                InverseRowsVector(workspace, planePtr, planeWidth, originX, originY);
+                return;
+            }
+#endif
             for (var row = 0; row < 8; row++)
             {
                 var src = workspace + row * 8;
@@ -753,6 +761,152 @@ internal static class JpegDct
         Vector256.StoreUnsafe(Vector256.ShiftRightArithmetic(tmp12 - o1 + round, shift), ref *(workspace + 40));
         Vector256.StoreUnsafe(Vector256.ShiftRightArithmetic(tmp13 + o0 + round, shift), ref *(workspace + 24));
         Vector256.StoreUnsafe(Vector256.ShiftRightArithmetic(tmp13 - o0 + round, shift), ref *(workspace + 32));
+    }
+
+    /// <summary>第二遍的向量化实现：先转置使矢量通道对应 8 个输出行，再按列做一维 IDCT 并写回平面</summary>
+    /// <remarks>
+    /// 转置后每个向量是工作区的一列（通道即行号），所以逐列蝶形运算等价于“每行各自做横向 IDCT”，
+    /// 结果再转置回行序，每行 8 个像素压成 64 位一次写入。只处理完整 8×8 块，边界块走标量路径。
+    /// </remarks>
+    private static unsafe void InverseRowsVector(Int32* workspace, Byte* planePtr, Int32 planeWidth, Int32 originX, Int32 originY)
+    {
+        const Int32 ConstBits = 13;
+        const Int32 Pass1Bits = 2;
+        const Int32 shift = ConstBits + Pass1Bits + 3;
+
+        var v0 = Vector256.LoadUnsafe(ref *(workspace + 0));
+        var v1 = Vector256.LoadUnsafe(ref *(workspace + 8));
+        var v2 = Vector256.LoadUnsafe(ref *(workspace + 16));
+        var v3 = Vector256.LoadUnsafe(ref *(workspace + 24));
+        var v4 = Vector256.LoadUnsafe(ref *(workspace + 32));
+        var v5 = Vector256.LoadUnsafe(ref *(workspace + 40));
+        var v6 = Vector256.LoadUnsafe(ref *(workspace + 48));
+        var v7 = Vector256.LoadUnsafe(ref *(workspace + 56));
+
+        Transpose8x8(ref v0, ref v1, ref v2, ref v3, ref v4, ref v5, ref v6, ref v7);
+
+        var z1 = (v2 + v6) * Vector256.Create(Fix_0_541196100);
+        var tmp2 = z1 - v6 * Vector256.Create(Fix_1_847759065);
+        var tmp3 = z1 + v2 * Vector256.Create(Fix_0_765366865);
+
+        var tmp0 = Vector256.ShiftLeft(v0 + v4, ConstBits);
+        var tmp1 = Vector256.ShiftLeft(v0 - v4, ConstBits);
+
+        var tmp10 = tmp0 + tmp3;
+        var tmp13 = tmp0 - tmp3;
+        var tmp11 = tmp1 + tmp2;
+        var tmp12 = tmp1 - tmp2;
+
+        var o0 = v7;
+        var o1 = v5;
+        var o2 = v3;
+        var o3 = v1;
+
+        var zz1 = o0 + o3;
+        var zz2 = o1 + o2;
+        var zz3 = o0 + o2;
+        var zz4 = o1 + o3;
+        var zz5 = (zz3 + zz4) * Vector256.Create(Fix_1_175875602);
+
+        o0 *= Vector256.Create(Fix_0_298631336);
+        o1 *= Vector256.Create(Fix_2_053119869);
+        o2 *= Vector256.Create(Fix_3_072711026);
+        o3 *= Vector256.Create(Fix_1_501321110);
+        zz1 *= Vector256.Create(-Fix_0_899976223);
+        zz2 *= Vector256.Create(-Fix_2_562915447);
+        zz3 *= Vector256.Create(-Fix_1_961570560);
+        zz4 *= Vector256.Create(-Fix_0_390180644);
+
+        zz3 += zz5;
+        zz4 += zz5;
+
+        o0 += zz1 + zz3;
+        o1 += zz2 + zz4;
+        o2 += zz2 + zz3;
+        o3 += zz1 + zz4;
+
+        // ClampSample 会先加 128（电平位移），向量路径保持一致
+        var round = Vector256.Create(1 << (shift - 1));
+        var level = Vector256.Create(128);
+        var upper = Vector256.Create(255);
+        var zero = Vector256<Int32>.Zero;
+
+        v0 = Vector256.ShiftRightArithmetic(tmp10 + o3 + round, shift) + level;
+        v1 = Vector256.ShiftRightArithmetic(tmp11 + o2 + round, shift) + level;
+        v2 = Vector256.ShiftRightArithmetic(tmp12 + o1 + round, shift) + level;
+        v3 = Vector256.ShiftRightArithmetic(tmp13 + o0 + round, shift) + level;
+        v4 = Vector256.ShiftRightArithmetic(tmp13 - o0 + round, shift) + level;
+        v5 = Vector256.ShiftRightArithmetic(tmp12 - o1 + round, shift) + level;
+        v6 = Vector256.ShiftRightArithmetic(tmp11 - o2 + round, shift) + level;
+        v7 = Vector256.ShiftRightArithmetic(tmp10 - o3 + round, shift) + level;
+
+        v0 = Vector256.Min(Vector256.Max(v0, zero), upper);
+        v1 = Vector256.Min(Vector256.Max(v1, zero), upper);
+        v2 = Vector256.Min(Vector256.Max(v2, zero), upper);
+        v3 = Vector256.Min(Vector256.Max(v3, zero), upper);
+        v4 = Vector256.Min(Vector256.Max(v4, zero), upper);
+        v5 = Vector256.Min(Vector256.Max(v5, zero), upper);
+        v6 = Vector256.Min(Vector256.Max(v6, zero), upper);
+        v7 = Vector256.Min(Vector256.Max(v7, zero), upper);
+
+        Transpose8x8(ref v0, ref v1, ref v2, ref v3, ref v4, ref v5, ref v6, ref v7);
+
+        var rowStart = planePtr + originY * planeWidth + originX;
+        WriteRow(rowStart, v0);
+        WriteRow(rowStart + planeWidth, v1);
+        WriteRow(rowStart + planeWidth * 2, v2);
+        WriteRow(rowStart + planeWidth * 3, v3);
+        WriteRow(rowStart + planeWidth * 4, v4);
+        WriteRow(rowStart + planeWidth * 5, v5);
+        WriteRow(rowStart + planeWidth * 6, v6);
+        WriteRow(rowStart + planeWidth * 7, v7);
+    }
+
+    private static unsafe void WriteRow(Byte* target, Vector256<Int32> value)
+    {
+        var packed = PackRow(value);
+        for (var i = 0; i < 8; i++) target[i] = (Byte)(packed >> (i * 8));
+    }
+
+    /// <summary>8 个 0~255 的通道饱和收窄，打包成一个 64 位值</summary>
+    private static UInt64 PackRow(Vector256<Int32> value)
+    {
+        // 先 32→16 位（含符号），再按无符号 16→8 位饱和，两次收窄都不改变 0~255 的取值
+        var words = Vector128.Narrow(value.GetLower(), value.GetUpper());
+        var bytes = Vector128.Narrow(words.AsUInt16(), words.AsUInt16());
+
+        return bytes.AsUInt64().GetElement(0);
+    }
+
+    /// <summary>8×8 的 32 位整型矩阵转置，每行一个向量</summary>
+    private static void Transpose8x8(ref Vector256<Int32> v0, ref Vector256<Int32> v1, ref Vector256<Int32> v2, ref Vector256<Int32> v3, ref Vector256<Int32> v4, ref Vector256<Int32> v5, ref Vector256<Int32> v6, ref Vector256<Int32> v7)
+    {
+        var t0 = Avx2.UnpackLow(v0, v1);
+        var t1 = Avx2.UnpackHigh(v0, v1);
+        var t2 = Avx2.UnpackLow(v2, v3);
+        var t3 = Avx2.UnpackHigh(v2, v3);
+        var t4 = Avx2.UnpackLow(v4, v5);
+        var t5 = Avx2.UnpackHigh(v4, v5);
+        var t6 = Avx2.UnpackLow(v6, v7);
+        var t7 = Avx2.UnpackHigh(v6, v7);
+
+        var s0 = Avx2.UnpackLow(t0.AsInt64(), t2.AsInt64()).AsInt32();
+        var s1 = Avx2.UnpackHigh(t0.AsInt64(), t2.AsInt64()).AsInt32();
+        var s2 = Avx2.UnpackLow(t1.AsInt64(), t3.AsInt64()).AsInt32();
+        var s3 = Avx2.UnpackHigh(t1.AsInt64(), t3.AsInt64()).AsInt32();
+        var s4 = Avx2.UnpackLow(t4.AsInt64(), t6.AsInt64()).AsInt32();
+        var s5 = Avx2.UnpackHigh(t4.AsInt64(), t6.AsInt64()).AsInt32();
+        var s6 = Avx2.UnpackLow(t5.AsInt64(), t7.AsInt64()).AsInt32();
+        var s7 = Avx2.UnpackHigh(t5.AsInt64(), t7.AsInt64()).AsInt32();
+
+        v0 = Avx2.Permute2x128(s0, s4, 0x20);
+        v1 = Avx2.Permute2x128(s1, s5, 0x20);
+        v2 = Avx2.Permute2x128(s2, s6, 0x20);
+        v3 = Avx2.Permute2x128(s3, s7, 0x20);
+        v4 = Avx2.Permute2x128(s0, s4, 0x31);
+        v5 = Avx2.Permute2x128(s1, s5, 0x31);
+        v6 = Avx2.Permute2x128(s2, s6, 0x31);
+        v7 = Avx2.Permute2x128(s3, s7, 0x31);
     }
 #endif
 
