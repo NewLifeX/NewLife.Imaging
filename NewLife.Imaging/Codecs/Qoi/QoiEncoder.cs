@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Runtime.InteropServices;
 
 namespace NewLife.Imaging.Codecs.Qoi;
 
@@ -49,24 +50,34 @@ internal static class QoiEncoder
         var row = pool.Rent(width * 4);
         try
         {
-            Span<QoiPixel> index = stackalloc QoiPixel[64];
-            var previous = new QoiPixel(0, 0, 0, 255);
+            Span<UInt32> index = stackalloc UInt32[64];
+            var previous = 255u << 24;   // R=G=B=0, A=255
             var run = 0;
             var count = width * height;
             var pixelIndex = 0;
 
             for (var y = 0; y < height; y++)
             {
-                ImageFrameRgb.ReadRowRgba(frame, y, row);
+                ReadOnlySpan<Byte> source;
+                if (frame.Format == PixelFormat.Rgba32)
+                {
+                    source = frame.GetRowSpan(y);
+                }
+                else
+                {
+                    ImageFrameRgb.ReadRowRgba(frame, y, row);
+                    source = new ReadOnlySpan<Byte>(row, 0, width * 4);
+                }
+
+                var pixels = MemoryMarshal.Cast<Byte, UInt32>(source.Slice(0, width * 4));
 
                 var span = writer.GetSpan(width * 5 + 1);
                 var offset = 0;
                 for (var x = 0; x < width; x++)
                 {
-                    var i = x * 4;
-                    var px = new QoiPixel(row[i], row[i + 1], row[i + 2], row[i + 3]);
+                    var px = pixels[x];
 
-                    if (px.Equals(previous))
+                    if (px == previous)
                     {
                         run++;
                         if (run == 62 || pixelIndex == count - 1)
@@ -85,8 +96,8 @@ internal static class QoiEncoder
                         run = 0;
                     }
 
-                    var slot = px.Hash;
-                    if (index[slot].Equals(px))
+                    var slot = (Int32)(((px & 0xFF) * 3 + ((px >> 8) & 0xFF) * 5 + ((px >> 16) & 0xFF) * 7 + (px >> 24) * 11) & 63);
+                    if (index[slot] == px)
                     {
                         span[offset++] = (Byte)slot;
                     }
@@ -94,10 +105,10 @@ internal static class QoiEncoder
                     {
                         index[slot] = px;
 
-                        var dr = px.R - previous.R;
-                        var dg = px.G - previous.G;
-                        var db = px.B - previous.B;
-                        if (px.A == previous.A)
+                        var dr = (Int32)(px & 0xFF) - (Int32)(previous & 0xFF);
+                        var dg = (Int32)((px >> 8) & 0xFF) - (Int32)((previous >> 8) & 0xFF);
+                        var db = (Int32)((px >> 16) & 0xFF) - (Int32)((previous >> 16) & 0xFF);
+                        if (px >> 24 == previous >> 24)
                         {
                             if (dr is >= -2 and <= 1 && dg is >= -2 and <= 1 && db is >= -2 and <= 1)
                             {
@@ -111,18 +122,18 @@ internal static class QoiEncoder
                             else
                             {
                                 span[offset++] = 0xFE;
-                                span[offset++] = px.R;
-                                span[offset++] = px.G;
-                                span[offset++] = px.B;
+                                span[offset++] = (Byte)px;
+                                span[offset++] = (Byte)(px >> 8);
+                                span[offset++] = (Byte)(px >> 16);
                             }
                         }
                         else
                         {
                             span[offset++] = 0xFF;
-                            span[offset++] = px.R;
-                            span[offset++] = px.G;
-                            span[offset++] = px.B;
-                            span[offset++] = px.A;
+                            span[offset++] = (Byte)px;
+                            span[offset++] = (Byte)(px >> 8);
+                            span[offset++] = (Byte)(px >> 16);
+                            span[offset++] = (Byte)(px >> 24);
                         }
                     }
 
@@ -137,29 +148,6 @@ internal static class QoiEncoder
         {
             pool.Return(row);
         }
-    }
-
-    /// <summary>QOI 像素，含索引槽位哈希</summary>
-    private readonly struct QoiPixel
-    {
-        public readonly Byte R;
-        public readonly Byte G;
-        public readonly Byte B;
-        public readonly Byte A;
-
-        public QoiPixel(Byte r, Byte g, Byte b, Byte a)
-        {
-            R = r;
-            G = g;
-            B = b;
-            A = a;
-        }
-
-        /// <summary>QOI 颜色索引槽位，hash = (3r + 5g + 7b + 11a) % 64</summary>
-        public Int32 Hash => (R * 3 + G * 5 + B * 7 + A * 11) & 63;
-
-        /// <summary>按 QOI 规则比较颜色</summary>
-        public Boolean Equals(QoiPixel other) => R == other.R && G == other.G && B == other.B && A == other.A;
     }
 
     private static Int32 EstimateCapacity(ImageFrame frame)

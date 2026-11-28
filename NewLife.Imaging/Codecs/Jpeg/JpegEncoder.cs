@@ -50,54 +50,58 @@ internal static class JpegEncoder
         Byte[] cbPlane = null, crPlane = null, downCb = null, downCr = null;
         try
         {
-            if (!gray)
-            {
-                cbPlane = pool.Rent(pixelCount);
-                crPlane = pool.Rent(pixelCount);
-            }
-
-            // 逐行读取源帧，直接生成 Y/Cb/Cr 平面，不再保留整幅 RGB 中间缓冲
-            for (var y = 0; y < height; y++)
-            {
-                ImageFrameRgb.ReadRow(frame, y, row);
-
-                var offset = y * width;
-                for (var x = 0; x < width; x++)
-                {
-                    var i = x * 3;
-                    var r = row[i];
-                    var g = row[i + 1];
-                    var b = row[i + 2];
-
-                    // 定点 RGB→YCbCr，与浮点实现相差不超过 1 级
-                    yPlane[offset + x] = Clamp((19595 * r + 38470 * g + 7471 * b + 32768) >> 16);
-                    if (!gray)
-                    {
-                        cbPlane[offset + x] = Clamp((-11059 * r - 21709 * g + 32768 * b + 8421376) >> 16);
-                        crPlane[offset + x] = Clamp((32768 * r - 27439 * g - 5329 * b + 8421376) >> 16);
-                    }
-                }
-            }
-
             // 默认高质量使用 4:4:4 保留色度细节，普通质量使用 4:2:0 减小体积
             var mode = subsampling ?? (quality < 95 ? JpegSubsampling.Yuv420 : JpegSubsampling.Yuv444);
             var use420 = !gray && mode == JpegSubsampling.Yuv420;
             var use422 = !gray && mode == JpegSubsampling.Yuv422;
             var chromaWidth = use420 || use422 ? (width + 1) / 2 : width;
             var chromaHeight = use420 ? (height + 1) / 2 : height;
+
+            if (!gray)
+            {
+                cbPlane = pool.Rent(pixelCount);
+                crPlane = pool.Rent(pixelCount);
+            }
+
             if (use420)
             {
+                // 4:2:0 直接按 2×2 块生成半分辨率色度，省掉全分辨率 Cb/Cr 平面与降采样
                 downCb = pool.Rent(chromaWidth * chromaHeight);
                 downCr = pool.Rent(chromaWidth * chromaHeight);
-                Downsample(cbPlane, width, height, downCb, chromaWidth, chromaHeight);
-                Downsample(crPlane, width, height, downCr, chromaWidth, chromaHeight);
+                EncodeYcbcr420(frame, width, height, yPlane, downCb, downCr, chromaWidth, row, pool);
             }
-            else if (use422)
+            else
             {
-                downCb = pool.Rent(chromaWidth * chromaHeight);
-                downCr = pool.Rent(chromaWidth * chromaHeight);
-                DownsampleHorizontal(cbPlane, width, height, downCb, chromaWidth);
-                DownsampleHorizontal(crPlane, width, height, downCr, chromaWidth);
+                // 逐行读取源帧，直接生成 Y/Cb/Cr 平面，不再保留整幅 RGB 中间缓冲
+                for (var y = 0; y < height; y++)
+                {
+                    ImageFrameRgb.ReadRow(frame, y, row);
+
+                    var offset = y * width;
+                    for (var x = 0; x < width; x++)
+                    {
+                        var i = x * 3;
+                        var r = row[i];
+                        var g = row[i + 1];
+                        var b = row[i + 2];
+
+                        // 定点 RGB→YCbCr，与浮点实现相差不超过 1 级
+                        yPlane[offset + x] = Clamp((19595 * r + 38470 * g + 7471 * b + 32768) >> 16);
+                        if (!gray)
+                        {
+                            cbPlane[offset + x] = Clamp((-11059 * r - 21709 * g + 32768 * b + 8421376) >> 16);
+                            crPlane[offset + x] = Clamp((32768 * r - 27439 * g - 5329 * b + 8421376) >> 16);
+                        }
+                    }
+                }
+
+                if (use422)
+                {
+                    downCb = pool.Rent(chromaWidth * chromaHeight);
+                    downCr = pool.Rent(chromaWidth * chromaHeight);
+                    DownsampleHorizontal(cbPlane, width, height, downCb, chromaWidth);
+                    DownsampleHorizontal(crPlane, width, height, downCr, chromaWidth);
+                }
             }
             var cb = gray ? null : use420 || use422 ? downCb : cbPlane;
             var cr = gray ? null : use420 || use422 ? downCr : crPlane;
@@ -289,19 +293,56 @@ internal static class JpegEncoder
         return (Int32)Math.Min(Int32.MaxValue - 64L, length);
     }
 
-    private static void Downsample(Byte[] source, Int32 width, Int32 height, Byte[] target, Int32 targetWidth, Int32 targetHeight)
+    /// <summary>4:2:0 专用：逐两行生成亮度平面，并按 2×2 块直接生成半分辨率色度</summary>
+    private static void EncodeYcbcr420(ImageFrame frame, Int32 width, Int32 height, Byte[] yPlane, Byte[] cbPlane, Byte[] crPlane, Int32 chromaWidth, Byte[] row, ArrayPool<Byte> pool)
     {
-        for (var y = 0; y < targetHeight; y++)
+        var row2 = pool.Rent(width * 3);
+        try
         {
-            for (var x = 0; x < targetWidth; x++)
+            for (var y = 0; y < height; y += 2)
             {
-                var x0 = x * 2;
-                var y0 = y * 2;
-                var x1 = Math.Min(x0 + 1, width - 1);
-                var y1 = Math.Min(y0 + 1, height - 1);
-                var sum = source[y0 * width + x0] + source[y0 * width + x1] + source[y1 * width + x0] + source[y1 * width + x1];
-                target[y * targetWidth + x] = (Byte)((sum + 2) / 4);
+                ImageFrameRgb.ReadRow(frame, y, row);
+                var hasNext = y + 1 < height;
+                if (hasNext) ImageFrameRgb.ReadRow(frame, y + 1, row2);
+
+                var offset = y * width;
+                for (var x = 0; x < width; x++)
+                {
+                    var i = x * 3;
+                    yPlane[offset + x] = Clamp((19595 * row[i] + 38470 * row[i + 1] + 7471 * row[i + 2] + 32768) >> 16);
+                }
+
+                if (hasNext)
+                {
+                    var offset2 = offset + width;
+                    for (var x = 0; x < width; x++)
+                    {
+                        var i = x * 3;
+                        yPlane[offset2 + x] = Clamp((19595 * row2[i] + 38470 * row2[i + 1] + 7471 * row2[i + 2] + 32768) >> 16);
+                    }
+                }
+
+                // 色度：2×2 块先平均 RGB 再转换，等效于转换后平均（差不超过 1 级），省掉全分辨率色度平面
+                var nextRow = hasNext ? row2 : row;
+                var cOffset = (y >> 1) * chromaWidth;
+                for (var cx = 0; cx < chromaWidth; cx++)
+                {
+                    var x0 = cx * 2;
+                    var x1 = Math.Min(x0 + 1, width - 1);
+                    var i0 = x0 * 3;
+                    var i1 = x1 * 3;
+                    var r = (row[i0] + row[i1] + nextRow[i0] + nextRow[i1] + 2) >> 2;
+                    var g = (row[i0 + 1] + row[i1 + 1] + nextRow[i0 + 1] + nextRow[i1 + 1] + 2) >> 2;
+                    var b = (row[i0 + 2] + row[i1 + 2] + nextRow[i0 + 2] + nextRow[i1 + 2] + 2) >> 2;
+
+                    cbPlane[cOffset + cx] = Clamp((-11059 * r - 21709 * g + 32768 * b + 8421376) >> 16);
+                    crPlane[cOffset + cx] = Clamp((32768 * r - 27439 * g - 5329 * b + 8421376) >> 16);
+                }
             }
+        }
+        finally
+        {
+            pool.Return(row2);
         }
     }
 
@@ -386,13 +427,25 @@ internal static class JpegEncoder
         {
             for (var blockX = 0; blockX < blocksWide; blockX++)
             {
-                for (var y = 0; y < 8; y++)
+                if (blockX * 8 + 8 <= width && blockY * 8 + 8 <= height)
                 {
-                    var sy = Math.Min(blockY * 8 + y, height - 1);
-                    for (var x = 0; x < 8; x++)
+                    for (var y = 0; y < 8; y++)
                     {
-                        var sx = Math.Min(blockX * 8 + x, width - 1);
-                        block[y * 8 + x] = plane[sy * width + sx] - 128;
+                        var src = (blockY * 8 + y) * width + blockX * 8;
+                        var target = block.Slice(y * 8, 8);
+                        for (var x = 0; x < 8; x++) target[x] = plane[src + x] - 128;
+                    }
+                }
+                else
+                {
+                    for (var y = 0; y < 8; y++)
+                    {
+                        var sy = Math.Min(blockY * 8 + y, height - 1);
+                        for (var x = 0; x < 8; x++)
+                        {
+                            var sx = Math.Min(blockX * 8 + x, width - 1);
+                            block[y * 8 + x] = plane[sy * width + sx] - 128;
+                        }
                     }
                 }
 
@@ -676,27 +729,41 @@ internal static class JpegEncoder
     private static void EncodeBlock(Byte[] plane, Int32 planeWidth, Int32 planeHeight, Int32 originX, Int32 originY, Double[] inverse, JpegHuffmanEncoder dcTable, JpegHuffmanEncoder acTable, JpegBitWriter writer, ref Int32 previousDc)
     {
         Span<Int32> block = stackalloc Int32[64];
-        for (var y = 0; y < 8; y++)
+        if (originX + 8 <= planeWidth && originY + 8 <= planeHeight)
         {
-            var sy = Math.Min(originY + y, planeHeight - 1);
-            for (var x = 0; x < 8; x++)
+            for (var y = 0; y < 8; y++)
             {
-                var sx = Math.Min(originX + x, planeWidth - 1);
-                block[y * 8 + x] = plane[sy * planeWidth + sx] - 128;
+                var src = (originY + y) * planeWidth + originX;
+                var target = block.Slice(y * 8, 8);
+                for (var x = 0; x < 8; x++) target[x] = plane[src + x] - 128;
+            }
+        }
+        else
+        {
+            for (var y = 0; y < 8; y++)
+            {
+                var sy = Math.Min(originY + y, planeHeight - 1);
+                for (var x = 0; x < 8; x++)
+                {
+                    var sx = Math.Min(originX + x, planeWidth - 1);
+                    block[y * 8 + x] = plane[sy * planeWidth + sx] - 128;
+                }
             }
         }
 
         JpegDct.Forward(block);
 
-        for (var i = 0; i < 64; i++)
+        // 量化与 zigzag 重排合并：后续熵编码顺序读取，省掉一次全块写回与随机访问
+        Span<Int32> zig = stackalloc Int32[64];
+        for (var k = 0; k < 64; k++)
         {
-            // 量化步长为 8 倍（Forward 输出为真实 DCT 的 8 倍），用倒数乘法代替逐系数整数除法
+            var i = JpegShared.ZigZag[k];
             var scaled = block[i] * inverse[i];
-            block[i] = (Int32)(scaled + (scaled >= 0 ? 0.5 : -0.5));
+            zig[k] = (Int32)(scaled + (scaled >= 0 ? 0.5 : -0.5));
         }
 
-        var difference = block[0] - previousDc;
-        previousDc = block[0];
+        var difference = zig[0] - previousDc;
+        previousDc = zig[0];
         var category = GetCategory(difference);
         dcTable.Write(writer, category);
         WriteSigned(writer, difference, category);
@@ -704,7 +771,7 @@ internal static class JpegEncoder
         var run = 0;
         for (var k = 1; k < 64; k++)
         {
-            var value = block[JpegShared.ZigZag[k]];
+            var value = zig[k];
             if (value == 0)
             {
                 run++;
@@ -737,9 +804,11 @@ internal static class JpegEncoder
     private static Int32 GetCategory(Int32 value)
     {
         if (value == 0) return 0;
-
-        var category = 0;
         if (value < 0) value = -value;
+#if NET6_0_OR_GREATER
+        return System.Numerics.BitOperations.Log2((UInt32)value) + 1;
+#else
+        var category = 0;
         while (value > 0)
         {
             value >>= 1;
@@ -747,6 +816,7 @@ internal static class JpegEncoder
         }
 
         return category;
+#endif
     }
 
     private static Int32[] BuildQuantTable(Int32[] standard, Int32 quality)

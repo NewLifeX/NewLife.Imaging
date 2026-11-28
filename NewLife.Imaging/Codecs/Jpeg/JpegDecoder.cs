@@ -1178,7 +1178,24 @@ internal static class JpegDecoder
             if (_scaleX <= 1 && _scaleY <= 1)
             {
                 var start = y * planeWidth;
+#if NET8_0_OR_GREATER
+                var x = 0;
+                var source = plane.AsSpan(start, width);
+                for (; x <= width - 32; x += 32)
+                {
+                    var bytes = Vector256.LoadUnsafe(ref MemoryMarshal.GetReference(source.Slice(x)));
+                    var (w0, w1) = Vector256.Widen(bytes);
+                    var (i0, i1) = Vector256.Widen(w0);
+                    var (i2, i3) = Vector256.Widen(w1);
+                    Vector256.StoreUnsafe(i0.AsInt32(), ref dest[x]);
+                    Vector256.StoreUnsafe(i1.AsInt32(), ref dest[x + 8]);
+                    Vector256.StoreUnsafe(i2.AsInt32(), ref dest[x + 16]);
+                    Vector256.StoreUnsafe(i3.AsInt32(), ref dest[x + 24]);
+                }
+                for (; x < width; x++) dest[x] = plane[start + x];
+#else
                 for (var x = 0; x < width; x++) dest[x] = plane[start + x];
+#endif
                 return;
             }
 
@@ -1204,7 +1221,22 @@ internal static class JpegDecoder
                 }
                 else
                 {
+#if NET8_0_OR_GREATER
+                    var x = 0;
+                    var wt = Vector256.Create(256 - wy);
+                    var wb = Vector256.Create(wy);
+                    var half = Vector256.Create(128);
+                    for (; x <= width - 8; x += 8)
+                    {
+                        var t = Vector256.LoadUnsafe(ref top[x]);
+                        var b = Vector256.LoadUnsafe(ref bottom[x]);
+                        var value = Vector256.ShiftRightArithmetic(t * wt + b * wb + half, 8);
+                        Vector256.StoreUnsafe(value, ref dest[x]);
+                    }
+                    for (; x < width; x++) dest[x] = (top[x] * (256 - wy) + bottom[x] * wy + 128) >> 8;
+#else
                     for (var x = 0; x < width; x++) dest[x] = (top[x] * (256 - wy) + bottom[x] * wy + 128) >> 8;
+#endif
                 }
 
                 return;

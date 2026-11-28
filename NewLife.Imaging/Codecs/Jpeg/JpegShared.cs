@@ -299,6 +299,7 @@ internal sealed class JpegBitWriter
     public JpegBitWriter(IBufferWriter<Byte> output) => _output = output;
 
     /// <summary>写入指定位数的码字</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void WriteBits(Int32 code, Int32 count)
     {
         if (count <= 0) return;
@@ -350,8 +351,7 @@ internal sealed class JpegBitWriter
 /// <summary>JPEG Huffman 编码表</summary>
 internal sealed class JpegHuffmanEncoder
 {
-    private readonly Int32[] _codes = new Int32[256];
-    private readonly Int32[] _lengths = new Int32[256];
+    private readonly UInt32[] _packed = new UInt32[256];
 
     public JpegHuffmanEncoder(Byte[] bits, Byte[] values)
     {
@@ -362,8 +362,7 @@ internal sealed class JpegHuffmanEncoder
             for (var i = 0; i < bits[length - 1]; i++)
             {
                 var symbol = values[index++];
-                _codes[symbol] = code;
-                _lengths[symbol] = length;
+                _packed[symbol] = (UInt32)length << 16 | (UInt32)code;
                 code++;
             }
             code <<= 1;
@@ -371,7 +370,11 @@ internal sealed class JpegHuffmanEncoder
     }
 
     /// <summary>写入一个符号</summary>
-    public void Write(JpegBitWriter writer, Int32 symbol) => writer.WriteBits(_codes[symbol], _lengths[symbol]);
+    public void Write(JpegBitWriter writer, Int32 symbol)
+    {
+        var packed = _packed[symbol];
+        writer.WriteBits((Int32)(packed & 0xFFFF), (Int32)(packed >> 16));
+    }
 }
 
 /// <summary>JPEG 8x8 DCT</summary>
