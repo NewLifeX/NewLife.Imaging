@@ -199,6 +199,46 @@ public class ImageCodecContractTests
     }
 
     [Fact]
+    [DisplayName("解码选项支持区域裁剪与整数分母缩放")]
+    public void DecodeOptionsCropAndScale()
+    {
+        var frame = TestImages.CreateGradient(8, 6, PixelFormat.Rgba32);
+        var data = new PngCodec().Encode(frame);
+
+        var cropped = new PngCodec().Decode(data, new ImageDecodeOptions { Region = new ImageRect(2, 1, 4, 3), Format = PixelFormat.Rgba32 });
+        Assert.Equal(4, cropped.Width);
+        Assert.Equal(3, cropped.Height);
+        Assert.Equal(TestImages.ToRgba32(ImageProcessor.Crop(frame, 2, 1, 4, 3)), TestImages.ToRgba32(cropped));
+
+        var scaled = ImageCodecs.Decode(data, new ImageDecodeOptions { ScaleDenominator = 2, Format = PixelFormat.Rgba32 });
+        Assert.Equal(4, scaled.Width);
+        Assert.Equal(3, scaled.Height);
+        Assert.Equal(TestImages.ToRgba32(ImageProcessor.Resize(frame, 4, 3, ImageResizeMode.Area)), TestImages.ToRgba32(scaled));
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => new PngCodec().Decode(data, new ImageDecodeOptions { Region = new ImageRect(5, 0, 4, 3) }));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new PngCodec().Decode(data, new ImageDecodeOptions { ScaleDenominator = 0 }));
+    }
+
+    [Fact]
+    [DisplayName("解码选项可按 EXIF 方向自动旋正")]
+    public void DecodeOptionsApplyOrientation()
+    {
+        var frame = TestImages.CreateGradient(4, 2, PixelFormat.Rgba32);
+        var exif = new ExifProfile();
+        exif.SetTag(0x0112, 6);
+        var metadata = new ImageMetadata { Exif = exif.ToByteArray() };
+        var data = new JpegCodec().Encode(frame, new JpegEncodeOptions { Quality = 95, Metadata = metadata });
+
+        var plain = ImageCodecs.Decode(data);
+        Assert.Equal(4, plain.Width);
+        Assert.Equal(2, plain.Height);
+
+        var oriented = ImageCodecs.Decode(data, new ImageDecodeOptions { ApplyOrientation = true });
+        Assert.Equal(2, oriented.Width);
+        Assert.Equal(4, oriented.Height);
+    }
+
+    [Fact]
     [DisplayName("PNG/JPEG 可写入并读回 EXIF/XMP/IPTC/ICC 原始块")]
     public void MetadataRoundTripsRawBlocks()
     {
