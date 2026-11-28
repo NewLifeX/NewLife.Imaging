@@ -1,0 +1,249 @@
+using System.Buffers;
+
+namespace NewLife.Imaging.Codecs;
+
+/// <summary>编解码进度</summary>
+public readonly struct ImageProgress
+{
+    /// <summary>已处理数量</summary>
+    public Int32 Processed { get; }
+
+    /// <summary>总数量；0 表示未知</summary>
+    public Int32 Total { get; }
+
+    /// <summary>阶段名称，例如 read/decode/encode</summary>
+    public String Stage { get; }
+
+    /// <summary>实例化进度</summary>
+    /// <param name="processed">已处理数量</param>
+    /// <param name="total">总数量</param>
+    /// <param name="stage">阶段名称</param>
+    public ImageProgress(Int32 processed, Int32 total, String stage)
+    {
+        Processed = processed;
+        Total = total;
+        Stage = stage;
+    }
+
+    /// <summary>完成百分比，总数量未知时返回 0</summary>
+    public Double Percentage => Total > 0 ? (Double)Processed / Total : 0;
+
+    /// <summary>已格式化进度</summary>
+    /// <returns>阶段与百分比</returns>
+    public override String ToString() => $"{Stage} {Percentage:P0}";
+}
+
+/// <summary>矩形区域</summary>
+public readonly struct ImageRect
+{
+    /// <summary>左上角 X 坐标</summary>
+    public Int32 X { get; }
+
+    /// <summary>左上角 Y 坐标</summary>
+    public Int32 Y { get; }
+
+    /// <summary>宽度</summary>
+    public Int32 Width { get; }
+
+    /// <summary>高度</summary>
+    public Int32 Height { get; }
+
+    /// <summary>实例化矩形</summary>
+    /// <param name="x">左上角 X 坐标</param>
+    /// <param name="y">左上角 Y 坐标</param>
+    /// <param name="width">宽度</param>
+    /// <param name="height">高度</param>
+    public ImageRect(Int32 x, Int32 y, Int32 width, Int32 height)
+    {
+        X = x;
+        Y = y;
+        Width = width;
+        Height = height;
+    }
+}
+
+/// <summary>帧信息</summary>
+public readonly struct ImageFrameInfo
+{
+    /// <summary>宽度</summary>
+    public Int32 Width { get; }
+
+    /// <summary>高度</summary>
+    public Int32 Height { get; }
+
+    /// <summary>像素格式</summary>
+    public PixelFormat Format { get; }
+
+    /// <summary>动画帧延时；静态图为空</summary>
+    public TimeSpan? Duration { get; }
+
+    /// <summary>GIF 处置方式；其他格式为空</summary>
+    public GifDisposalMethod? Disposal { get; }
+
+    /// <summary>实例化帧信息</summary>
+    /// <param name="width">宽度</param>
+    /// <param name="height">高度</param>
+    /// <param name="format">像素格式</param>
+    /// <param name="duration">帧延时</param>
+    /// <param name="disposal">GIF 处置方式</param>
+    public ImageFrameInfo(Int32 width, Int32 height, PixelFormat format, TimeSpan? duration = null, GifDisposalMethod? disposal = null)
+    {
+        Width = width;
+        Height = height;
+        Format = format;
+        Duration = duration;
+        Disposal = disposal;
+    }
+}
+
+/// <summary>GIF 帧处置方式</summary>
+public enum GifDisposalMethod
+{
+    /// <summary>未指定</summary>
+    Unspecified = 0,
+
+    /// <summary>保留当前帧</summary>
+    Keep = 1,
+
+    /// <summary>恢复背景色</summary>
+    Background = 2,
+
+    /// <summary>恢复上一帧</summary>
+    Previous = 3,
+}
+
+/// <summary>JPEG 色度子采样</summary>
+public enum JpegSubsampling
+{
+    /// <summary>4:4:4</summary>
+    Yuv444 = 0,
+
+    /// <summary>4:2:2</summary>
+    Yuv422 = 1,
+
+    /// <summary>4:2:0</summary>
+    Yuv420 = 2,
+}
+
+/// <summary>解码选项</summary>
+public sealed class ImageDecodeOptions
+{
+    /// <summary>目标像素格式</summary>
+    public PixelFormat Format { get; init; } = PixelFormat.Rgba32;
+
+    /// <summary>最大像素数；0 表示不限制</summary>
+    public Int64 MaxPixels { get; init; }
+
+    /// <summary>最大帧数；0 表示不限制</summary>
+    public Int32 MaxFrames { get; init; }
+
+    /// <summary>是否按 EXIF 方向自动旋正</summary>
+    public Boolean ApplyOrientation { get; init; }
+
+    /// <summary>目标区域；为空表示整幅</summary>
+    public ImageRect? Region { get; init; }
+
+    /// <summary>缩放分母；1 表示原始尺寸</summary>
+    public Int32 ScaleDenominator { get; init; } = 1;
+
+    /// <summary>像素缓冲池；为空表示普通分配</summary>
+    public ArrayPool<Byte> Pool { get; init; }
+
+    /// <summary>进度回调</summary>
+    public IProgress<ImageProgress> Progress { get; init; }
+}
+
+/// <summary>编码选项</summary>
+public class ImageEncodeOptions
+{
+    /// <summary>编码质量，取值 0 到 100</summary>
+    public Int32 Quality { get; init; } = 90;
+
+    /// <summary>是否保留元数据</summary>
+    public Boolean PreserveMetadata { get; init; }
+
+    /// <summary>元数据</summary>
+    public ImageMetadata Metadata { get; init; }
+
+    /// <summary>进度回调</summary>
+    public IProgress<ImageProgress> Progress { get; init; }
+}
+
+/// <summary>PNG 编码选项</summary>
+public sealed class PngEncodeOptions : ImageEncodeOptions
+{
+    /// <summary>压缩级别，0 到 9</summary>
+    public Int32 CompressionLevel { get; init; } = 6;
+}
+
+/// <summary>JPEG 编码选项</summary>
+public sealed class JpegEncodeOptions : ImageEncodeOptions
+{
+    /// <summary>是否输出渐进式 JPEG</summary>
+    public Boolean Progressive { get; init; }
+
+    /// <summary>色度子采样</summary>
+    public JpegSubsampling Subsampling { get; init; } = JpegSubsampling.Yuv420;
+}
+
+/// <summary>TIFF 条带压缩方式</summary>
+public enum TiffCompression
+{
+    /// <summary>不压缩</summary>
+    None = 1,
+
+    /// <summary>LZW 压缩</summary>
+    Lzw = 5,
+
+    /// <summary>Deflate/zlib 压缩</summary>
+    Deflate = 8,
+
+    /// <summary>PackBits 游程压缩</summary>
+    PackBits = 32773,
+}
+
+/// <summary>TIFF 编码选项</summary>
+public sealed class TiffEncodeOptions : ImageEncodeOptions
+{
+    /// <summary>条带压缩方式</summary>
+    public TiffCompression Compression { get; init; } = TiffCompression.None;
+}
+
+/// <summary>GIF 编码选项</summary>
+public sealed class GifEncodeOptions : ImageEncodeOptions
+{
+    /// <summary>调色板颜色数</summary>
+    public Int32 Colors { get; init; } = 256;
+
+    /// <summary>是否使用抖动</summary>
+    public Boolean Dither { get; init; }
+
+    /// <summary>循环次数，0 表示无限循环</summary>
+    public Int32 LoopCount { get; init; }
+}
+
+/// <summary>WebP 编码选项</summary>
+public sealed class WebpEncodeOptions : ImageEncodeOptions
+{
+    /// <summary>是否使用无损编码</summary>
+    public Boolean Lossless { get; init; }
+
+    /// <summary>压缩投入程度</summary>
+    public Single Effort { get; init; } = 4;
+
+    /// <summary>动画循环次数，0 表示无限循环</summary>
+    public Int32 LoopCount { get; init; }
+}
+
+/// <summary>帧编码选项</summary>
+public class ImageFrameEncodeOptions
+{
+    /// <summary>动画帧延时</summary>
+    public TimeSpan? Duration { get; init; }
+
+    /// <summary>GIF 处置方式</summary>
+    public GifDisposalMethod? Disposal { get; init; }
+
+    /// <summary>帧元数据</summary>
+    public ImageMetadata Metadata { get; init; }
+}

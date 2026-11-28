@@ -1,0 +1,256 @@
+using System.Buffers;
+
+using NewLife.Imaging.Processing;
+
+namespace NewLife.Imaging.Codecs;
+
+/// <summary>解码器基类，提供流式、缓冲解码与信息读取的默认实现</summary>
+public abstract class ImageDecoder : IImageDecoder
+{
+    #region 属性
+    /// <summary>显示名称</summary>
+    public abstract String Name { get; }
+
+    /// <summary>支持的扩展名</summary>
+    public abstract IReadOnlyList<String> Extensions { get; }
+
+    /// <summary>能力标志</summary>
+    public virtual ImageCodecCapabilities Capabilities => ImageCodecCapabilities.Decode | ImageCodecCapabilities.Info;
+    #endregion
+
+    #region 解码
+    /// <summary>识别实际格式</summary>
+    /// <param name="data">待检测的图像数据</param>
+    /// <param name="format">识别出的实际格式</param>
+    /// <returns>可识别时返回 true</returns>
+    public abstract Boolean TryDetectFormat(ReadOnlySpan<Byte> data, out String format);
+
+    /// <summary>将图像数据解码为图像帧</summary>
+    /// <param name="data">图像数据</param>
+    /// <param name="options">解码选项</param>
+    /// <returns>解码得到的图像帧</returns>
+    public abstract ImageFrame Decode(ReadOnlyMemory<Byte> data, ImageDecodeOptions options = null);
+
+    /// <summary>从流异步解码；默认把流读入内存后调用内存解码</summary>
+    /// <param name="stream">图像流</param>
+    /// <param name="options">解码选项</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>解码得到的图像帧</returns>
+    public virtual async Task<ImageFrame> DecodeAsync(Stream stream, ImageDecodeOptions options = null, CancellationToken cancellationToken = default)
+    {
+        var data = await ReadAllAsync(stream, cancellationToken).ConfigureAwait(false);
+
+        return Decode(data, options);
+    }
+
+    /// <summary>解码到调用方缓冲；默认解码后转换像素格式并逐行复制</summary>
+    /// <param name="data">图像数据</param>
+    /// <param name="destination">目标缓冲</param>
+    /// <param name="stride">目标行跨度</param>
+    /// <param name="format">目标像素格式</param>
+    /// <param name="options">解码选项</param>
+    /// <returns>目标缓冲足够且解码成功时返回 true</returns>
+    public virtual Boolean TryDecodeInto(ReadOnlyMemory<Byte> data, Span<Byte> destination, Int32 stride, PixelFormat format, ImageDecodeOptions options = null)
+    {
+        if (data.IsEmpty || destination.IsEmpty) return false;
+
+        ImageFrame frame;
+        try
+        {
+            frame = Decode(data, options);
+            if (options != null && options.MaxPixels > 0 && (Int64)frame.Width * frame.Height > options.MaxPixels) return false;
+        }
+        catch (InvalidDataException)
+        {
+            return false;
+        }
+
+        var converted = frame.Format == format ? frame : ImageProcessor.Convert(frame, format);
+        var rowBytes = converted.Width * format.GetBytesPerPixel();
+        var rowStride = stride <= 0 ? rowBytes : stride;
+        if (rowStride < rowBytes || destination.Length < (Int64)rowStride * converted.Height) return false;
+
+        for (var y = 0; y < converted.Height; y++)
+        {
+            converted.GetRowSpan(y).CopyTo(destination.Slice(y * rowStride, rowBytes));
+        }
+
+        return true;
+    }
+    #endregion
+
+    #region 信息与元数据
+    /// <summary>读取文件头信息；默认不支持</summary>
+    /// <param name="data">图像数据</param>
+    /// <param name="info">解析得到的文件头信息</param>
+    /// <returns>解析成功时返回 true</returns>
+    public virtual Boolean TryReadInfo(ReadOnlySpan<Byte> data, out ImageFileInfo info)
+    {
+        info = null;
+
+        return false;
+    }
+
+    /// <summary>从流异步读取文件头信息</summary>
+    /// <param name="stream">图像流</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>文件头信息；无法识别时返回空</returns>
+    public virtual async Task<ImageFileInfo> ReadInfoAsync(Stream stream, CancellationToken cancellationToken = default)
+    {
+        var data = await ReadAllAsync(stream, cancellationToken).ConfigureAwait(false);
+
+        return TryReadInfo(data, out var info) ? info : null;
+    }
+
+    /// <summary>读取元数据；默认不支持</summary>
+    /// <param name="data">图像数据</param>
+    /// <param name="metadata">解析得到的元数据</param>
+    /// <returns>解析成功时返回 true</returns>
+    public virtual Boolean TryReadMetadata(ReadOnlySpan<Byte> data, out ImageMetadata metadata)
+    {
+        metadata = null;
+
+        return false;
+    }
+
+    /// <summary>从流异步读取元数据</summary>
+    /// <param name="stream">图像流</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>元数据；没有或无法识别时返回空</returns>
+    public virtual async Task<ImageMetadata> ReadMetadataAsync(Stream stream, CancellationToken cancellationToken = default)
+    {
+        var data = await ReadAllAsync(stream, cancellationToken).ConfigureAwait(false);
+
+        return TryReadMetadata(data, out var metadata) ? metadata : null;
+    }
+    #endregion
+
+    #region 辅助
+    /// <summary>按解码选项转换像素格式</summary>
+    /// <param name="frame">解码得到的帧</param>
+    /// <param name="options">解码选项</param>
+    /// <returns>目标格式的帧；无需转换时返回原帧</returns>
+    protected static ImageFrame ApplyOptions(ImageFrame frame, ImageDecodeOptions options)
+    {
+        if (frame == null || options == null) return frame;
+        if (options.MaxPixels > 0 && (Int64)frame.Width * frame.Height > options.MaxPixels)
+            throw new InvalidDataException($"Image exceeds MaxPixels ({options.MaxPixels}).");
+
+        return frame.Format == options.Format ? frame : ImageProcessor.Convert(frame, options.Format);
+    }
+
+    /// <summary>把流读入内存，供默认异步实现使用</summary>
+    /// <param name="stream">图像流</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>完整数据</returns>
+    internal static async Task<Byte[]> ReadAllAsync(Stream stream, CancellationToken cancellationToken)
+    {
+        if (stream == null) throw new ArgumentNullException(nameof(stream));
+
+        if (stream is MemoryStream memory) return memory.ToArray();
+
+        if (stream.CanSeek && stream.Length >= stream.Position && stream.Length - stream.Position <= Int32.MaxValue)
+        {
+            var length = (Int32)(stream.Length - stream.Position);
+            var data = new Byte[length];
+            var offset = 0;
+            while (offset < length)
+            {
+                var count = await stream.ReadAsync(data, offset, length - offset, cancellationToken).ConfigureAwait(false);
+                if (count <= 0) break;
+
+                offset += count;
+            }
+
+            if (offset == length) return data;
+
+            var partial = new Byte[offset];
+            Buffer.BlockCopy(data, 0, partial, 0, offset);
+
+            return partial;
+        }
+
+        using var buffer = new MemoryStream();
+        await stream.CopyToAsync(buffer, 81920, cancellationToken).ConfigureAwait(false);
+
+        return buffer.ToArray();
+    }
+    #endregion
+}
+
+/// <summary>编码器基类，提供流式编码的默认实现</summary>
+public abstract class ImageEncoder : IImageEncoder
+{
+    #region 属性
+    /// <summary>显示名称</summary>
+    public abstract String Name { get; }
+
+    /// <summary>支持的扩展名</summary>
+    public abstract IReadOnlyList<String> Extensions { get; }
+
+    /// <summary>能力标志</summary>
+    public virtual ImageCodecCapabilities Capabilities => ImageCodecCapabilities.Encode;
+    #endregion
+
+    #region 编码
+    /// <summary>将图像帧编码写入目标缓冲</summary>
+    /// <param name="frame">图像帧</param>
+    /// <param name="writer">目标写入器</param>
+    /// <param name="options">编码选项</param>
+    public abstract void Encode(ImageFrame frame, IBufferWriter<Byte> writer, ImageEncodeOptions options = null);
+
+    /// <summary>将图像帧编码写入流；默认编码到内存后写入流</summary>
+    /// <param name="frame">图像帧</param>
+    /// <param name="stream">目标流</param>
+    /// <param name="options">编码选项</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>异步任务</returns>
+    public virtual Task EncodeAsync(ImageFrame frame, Stream stream, ImageEncodeOptions options = null, CancellationToken cancellationToken = default)
+        => WriteAsync(this, frame, stream, options, cancellationToken);
+    #endregion
+
+    #region 辅助
+    /// <summary>把编码结果写入流</summary>
+    /// <param name="encoder">编码器</param>
+    /// <param name="frame">图像帧</param>
+    /// <param name="stream">目标流</param>
+    /// <param name="options">编码选项</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>异步任务</returns>
+    internal static async Task WriteAsync(IImageEncoder encoder, ImageFrame frame, Stream stream, ImageEncodeOptions options, CancellationToken cancellationToken)
+    {
+        if (encoder == null) throw new ArgumentNullException(nameof(encoder));
+        if (frame == null) throw new ArgumentNullException(nameof(frame));
+        if (stream == null) throw new ArgumentNullException(nameof(stream));
+
+        using var writer = new CodecBufferWriter();
+        encoder.Encode(frame, writer, options);
+        var data = writer.ToArray();
+        await stream.WriteAsync(data, 0, data.Length, cancellationToken).ConfigureAwait(false);
+        await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
+    }
+    #endregion
+}
+
+/// <summary>读写编解码器基类，同时具备解码与编码能力</summary>
+/// <remarks>仅用于真正同时支持读写同一格式的编解码器；只有解码或只有编码的实现应继承对应基类。</remarks>
+public abstract class ImageCodec : ImageDecoder, IImageEncoder
+{
+    /// <summary>能力标志</summary>
+    public override ImageCodecCapabilities Capabilities => ImageCodecCapabilities.Decode | ImageCodecCapabilities.Encode | ImageCodecCapabilities.Info;
+
+    /// <summary>将图像帧编码写入目标缓冲</summary>
+    /// <param name="frame">图像帧</param>
+    /// <param name="writer">目标写入器</param>
+    /// <param name="options">编码选项</param>
+    public abstract void Encode(ImageFrame frame, IBufferWriter<Byte> writer, ImageEncodeOptions options = null);
+
+    /// <summary>将图像帧编码写入流</summary>
+    /// <param name="frame">图像帧</param>
+    /// <param name="stream">目标流</param>
+    /// <param name="options">编码选项</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>异步任务</returns>
+    public virtual Task EncodeAsync(ImageFrame frame, Stream stream, ImageEncodeOptions options = null, CancellationToken cancellationToken = default)
+        => ImageEncoder.WriteAsync(this, frame, stream, options, cancellationToken);
+}
