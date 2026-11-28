@@ -112,6 +112,21 @@ public class CrossCompatibilityTests
     }
 
     [Fact]
+    [DisplayName("C3-我编我解_浮点灰度 TIFF 往返保留像素值")]
+    public void C3_GrayFloatTiffRoundTrip()
+    {
+        var frame = new ImageFrame(9, 6, PixelFormat.GrayFloat32);
+        var values = System.Runtime.InteropServices.MemoryMarshal.Cast<Byte, Single>(frame.GetPixelSpan());
+        for (var i = 0; i < values.Length; i++) values[i] = i * 0.03125f;
+
+        var data = new TiffCodec().Encode(frame, new TiffEncodeOptions { Compression = TiffCompression.Deflate });
+        var decoded = new TiffCodec().Decode(data);
+
+        Assert.Equal(PixelFormat.GrayFloat32, decoded.Format);
+        Assert.Equal(frame.ToArray(), decoded.ToArray());
+    }
+
+    [Fact]
     [DisplayName("C3-我编我解_CMYK TIFF 往返保留像素值")]
     public void C3_CmykTiffRoundTrip()
     {

@@ -13,6 +13,7 @@ public class PixelFormatTests
     [InlineData(PixelFormat.Bgr24, 3)]
     [InlineData(PixelFormat.Rgba32, 4)]
     [InlineData(PixelFormat.Bgra32, 4)]
+    [InlineData(PixelFormat.GrayFloat32, 4)]
     [DisplayName("像素格式返回正确的每像素字节数")]
     public void GetBytesPerPixelReturnsExpectedValue(PixelFormat format, Int32 expected) => Assert.Equal(expected, format.GetBytesPerPixel());
 

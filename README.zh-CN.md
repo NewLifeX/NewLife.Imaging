@@ -56,7 +56,7 @@ File.WriteAllBytes("captcha.png", captcha.ToPng());
 | 能力 | 带来的价值 |
 | --- | --- |
 | 图像帧模型 | 一条扁平缓冲区、一种像素格式、一套行跨度约定，所有 NewLife 库共用 |
-| 像素格式 | 8 位 Gray/RGB/BGR/RGBA/BGRA、16 位 Gray/RGB/RGBA、浮点 RGB/RGBA 与 CMYK32 |
+| 像素格式 | 8 位 Gray/RGB/BGR/RGBA/BGRA、16 位 Gray/RGB/RGBA、浮点 Gray/RGB/RGBA 与 CMYK32 |
 | 编解码契约 | `IImageDecoder` / `IImageEncoder` 与 `ImageCodecCapabilities`，线程安全的 `ImageCodecs` 注册表 |
 | JPEG、PNG、GIF、BMP、ICO、QOI、PNM、TIFF | 纯托管编码与解码；GIF/ICO/TIFF 支持多帧 |
 | WebP | 纯托管 VP8L 无损编码、完整 VP8L 解码与 VP8L 动画；VP8 有损计划在 v1.1 提供 |
