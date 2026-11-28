@@ -770,37 +770,36 @@ internal static class JpegDecoder
             var rs = table.Decode(ref reader);
             var run = rs >> 4;
             var size = rs & 15;
-            if (size == 0)
+            var sign = 0;
+            if (size != 0)
             {
-                if (run < 15)
-                {
-                    eobRun = (1 << run) + reader.ReadBits(run) - 1;
-                    for (; k <= se; k++) RefineCoefficient(ref reader, coefficients, index + JpegShared.ZigZag[k], bit);
-                    break;
-                }
-
-                var end = Math.Min(se + 1, k + 16);
-                for (; k < end; k++) RefineCoefficient(ref reader, coefficients, index + JpegShared.ZigZag[k], bit);
-                continue;
+                if (size != 1) throw new InvalidDataException("Invalid progressive JPEG refinement size.");
+                sign = reader.ReadBit() != 0 ? bit : -bit;
+            }
+            else if (run != 15)
+            {
+                eobRun = (1 << run) + reader.ReadBits(run) - 1;
+                for (; k <= se; k++) RefineCoefficient(ref reader, coefficients, index + JpegShared.ZigZag[k], bit);
+                return;
             }
 
-            if (size != 1) throw new InvalidDataException("Invalid progressive JPEG refinement size.");
-            var sign = reader.ReadBit() != 0 ? bit : -bit;
+            // 前进：读取已非零系数的修正位，跳过 run 个零系数
             while (k <= se)
             {
-                var position = index + JpegShared.ZigZag[k++];
+                var position = index + JpegShared.ZigZag[k];
                 if (coefficients[position] != 0)
                     RefineCoefficient(ref reader, coefficients, position, bit);
-                else if (run == 0)
-                {
-                    coefficients[position] = sign;
+                else if (--run < 0)
                     break;
-                }
-                else
-                {
-                    run--;
-                }
+                k++;
             }
+
+            if (sign != 0)
+            {
+                if (k > se) throw new InvalidDataException("Invalid progressive JPEG AC run length.");
+                coefficients[index + JpegShared.ZigZag[k]] = sign;
+            }
+            k++;
         }
     }
 

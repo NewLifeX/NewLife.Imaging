@@ -255,6 +255,39 @@ public class EncoderFormatTests
     }
 
     [Fact]
+    [DisplayName("JPEG 渐进式使用逐次逼近的 AC 首扫与细化扫")]
+    public void JpegProgressiveUsesSuccessiveApproximation()
+    {
+        var frame = TestImages.CreateNoise(19, 13);
+        var data = new JpegCodec().Encode(frame, new JpegEncodeOptions { Progressive = true, Quality = 90 });
+
+        var scans = ReadJpegScans(data);
+        // 一次 DC 扫描 + 每个分量各一次 AC 首扫（Ah=0/Al=1）与一次 AC 细化扫（Ah=1/Al=0）
+        Assert.Equal(7, scans.Count);
+        Assert.Single(scans.FindAll(e => e.Ss == 0 && e.Se == 0 && e.Ah == 0 && e.Al == 0));
+        Assert.Equal(3, scans.FindAll(e => e.Ss == 1 && e.Se == 63 && e.Ah == 0 && e.Al == 1).Count);
+        Assert.Equal(3, scans.FindAll(e => e.Ss == 1 && e.Se == 63 && e.Ah == 1 && e.Al == 0).Count);
+    }
+
+    [Fact]
+    [DisplayName("JPEG 渐进式与基线编码解码结果逐像素一致")]
+    public void JpegProgressiveMatchesBaseline()
+    {
+        foreach (var format in new[] { PixelFormat.Rgb24, PixelFormat.Gray8, PixelFormat.Cmyk32 })
+        {
+            var frame = TestImages.CreateNoise(23, 17, format);
+            var codec = new JpegCodec();
+
+            var baseline = codec.Decode(codec.Encode(frame, new JpegEncodeOptions { Quality = 90 }));
+            var progressive = codec.Decode(codec.Encode(frame, new JpegEncodeOptions { Quality = 90, Progressive = true }));
+
+            Assert.Equal(baseline.Width, progressive.Width);
+            Assert.Equal(baseline.Height, progressive.Height);
+            Assert.Equal(baseline.ToArray(), progressive.ToArray());
+        }
+    }
+
+    [Fact]
     [DisplayName("GIF 编码选项可输出隔行帧")]
     public void GifOptionsSelectInterlaced()
     {
@@ -291,6 +324,45 @@ public class EncoderFormatTests
 
         Assert.Equal(17, decoded.Width);
         Assert.Equal(9, decoded.Height);
+    }
+
+    private static List<(Byte Ss, Byte Se, Byte Ah, Byte Al)> ReadJpegScans(Byte[] data)
+    {
+        var scans = new List<(Byte Ss, Byte Se, Byte Ah, Byte Al)>();
+        var index = 2;
+        while (index + 4 <= data.Length)
+        {
+            if (data[index] != 0xFF)
+            {
+                index++;
+                continue;
+            }
+
+            var marker = data[index + 1];
+            if (marker == 0xDA)
+            {
+                var length = data[index + 2] << 8 | data[index + 3];
+                var count = data[index + 4];
+                var tail = index + 5 + count * 2;
+                scans.Add((data[tail], data[tail + 1], (Byte)(data[tail + 2] >> 4), (Byte)(data[tail + 2] & 15)));
+
+                // 跳过熵编码数据，定位到下一个标记
+                index = tail + 3;
+                while (index + 1 < data.Length && !(data[index] == 0xFF && data[index + 1] != 0x00 && (data[index + 1] < 0xD0 || data[index + 1] > 0xD7))) index++;
+                continue;
+            }
+
+            if (marker == 0xD8 || marker is >= 0xD0 and <= 0xD7 || marker == 0xD9)
+            {
+                index += 2;
+                continue;
+            }
+
+            var size = data[index + 2] << 8 | data[index + 3];
+            index += 2 + size;
+        }
+
+        return scans;
     }
 
     private static Byte[] ReadSofSampling(Byte[] data)

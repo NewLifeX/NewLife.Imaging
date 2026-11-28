@@ -303,6 +303,24 @@ public class CrossCompatibilityTests
     }
 
     [Fact]
+    [DisplayName("C1-我编你解_ImageSharp 解码渐进式与基线逐像素一致")]
+    public void C1_ImageSharpSeesProgressiveAsBaseline()
+    {
+        var frame = TestImages.CreateNoise(37, 29, PixelFormat.Rgb24);
+        var codec = new JpegCodec();
+
+        var baselineData = codec.Encode(frame, new JpegEncodeOptions { Quality = 88 });
+        var progressiveData = codec.Encode(frame, new JpegEncodeOptions { Quality = 88, Progressive = true });
+
+        using var baseline = Image.Load<Rgba32>(baselineData).Clone();
+        using var progressive = Image.Load<Rgba32>(progressiveData).Clone();
+
+        Assert.Equal(baseline.Width, progressive.Width);
+        Assert.Equal(baseline.Height, progressive.Height);
+        Assert.Equal(GetRgba(baseline), GetRgba(progressive));
+    }
+
+    [Fact]
     [DisplayName("C2-你编我解_我方解码 ImageSharp GIF 与对照解码一致")]
     public void C2_WeDecodeImageSharpGif()
     {
@@ -606,6 +624,25 @@ public class CrossCompatibilityTests
                 Assert.InRange(Math.Abs(pixel.A - expected[i + 3]), 0, tolerance);
             }
         }
+    }
+
+    private static Byte[] GetRgba(Image<Rgba32> image)
+    {
+        var result = new Byte[image.Width * image.Height * 4];
+        for (var y = 0; y < image.Height; y++)
+        {
+            for (var x = 0; x < image.Width; x++)
+            {
+                var pixel = image[x, y];
+                var i = (y * image.Width + x) * 4;
+                result[i] = pixel.R;
+                result[i + 1] = pixel.G;
+                result[i + 2] = pixel.B;
+                result[i + 3] = pixel.A;
+            }
+        }
+
+        return result;
     }
 
     private static Double MeanAbsError(Byte[] expected, Image<Rgba32> actual, Int32 channels)

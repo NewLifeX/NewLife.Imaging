@@ -318,8 +318,10 @@ internal static class JpegEncoder
 
     private static void EncodeProgressiveColor(IBufferWriter<Byte> output, Int32 width, Int32 height, Boolean gray, JpegSubsampling mode, Byte[] yPlane, Byte[] cbPlane, Byte[] crPlane, Int32 chromaWidth, Int32 chromaHeight, Int32[] quantLuminance, Int32[] quantChrominance)
     {
-        var maxH = mode is JpegSubsampling.Yuv420 or JpegSubsampling.Yuv422 ? 2 : 1;
-        var maxV = mode == JpegSubsampling.Yuv420 ? 2 : 1;
+        var use420 = !gray && mode == JpegSubsampling.Yuv420;
+        var use422 = !gray && mode == JpegSubsampling.Yuv422;
+        var maxH = use420 || use422 ? 2 : 1;
+        var maxV = use420 ? 2 : 1;
         var mcusX = (width + maxH * 8 - 1) / (maxH * 8);
         var mcusY = (height + maxV * 8 - 1) / (maxV * 8);
         var components = new List<ProgressiveComponent>
@@ -434,17 +436,109 @@ internal static class JpegEncoder
 
         foreach (var component in components)
         {
-            WriteAcScanHeader(output, component);
+            var table = component.AcTableId == 0 ? _acLuminance : _acChrominance;
+            WriteAcScanHeader(output, component, 0, 1);
             writer = new JpegBitWriter(output);
             for (var blockY = 0; blockY < component.BlocksHigh; blockY++)
             {
                 for (var blockX = 0; blockX < component.BlocksWide; blockX++)
                 {
                     var offset = (blockY * component.CoefficientsWide + blockX) * 64;
-                    WriteAcCoefficients(writer, component.Coefficients, offset, component.AcTableId == 0 ? _acLuminance : _acChrominance);
+                    WriteAcFirstScan(writer, component.Coefficients, offset, table);
                 }
             }
             writer.Flush();
+        }
+
+        foreach (var component in components)
+        {
+            var table = component.AcTableId == 0 ? _acLuminance : _acChrominance;
+            WriteAcScanHeader(output, component, 1, 0);
+            writer = new JpegBitWriter(output);
+            for (var blockY = 0; blockY < component.BlocksHigh; blockY++)
+            {
+                for (var blockX = 0; blockX < component.BlocksWide; blockX++)
+                {
+                    var offset = (blockY * component.CoefficientsWide + blockX) * 64;
+                    WriteAcRefinement(writer, component.Coefficients, offset, table);
+                }
+            }
+            writer.Flush();
+        }
+    }
+
+    private static void WriteAcFirstScan(JpegBitWriter writer, Int32[] coefficients, Int32 offset, JpegHuffmanEncoder table)
+    {
+        var run = 0;
+        for (var k = 1; k < 64; k++)
+        {
+            var value = coefficients[offset + JpegShared.ZigZag[k]] / 2;
+            if (value == 0)
+            {
+                run++;
+                continue;
+            }
+
+            while (run >= 16)
+            {
+                table.Write(writer, 0xF0);
+                run -= 16;
+            }
+
+            var category = GetCategory(value);
+            table.Write(writer, (run << 4) | category);
+            WriteSigned(writer, value, category);
+            run = 0;
+        }
+
+        if (run > 0) table.Write(writer, 0x00);
+    }
+
+    private static void WriteAcRefinement(JpegBitWriter writer, Int32[] coefficients, Int32 offset, JpegHuffmanEncoder table)
+    {
+        // 每个 Huffman 符号开启一组：符号本身，紧随其后的是该符号扫描区间内已非零系数的修正位
+        var groupStart = 1;
+        var run = 0;
+        for (var k = 1; k < 64; k++)
+        {
+            var value = coefficients[offset + JpegShared.ZigZag[k]];
+            if (value == 0)
+            {
+                if (run == 15)
+                {
+                    // ZRL：跳过 16 个零系数
+                    table.Write(writer, 0xF0);
+                    WriteAcCorrections(writer, coefficients, offset, groupStart, k);
+                    groupStart = k + 1;
+                    run = 0;
+                    continue;
+                }
+
+                run++;
+                continue;
+            }
+
+            // 上一轮已经非零的系数不占符号，其修正位在组内按位置顺序输出
+            if (value > 1 || value < -1) continue;
+
+            // 本轮新出现的非零系数
+            table.Write(writer, (run << 4) | 1);
+            writer.WriteBits(value > 0 ? 1 : 0, 1);
+            WriteAcCorrections(writer, coefficients, offset, groupStart, k);
+            groupStart = k + 1;
+            run = 0;
+        }
+
+        if (groupStart < 64) table.Write(writer, 0x00);
+        WriteAcCorrections(writer, coefficients, offset, groupStart, 64);
+    }
+
+    private static void WriteAcCorrections(JpegBitWriter writer, Int32[] coefficients, Int32 offset, Int32 start, Int32 end)
+    {
+        for (var k = start; k < end; k++)
+        {
+            var magnitude = Math.Abs(coefficients[offset + JpegShared.ZigZag[k]]);
+            if (magnitude > 1) writer.WriteBits(magnitude & 1, 1);
         }
     }
 
@@ -500,7 +594,7 @@ internal static class JpegEncoder
         output.WriteByteValue(0);
     }
 
-    private static void WriteAcScanHeader(IBufferWriter<Byte> output, ProgressiveComponent component)
+    private static void WriteAcScanHeader(IBufferWriter<Byte> output, ProgressiveComponent component, Int32 ah, Int32 al)
     {
         output.WriteByteValue(0xFF);
         output.WriteByteValue(0xDA);
@@ -510,7 +604,7 @@ internal static class JpegEncoder
         output.WriteByteValue((Byte)component.AcTableId);
         output.WriteByteValue(1);
         output.WriteByteValue(63);
-        output.WriteByteValue(0);
+        output.WriteByteValue((Byte)(ah << 4 | al));
     }
 
     private static void WriteSof2(IBufferWriter<Byte> output, Int32 width, Int32 height, Boolean gray, JpegSubsampling mode)
