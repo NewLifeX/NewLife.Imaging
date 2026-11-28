@@ -137,13 +137,13 @@ public sealed class ImageDecodeOptions
     /// <summary>最大帧数；0 表示不限制</summary>
     public Int32 MaxFrames { get; init; }
 
-    /// <summary>是否按 EXIF 方向自动旋正</summary>
+    /// <summary>是否按 EXIF 方向自动旋正；由 <see cref="ImageCodecs.Decode"/> 统一入口应用</summary>
     public Boolean ApplyOrientation { get; init; }
 
-    /// <summary>目标区域；为空表示整幅</summary>
+    /// <summary>目标区域；为空表示整幅。先裁剪后缩放</summary>
     public ImageRect? Region { get; init; }
 
-    /// <summary>缩放分母；1 表示原始尺寸</summary>
+    /// <summary>缩放分母；1 表示原始尺寸，输出尺寸为源尺寸除以该值</summary>
     public Int32 ScaleDenominator { get; init; } = 1;
 
     /// <summary>像素缓冲池；为空表示普通分配</summary>

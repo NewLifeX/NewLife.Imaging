@@ -130,13 +130,34 @@ public abstract class ImageDecoder : IImageDecoder
     /// <param name="frame">解码得到的帧</param>
     /// <param name="options">解码选项</param>
     /// <returns>目标格式的帧；无需转换时返回原帧</returns>
+    /// <remarks>依次应用区域裁剪、整数分母缩放与像素格式转换。</remarks>
     protected static ImageFrame ApplyOptions(ImageFrame frame, ImageDecodeOptions options)
     {
         if (frame == null || options == null) return frame;
         if (options.MaxPixels > 0 && (Int64)frame.Width * frame.Height > options.MaxPixels)
             throw new InvalidDataException($"Image exceeds MaxPixels ({options.MaxPixels}).");
 
-        return frame.Format == options.Format ? frame : ImageProcessor.Convert(frame, options.Format);
+        var result = frame;
+        if (options.Region is ImageRect region)
+        {
+            if (region.X < 0 || region.Y < 0 || region.Width <= 0 || region.Height <= 0)
+                throw new ArgumentOutOfRangeException(nameof(options), "The decode region is invalid.");
+            if ((Int64)region.X + region.Width > result.Width || (Int64)region.Y + region.Height > result.Height)
+                throw new ArgumentOutOfRangeException(nameof(options), "The decode region exceeds the image.");
+
+            result = ImageProcessor.Crop(result, region.X, region.Y, region.Width, region.Height);
+        }
+
+        if (options.ScaleDenominator < 1)
+            throw new ArgumentOutOfRangeException(nameof(options), options.ScaleDenominator, "ScaleDenominator must be positive");
+        if (options.ScaleDenominator > 1)
+        {
+            var width = Math.Max(1, result.Width / options.ScaleDenominator);
+            var height = Math.Max(1, result.Height / options.ScaleDenominator);
+            if (width != result.Width || height != result.Height) result = ImageProcessor.Resize(result, width, height, ImageResizeMode.Area);
+        }
+
+        return result.Format == options.Format ? result : ImageProcessor.Convert(result, options.Format);
     }
 
     /// <summary>把流读入内存，供默认异步实现使用</summary>

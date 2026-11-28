@@ -88,6 +88,9 @@ public static class ImageCodecs
         if (options != null && options.MaxPixels > 0 && (Int64)frame.Width * frame.Height > options.MaxPixels)
             throw new InvalidDataException($"Image exceeds MaxPixels ({options.MaxPixels}).");
 
+        if (options != null && options.ApplyOrientation && decoder.TryReadMetadata(data.Span, out var metadata) && metadata != null)
+            frame = ImageProcessor.AutoOrient(frame, metadata.Orientation);
+
         var format = options?.Format ?? PixelFormat.Rgba32;
         var result = frame.Format == format ? frame : ImageProcessor.Convert(frame, format);
         Report(options?.Progress, 1, 1, "decode");
