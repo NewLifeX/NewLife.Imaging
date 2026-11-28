@@ -10,12 +10,12 @@ namespace NewLife.Imaging.Codecs.Pnm;
 internal static class PnmDecoder
 {
     /// <summary>解码 Netpbm 数据</summary>
-    public static ImageFrame Decode(ReadOnlyMemory<Byte> data) => Decode(data.Span, null);
+    public static ImageFrame Decode(ReadOnlyMemory<Byte> data) => Decode(data.Span, null, default);
 
     /// <summary>解码 Netpbm 数据，可指定目标像素格式以避免二次转换</summary>
-    public static ImageFrame Decode(ReadOnlyMemory<Byte> data, PixelFormat? target) => Decode(data.Span, target);
+    public static ImageFrame Decode(ReadOnlyMemory<Byte> data, PixelFormat? target, Memory<Byte> outputBuffer = default) => Decode(data.Span, target, outputBuffer);
 
-    private static ImageFrame Decode(ReadOnlySpan<Byte> data, PixelFormat? target)
+    private static ImageFrame Decode(ReadOnlySpan<Byte> data, PixelFormat? target, Memory<Byte> outputBuffer)
     {
         if (data.Length < 2 || data[0] != 'P' || data[1] < '1' || data[1] > '7') throw new InvalidDataException("Not a Netpbm file.");
 
@@ -46,10 +46,10 @@ internal static class PnmDecoder
                 return DecodePbmRaw(ref reader, width, height);
             case "P5":
                 reader.SkipOneWhitespace();
-                return DecodePgmRaw(ref reader, width, height, maxValue, target);
+                return DecodePgmRaw(ref reader, width, height, maxValue, target, outputBuffer);
             case "P6":
                 reader.SkipOneWhitespace();
-                return DecodePpmRaw(ref reader, width, height, maxValue, target);
+                return DecodePpmRaw(ref reader, width, height, maxValue, target, outputBuffer);
             default:
                 throw new NotSupportedException($"Netpbm format {magic} is not supported.");
         }
@@ -153,13 +153,13 @@ internal static class PnmDecoder
         return frame;
     }
 
-    private static ImageFrame DecodePgmRaw(ref PnmReader reader, Int32 width, Int32 height, Int32 maxValue, PixelFormat? target)
+    private static ImageFrame DecodePgmRaw(ref PnmReader reader, Int32 width, Int32 height, Int32 maxValue, PixelFormat? target, Memory<Byte> outputBuffer)
     {
         if (maxValue == 255)
         {
             if (target == PixelFormat.Rgba32)
             {
-                var rgba = new ImageFrame(width, height, PixelFormat.Rgba32);
+                var rgba = ImageFrame.CreateDecoded(width, height, PixelFormat.Rgba32, outputBuffer);
                 for (var y = 0; y < height; y++)
                 {
                     var source = reader.ReadSpan(width);
@@ -170,12 +170,12 @@ internal static class PnmDecoder
                 return rgba;
             }
 
-            var frame = new ImageFrame(width, height, PixelFormat.Gray8);
+            var frame = ImageFrame.CreateDecoded(width, height, PixelFormat.Gray8, outputBuffer);
             for (var y = 0; y < height; y++) reader.ReadExactly(frame.GetRowSpan(y).Slice(0, width));
             return frame;
         }
 
-        var result = new ImageFrame(width, height, PixelFormat.Gray8);
+        var result = ImageFrame.CreateDecoded(width, height, PixelFormat.Gray8, outputBuffer);
         var table = BuildScaleTable(maxValue);
         for (var y = 0; y < height; y++)
         {
@@ -186,13 +186,13 @@ internal static class PnmDecoder
         return result;
     }
 
-    private static ImageFrame DecodePpmRaw(ref PnmReader reader, Int32 width, Int32 height, Int32 maxValue, PixelFormat? target)
+    private static ImageFrame DecodePpmRaw(ref PnmReader reader, Int32 width, Int32 height, Int32 maxValue, PixelFormat? target, Memory<Byte> outputBuffer)
     {
         if (maxValue == 255)
         {
             if (target == PixelFormat.Rgba32)
             {
-                var rgba = new ImageFrame(width, height, PixelFormat.Rgba32);
+                var rgba = ImageFrame.CreateDecoded(width, height, PixelFormat.Rgba32, outputBuffer);
                 for (var y = 0; y < height; y++)
                 {
                     var source = reader.ReadSpan(width * 3);
@@ -202,13 +202,13 @@ internal static class PnmDecoder
                 return rgba;
             }
 
-            var frame = new ImageFrame(width, height, PixelFormat.Rgb24);
+            var frame = ImageFrame.CreateDecoded(width, height, PixelFormat.Rgb24, outputBuffer);
             var length = width * 3;
             for (var y = 0; y < height; y++) reader.ReadExactly(frame.GetRowSpan(y).Slice(0, length));
             return frame;
         }
 
-        var result = new ImageFrame(width, height, PixelFormat.Rgb24);
+        var result = ImageFrame.CreateDecoded(width, height, PixelFormat.Rgb24, outputBuffer);
         var table = BuildScaleTable(maxValue);
         for (var y = 0; y < height; y++)
         {

@@ -57,7 +57,7 @@ public sealed partial class PngCodec : ImageCodec, IImageFrameDecoder, IImageFra
             return ApplyOptions(animation.Frames[0], options);
         }
 
-        return ApplyOptions(PngDecoder.Decode(data.Span, options?.Format, options?.Progress, options?.Pool), options);
+        return ApplyOptions(PngDecoder.Decode(data.Span, options?.Format, options?.Progress, options?.Pool, options?.OutputBuffer ?? default), options);
     }
 
     /// <summary>读取 PNG 文件头信息</summary>

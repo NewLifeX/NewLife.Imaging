@@ -7,9 +7,9 @@ namespace NewLife.Imaging.Codecs.Qoi;
 internal static class QoiDecoder
 {
     /// <summary>解码 QOI 数据</summary>
-    public static ImageFrame Decode(ReadOnlyMemory<Byte> data) => Decode(data.Span);
+    public static ImageFrame Decode(ReadOnlyMemory<Byte> data, Memory<Byte> outputBuffer = default) => Decode(data.Span, outputBuffer);
 
-    private static ImageFrame Decode(ReadOnlySpan<Byte> data)
+    private static ImageFrame Decode(ReadOnlySpan<Byte> data, Memory<Byte> outputBuffer)
     {
         if (data.Length < 14 || data[0] != 'q' || data[1] != 'o' || data[2] != 'i' || data[3] != 'f')
             throw new InvalidDataException("Not a QOI file.");
@@ -21,7 +21,7 @@ internal static class QoiDecoder
         if (channels is not (3 or 4)) throw new InvalidDataException("The QOI channel count is invalid.");
         if ((Int64)width * height * 4 > Int32.MaxValue) throw new InvalidDataException("The QOI image is too large.");
 
-        var frame = new ImageFrame(width, height, PixelFormat.Rgba32);
+        var frame = ImageFrame.CreateDecoded(width, height, PixelFormat.Rgba32, outputBuffer);
         var pixels = MemoryMarshal.Cast<Byte, UInt32>(frame.GetPixelSpan());
         Span<UInt32> index = stackalloc UInt32[64];
         index.Clear();

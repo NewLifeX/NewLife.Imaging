@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.ComponentModel;
 using NewLife.Imaging;
+using NewLife.Imaging.Codecs;
 using Xunit;
 
 namespace XUnitTest;
@@ -22,6 +23,34 @@ public class ImageMemoryTests
         frame.GetRowMemory(1).Span[0] = 0x5A;
         Assert.Equal(0x5A, buffer[4]);
         Assert.Throws<ArgumentOutOfRangeException>(() => frame.GetRowMemory(2));
+    }
+
+    [Fact]
+    [DisplayName("解码输出缓冲_长度足够时直接包装调用方缓冲")]
+    public void DecodeUsesOutputBuffer()
+    {
+        var source = ImageFrame.Create(16, 16, PixelFormat.Rgba32);
+        for (var y = 0; y < 16; y++)
+        {
+            var row = source.GetRowSpan(y);
+            for (var x = 0; x < row.Length; x++) row[x] = (Byte)(x * 7 + y * 13);
+        }
+
+        var png = new PngCodec().Encode(source);
+        var expected = new PngCodec().Decode(png, new ImageDecodeOptions { Format = PixelFormat.Rgba32 });
+
+        var buffer = new Byte[16 * 16 * 4];
+        var actual = new PngCodec().Decode(png, new ImageDecodeOptions { Format = PixelFormat.Rgba32, OutputBuffer = buffer });
+
+        // 帧直接指向调用方缓冲，且像素与常规解码一致
+        Assert.True(actual.Data.Equals(buffer.AsMemory()));
+        Assert.Equal(expected.GetPixelSpan().ToArray(), actual.GetPixelSpan().ToArray());
+
+        // 缓冲不足时回退到新分配，结果仍然正确
+        var small = new Byte[16];
+        var fallback = new PngCodec().Decode(png, new ImageDecodeOptions { Format = PixelFormat.Rgba32, OutputBuffer = small });
+        Assert.False(fallback.Data.Equals(small.AsMemory()));
+        Assert.Equal(expected.GetPixelSpan().ToArray(), fallback.GetPixelSpan().ToArray());
     }
 
     [Fact]

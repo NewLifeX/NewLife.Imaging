@@ -154,6 +154,14 @@ public sealed class ImageDecodeOptions
     /// </remarks>
     public ArrayPool<Byte> Pool { get; init; }
 
+    /// <summary>输出帧缓冲；长度足够时解码器直接写入该缓冲，避免新建整幅数组</summary>
+    /// <remarks>
+    /// 由调用方负责生命周期：可从数组池、<see cref="ImageMemory.RentFrame"/> 或内存映射取得，
+    /// 在返回的 <see cref="ImageFrame"/> 用完之前不得归还或复用。
+    /// 长度不足时解码器自动回退到新分配，调用方无需预先知道精确尺寸，只需覆盖常见图像大小。
+    /// </remarks>
+    public Memory<Byte> OutputBuffer { get; init; }
+
     /// <summary>进度回调</summary>
     public IProgress<ImageProgress> Progress { get; init; }
 }

@@ -15,7 +15,7 @@ internal static class PngDecoder
     /// <param name="target">目标像素格式，为空时保持 PNG 自身格式</param>
     /// <param name="progress">进度回调</param>
     /// <param name="pool">内部暂存缓冲使用的数组池，为空时使用共享池</param>
-    public static ImageFrame Decode(ReadOnlySpan<Byte> data, PixelFormat? target = null, IProgress<ImageProgress> progress = null, ArrayPool<Byte> pool = null)
+    public static ImageFrame Decode(ReadOnlySpan<Byte> data, PixelFormat? target = null, IProgress<ImageProgress> progress = null, ArrayPool<Byte> pool = null, Memory<Byte> outputBuffer = default)
     {
         if (!PngShared.HasSignature(data)) throw new InvalidDataException("Not a PNG file.");
 
@@ -77,7 +77,7 @@ internal static class PngDecoder
         if (idatSpan.Length == 0) throw new InvalidDataException("The PNG image data is missing.");
 
         var expected = ComputeExpectedSize(header);
-        var frame = CreateFrame(header, trns, target);
+        var frame = CreateFrame(header, trns, target, outputBuffer);
 
         // 像素流解压到池化缓冲，避免 MemoryStream 扩容与整块 ToArray；大缓冲走独立池以复用
         var raw = customPool != null ? customPool.Rent(expected) : PngShared.RentLarge(expected);
@@ -294,7 +294,7 @@ internal static class PngDecoder
         return header;
     }
 
-    private static ImageFrame CreateFrame(PngHeader header, Byte[] trns, PixelFormat? target)
+    private static ImageFrame CreateFrame(PngHeader header, Byte[] trns, PixelFormat? target, Memory<Byte> outputBuffer)
     {
         var hasTrns = trns != null && header.ColorType switch
         {
@@ -306,9 +306,9 @@ internal static class PngDecoder
 
         if (!hasTrns && header.BitDepth == 16)
         {
-            if (target == PixelFormat.Gray16 && header.ColorType == 0) return new ImageFrame(header.Width, header.Height, PixelFormat.Gray16);
-            if (target == PixelFormat.Rgb48 && header.ColorType == 2) return new ImageFrame(header.Width, header.Height, PixelFormat.Rgb48);
-            if (target == PixelFormat.Rgba64 && header.ColorType is 0 or 2 or 4 or 6) return new ImageFrame(header.Width, header.Height, PixelFormat.Rgba64);
+            if (target == PixelFormat.Gray16 && header.ColorType == 0) return ImageFrame.CreateDecoded(header.Width, header.Height, PixelFormat.Gray16, outputBuffer);
+            if (target == PixelFormat.Rgb48 && header.ColorType == 2) return ImageFrame.CreateDecoded(header.Width, header.Height, PixelFormat.Rgb48, outputBuffer);
+            if (target == PixelFormat.Rgba64 && header.ColorType is 0 or 2 or 4 or 6) return ImageFrame.CreateDecoded(header.Width, header.Height, PixelFormat.Rgba64, outputBuffer);
         }
 
         var format = header.ColorType switch
@@ -319,7 +319,7 @@ internal static class PngDecoder
             _ => PixelFormat.Rgba32,
         };
 
-        return new ImageFrame(header.Width, header.Height, format);
+        return ImageFrame.CreateDecoded(header.Width, header.Height, format, outputBuffer);
     }
 
     private static Boolean HasNonOpaque(Byte[] trns)

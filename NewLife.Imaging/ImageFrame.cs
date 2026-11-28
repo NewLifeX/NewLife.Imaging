@@ -95,6 +95,20 @@ public sealed class ImageFrame
     /// <returns>新建的图像帧</returns>
     public static ImageFrame Create(Int32 width, Int32 height, PixelFormat format) => new(width, height, format);
 
+    /// <summary>解码器创建输出帧：调用方提供足够大的缓冲时直接包装，否则新建托管数组</summary>
+    /// <param name="width">宽度（像素）</param>
+    /// <param name="height">高度（像素）</param>
+    /// <param name="format">像素格式</param>
+    /// <param name="buffer">调用方提供的输出缓冲，可为空</param>
+    /// <returns>包装调用方缓冲或新建的图像帧</returns>
+    internal static ImageFrame CreateDecoded(Int32 width, Int32 height, PixelFormat format, Memory<Byte> buffer)
+    {
+        if (!buffer.IsEmpty && buffer.Length >= (Int64)width * height * format.GetBytesPerPixel())
+            return new ImageFrame(width, height, format, 0, buffer);
+
+        return new ImageFrame(width, height, format);
+    }
+
     /// <summary>获取整幅图像的像素数据视图</summary>
     /// <returns>覆盖整个缓冲区的像素数据视图，零拷贝</returns>
     public Span<Byte> GetPixelSpan() => Data.Span;

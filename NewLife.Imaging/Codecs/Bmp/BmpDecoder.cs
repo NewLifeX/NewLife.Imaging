@@ -9,12 +9,12 @@ namespace NewLife.Imaging.Codecs.Bmp;
 internal static class BmpDecoder
 {
     /// <summary>解码 BMP 数据</summary>
-    public static ImageFrame Decode(ReadOnlyMemory<Byte> data) => Decode(data.Span, null);
+    public static ImageFrame Decode(ReadOnlyMemory<Byte> data) => Decode(data.Span, null, default);
 
     /// <summary>解码 BMP 数据，可指定目标像素格式以避免二次转换</summary>
-    public static ImageFrame Decode(ReadOnlyMemory<Byte> data, PixelFormat? target) => Decode(data.Span, target);
+    public static ImageFrame Decode(ReadOnlyMemory<Byte> data, PixelFormat? target, Memory<Byte> outputBuffer = default) => Decode(data.Span, target, outputBuffer);
 
-    private static ImageFrame Decode(ReadOnlySpan<Byte> data, PixelFormat? target)
+    private static ImageFrame Decode(ReadOnlySpan<Byte> data, PixelFormat? target, Memory<Byte> outputBuffer)
     {
         if (data.Length < 26 || data[0] != 'B' || data[1] != 'M') throw new InvalidDataException("Not a BMP file.");
 
@@ -113,7 +113,7 @@ internal static class BmpDecoder
         // 24 位与 32 位可直接写目标 32 位格式，省掉 RGB/灰度中间帧与整图转换
         var direct = target is PixelFormat.Rgba32 or PixelFormat.Bgra32 && bitCount is 24 or 32;
         var format = direct ? target.Value : hasAlpha ? PixelFormat.Rgba32 : PixelFormat.Rgb24;
-        var frame = new ImageFrame(width, height, format);
+        var frame = ImageFrame.CreateDecoded(width, height, format, outputBuffer);
         var rowBytes = ((width * bitCount + 31) / 32) * 4;
         var stride = frame.Stride;
         var pixels = frame.GetPixelSpan();

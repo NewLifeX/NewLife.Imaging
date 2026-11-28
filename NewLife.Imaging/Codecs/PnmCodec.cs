@@ -59,7 +59,7 @@ public sealed class PnmCodec : ImageCodec
     /// <param name="data">Netpbm 数据</param>
     /// <param name="options">解码选项</param>
     /// <returns>解码得到的图像帧</returns>
-    public override ImageFrame Decode(ReadOnlyMemory<Byte> data, ImageDecodeOptions options = null) => ApplyOptions(PnmDecoder.Decode(data, options?.Format), options);
+    public override ImageFrame Decode(ReadOnlyMemory<Byte> data, ImageDecodeOptions options = null) => ApplyOptions(PnmDecoder.Decode(data, options?.Format, options?.OutputBuffer ?? default), options);
 
     /// <summary>读取 Netpbm 文件头信息</summary>
     /// <param name="data">Netpbm 数据</param>
