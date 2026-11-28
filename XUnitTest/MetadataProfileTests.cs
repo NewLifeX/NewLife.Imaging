@@ -163,6 +163,32 @@ public class MetadataProfileTests
         Assert.Null(metadata.IptcProfile);
     }
 
+    [Fact]
+    [DisplayName("TIFF 可写入并读回方向、DPI、注释、XMP 与 IPTC")]
+    public void TiffMetadataRoundTrip()
+    {
+        var frame = TestImages.CreateGradient(4, 3);
+        var metadata = new ImageMetadata
+        {
+            Orientation = 6,
+            DpiX = 96,
+            DpiY = 72,
+            Comment = "tiff-comment",
+            Xmp = Encoding.UTF8.GetBytes("<xmp/>"),
+            Iptc = [1, 2, 3, 4, 5],
+        };
+        var data = new TiffCodec().Encode(frame, new TiffEncodeOptions { Metadata = metadata });
+
+        Assert.True(new TiffCodec().TryReadMetadata(data, out var read));
+        Assert.Equal(6, read.Orientation);
+        Assert.Equal(96, read.DpiX, 1);
+        Assert.Equal(72, read.DpiY, 1);
+        Assert.Equal("tiff-comment", read.Comment);
+        Assert.Equal(metadata.Xmp, read.Xmp);
+        Assert.Equal(metadata.Iptc, read.Iptc);
+        Assert.Equal(4, new TiffCodec().Decode(data).Width);
+    }
+
     private static Byte[] CreateExif()
     {
         var data = new Byte[114];
