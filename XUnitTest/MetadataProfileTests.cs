@@ -189,6 +189,44 @@ public class MetadataProfileTests
         Assert.Equal(4, new TiffCodec().Decode(data).Width);
     }
 
+    [Fact]
+    [DisplayName("XMP 扩展字段可解析并写回")]
+    public void XmpExtendedFieldsRoundTrip()
+    {
+        var profile = new XmpProfile
+        {
+            AuthorsPosition = "Photographer",
+            CaptionWriter = "Editor",
+            Category = "News",
+            State = "CA",
+            CountryCode = "US",
+            Location = "San Francisco",
+            TransmissionReference = "REF-1",
+            Urgency = 5,
+            IntellectualGenre = "Feature",
+        };
+        profile.Owners.Add("Owner A");
+        profile.SupplementalCategories.Add("Cat1");
+        profile.SubjectCodes.Add("SC1");
+        profile.Scenes.Add("011");
+
+        var parsed = XmpProfile.Parse(profile.ToByteArray());
+        Assert.NotNull(parsed);
+        Assert.Equal("Photographer", parsed.AuthorsPosition);
+        Assert.Equal("Editor", parsed.CaptionWriter);
+        Assert.Equal("News", parsed.Category);
+        Assert.Equal("CA", parsed.State);
+        Assert.Equal("US", parsed.CountryCode);
+        Assert.Equal("San Francisco", parsed.Location);
+        Assert.Equal("REF-1", parsed.TransmissionReference);
+        Assert.Equal(5, parsed.Urgency);
+        Assert.Equal("Feature", parsed.IntellectualGenre);
+        Assert.Equal(["Owner A"], parsed.Owners);
+        Assert.Equal(["Cat1"], parsed.SupplementalCategories);
+        Assert.Equal(["SC1"], parsed.SubjectCodes);
+        Assert.Equal(["011"], parsed.Scenes);
+    }
+
     private static Byte[] CreateExif()
     {
         var data = new Byte[114];

@@ -158,13 +158,31 @@ public class ImageCodecContractTests
         var data = new PngCodec().Encode(TestImages.CreateGradient(4, 4));
         var decodeProgress = new CaptureProgress();
         ImageCodecs.Decode(data, new ImageDecodeOptions { Progress = decodeProgress });
-        Assert.Equal(2, decodeProgress.Values.Count);
+        Assert.True(decodeProgress.Values.Count >= 2);
         Assert.Equal("decode", decodeProgress.Values[^1].Stage);
 
         var encodeProgress = new CaptureProgress();
         ImageCodecs.Encode(TestImages.CreateGradient(4, 4), "PNG", new ImageEncodeOptions { Progress = encodeProgress });
         Assert.Equal(2, encodeProgress.Values.Count);
         Assert.Equal("encode", encodeProgress.Values[^1].Stage);
+    }
+
+    [Fact]
+    [DisplayName("PNG 与 JPEG 解码报告逐行进度")]
+    public void DecodeReportsRowProgress()
+    {
+        var frame = TestImages.CreateGradient(16, 12);
+        var png = new PngCodec().Encode(frame);
+        var pngProgress = new CaptureProgress();
+        new PngCodec().Decode(png, new ImageDecodeOptions { Progress = pngProgress });
+        Assert.True(pngProgress.Values.Count >= 12);
+        Assert.Contains(pngProgress.Values, p => p.Processed == 12 && p.Total == 12 && p.Stage == "decode");
+
+        var jpeg = new JpegCodec().Encode(TestImages.CreateGradient(32, 24));
+        var jpegProgress = new CaptureProgress();
+        new JpegCodec().Decode(jpeg, new ImageDecodeOptions { Progress = jpegProgress });
+        Assert.True(jpegProgress.Values.Count >= 2);
+        Assert.Contains(jpegProgress.Values, p => p.Percentage > 0 && p.Stage == "decode");
     }
 
     [Fact]
