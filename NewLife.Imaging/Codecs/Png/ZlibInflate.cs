@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 
 namespace NewLife.Imaging.Codecs.Png;
 
@@ -238,6 +239,16 @@ internal ref struct ZlibInflate
         if (length > room) length = room;
 
         var sourceIndex = _written - distance;
+
+        // 短匹配一次 8 字节读写，比调用 memmove 更划算；写超出的字节会被后续输出覆盖
+        if (length <= 8 && distance >= length && _written + 8 <= _dest.Length)
+        {
+            var value = Unsafe.ReadUnaligned<UInt64>(ref _dest[sourceIndex]);
+            Unsafe.WriteUnaligned(ref _dest[_written], value);
+            _written += length;
+
+            return;
+        }
 
         // 不重叠：整块复制（memmove）
         if (length <= distance)
