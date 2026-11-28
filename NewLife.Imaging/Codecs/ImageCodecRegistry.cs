@@ -1,0 +1,317 @@
+namespace NewLife.Imaging.Codecs;
+
+/// <summary>图像编解码器注册表</summary>
+/// <remarks>解码器与编码器分别注册，支持同一实现只实现其中一个角色。</remarks>
+public sealed class ImageCodecRegistry
+{
+    private sealed class Entry
+    {
+        public IImageCodecInfo Codec { get; set; }
+        public Int32 Priority { get; set; }
+    }
+
+    private readonly Object _lock = new();
+    private readonly List<Entry> _entries = [];
+    private Boolean _defaultsRegistered;
+
+    /// <summary>创建注册表</summary>
+    /// <param name="registerDefaults">是否注册内置编解码器</param>
+    public ImageCodecRegistry(Boolean registerDefaults = false)
+    {
+        if (registerDefaults) RegisterDefaults();
+    }
+
+    #region 属性
+    /// <summary>全部编解码器快照，按优先级降序排列</summary>
+    public IReadOnlyList<IImageCodecInfo> Codecs
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _entries.OrderByDescending(e => e.Priority).Select(e => e.Codec).ToArray();
+            }
+        }
+    }
+
+    /// <summary>全部解码器快照</summary>
+    public IReadOnlyList<IImageDecoder> Decoders
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _entries.OrderByDescending(e => e.Priority).Select(e => e.Codec).OfType<IImageDecoder>().ToArray();
+            }
+        }
+    }
+
+    /// <summary>全部编码器快照</summary>
+    public IReadOnlyList<IImageEncoder> Encoders
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _entries.OrderByDescending(e => e.Priority).Select(e => e.Codec).OfType<IImageEncoder>().ToArray();
+            }
+        }
+    }
+    #endregion
+
+    #region 注册
+    /// <summary>注册内置的纯托管编解码器，重复调用不会重复注册</summary>
+    public void RegisterDefaults()
+    {
+        lock (_lock)
+        {
+            if (_defaultsRegistered) return;
+            _defaultsRegistered = true;
+
+            Add(new PngCodec());
+            Add(new JpegCodec());
+            Add(new GifCodec());
+            Add(new BmpCodec());
+            Add(new TiffCodec());
+            Add(new WebPCodec());
+            Add(new IcoCodec());
+            Add(new QoiCodec());
+            Add(new PnmCodec());
+        }
+    }
+
+    /// <summary>注册编解码器</summary>
+    /// <param name="codec">编解码器实例</param>
+    public void Register(IImageCodecInfo codec) => Register(codec, 0, false);
+
+    /// <summary>注册编解码器</summary>
+    /// <param name="codec">编解码器实例</param>
+    /// <param name="priority">优先级，数值越大越优先</param>
+    /// <param name="replace">是否替换同类型的已有注册</param>
+    public void Register(IImageCodecInfo codec, Int32 priority, Boolean replace = false)
+    {
+        if (codec == null) throw new ArgumentNullException(nameof(codec));
+
+        lock (_lock)
+        {
+            Add(codec, priority, replace);
+        }
+    }
+
+    /// <summary>注册解码器</summary>
+    /// <param name="decoder">解码器实例</param>
+    /// <param name="priority">优先级</param>
+    /// <param name="replace">是否替换同类型的已有注册</param>
+    public void RegisterDecoder(IImageDecoder decoder, Int32 priority = 0, Boolean replace = false)
+    {
+        if (decoder == null) throw new ArgumentNullException(nameof(decoder));
+
+        lock (_lock)
+        {
+            Add(decoder, priority, replace);
+        }
+    }
+
+    /// <summary>注册编码器</summary>
+    /// <param name="encoder">编码器实例</param>
+    /// <param name="priority">优先级</param>
+    /// <param name="replace">是否替换同类型的已有注册</param>
+    public void RegisterEncoder(IImageEncoder encoder, Int32 priority = 0, Boolean replace = false)
+    {
+        if (encoder == null) throw new ArgumentNullException(nameof(encoder));
+
+        lock (_lock)
+        {
+            Add(encoder, priority, replace);
+        }
+    }
+    #endregion
+
+    #region 查找
+    /// <summary>按扩展名查找编解码器</summary>
+    /// <param name="extension">扩展名，可带前导点，也可传入包含扩展名的文件名</param>
+    /// <returns>匹配的编解码器，未找到时返回空</returns>
+    public IImageCodecInfo FindByExtension(String extension)
+    {
+        if (extension == null) throw new ArgumentNullException(nameof(extension));
+
+        var ext = NormalizeExtension(extension);
+        if (ext.Length == 0) return null;
+
+        foreach (var codec in Codecs)
+        {
+            if (MatchesExtension(codec, ext)) return codec;
+        }
+
+        return null;
+    }
+
+    /// <summary>按数据特征查找解码器</summary>
+    /// <param name="data">图像数据</param>
+    /// <returns>首个可识别该数据的解码器，未找到时返回空</returns>
+    public IImageDecoder FindDecoder(ReadOnlySpan<Byte> data)
+    {
+        foreach (var decoder in Decoders)
+        {
+            if (!decoder.Capabilities.HasFlag(ImageCodecCapabilities.Decode)) continue;
+            if (decoder.TryDetectFormat(data, out _)) return decoder;
+        }
+
+        return null;
+    }
+
+    /// <summary>按格式名查找解码器</summary>
+    /// <param name="format">格式名或扩展名，例如 PNG 或 png</param>
+    /// <returns>匹配的解码器，未找到时返回空</returns>
+    public IImageDecoder FindDecoder(String format)
+    {
+        if (format == null) throw new ArgumentNullException(nameof(format));
+
+        var key = NormalizeExtension(format);
+        foreach (var decoder in Decoders)
+        {
+            if (MatchesFormat(decoder, key)) return decoder;
+        }
+
+        return null;
+    }
+
+    /// <summary>按扩展名查找编码器</summary>
+    /// <param name="extension">扩展名，可带前导点，也可传入包含扩展名的文件名</param>
+    /// <returns>匹配的编码器，未找到时返回空</returns>
+    public IImageEncoder FindEncoder(String extension)
+    {
+        if (extension == null) throw new ArgumentNullException(nameof(extension));
+
+        var ext = NormalizeExtension(extension);
+        if (ext.Length == 0) return null;
+
+        foreach (var encoder in Encoders)
+        {
+            if (MatchesExtension(encoder, ext)) return encoder;
+        }
+
+        return null;
+    }
+
+    /// <summary>按格式名查找编码器</summary>
+    /// <param name="format">格式名或扩展名</param>
+    /// <returns>匹配的编码器，未找到时返回空</returns>
+    public IImageEncoder FindEncoderByFormat(String format)
+    {
+        if (format == null) throw new ArgumentNullException(nameof(format));
+
+        var key = NormalizeExtension(format);
+        foreach (var encoder in Encoders)
+        {
+            if (MatchesFormat(encoder, key)) return encoder;
+        }
+
+        return null;
+    }
+
+    /// <summary>按 MIME 类型查找编码器</summary>
+    /// <param name="mimeType">MIME 类型，例如 image/png</param>
+    /// <returns>匹配的编码器，未找到时返回空</returns>
+    public IImageEncoder FindEncoderByMimeType(String mimeType)
+    {
+        if (mimeType == null) throw new ArgumentNullException(nameof(mimeType));
+
+        var index = mimeType.IndexOf('/');
+        var subtype = index >= 0 ? mimeType.Substring(index + 1) : mimeType;
+        if (subtype.Equals("jpeg", StringComparison.OrdinalIgnoreCase) || subtype.Equals("pjpeg", StringComparison.OrdinalIgnoreCase)) subtype = "jpg";
+        if (subtype.Equals("x-icon", StringComparison.OrdinalIgnoreCase) || subtype.Equals("vnd.microsoft.icon", StringComparison.OrdinalIgnoreCase)) subtype = "ico";
+        if (subtype.Equals("svg+xml", StringComparison.OrdinalIgnoreCase)) subtype = "svg";
+
+        return FindEncoder(subtype);
+    }
+
+    /// <summary>查找能够读取文件头信息的解码器</summary>
+    /// <param name="data">图像数据</param>
+    /// <returns>匹配的解码器，未找到时返回空</returns>
+    public IImageDecoder FindInfoProvider(ReadOnlySpan<Byte> data)
+    {
+        foreach (var decoder in Decoders)
+        {
+            if (!decoder.Capabilities.HasFlag(ImageCodecCapabilities.Info)) continue;
+            if (decoder.TryReadInfo(data, out _)) return decoder;
+        }
+
+        return null;
+    }
+
+    /// <summary>识别实际格式</summary>
+    /// <param name="data">图像数据</param>
+    /// <param name="format">识别出的实际格式</param>
+    /// <returns>可识别时返回 true</returns>
+    public Boolean TryDetectFormat(ReadOnlySpan<Byte> data, out String format)
+    {
+        foreach (var decoder in Decoders)
+        {
+            if (decoder.TryDetectFormat(data, out format)) return true;
+        }
+
+        format = null;
+
+        return false;
+    }
+    #endregion
+
+    #region 辅助
+    private void Add(IImageCodecInfo codec, Int32 priority = 0, Boolean replace = false)
+    {
+        if (replace)
+        {
+            for (var i = _entries.Count - 1; i >= 0; i--)
+            {
+                if (_entries[i].Codec.GetType() == codec.GetType()) _entries.RemoveAt(i);
+            }
+        }
+        else
+        {
+            foreach (var entry in _entries)
+            {
+                if (ReferenceEquals(entry.Codec, codec))
+                {
+                    entry.Priority = priority;
+                    return;
+                }
+            }
+        }
+
+        _entries.Add(new Entry { Codec = codec, Priority = priority });
+    }
+
+    private static Boolean MatchesExtension(IImageCodecInfo codec, String ext)
+    {
+        var extensions = codec.Extensions;
+        if (extensions == null) return false;
+
+        foreach (var item in extensions)
+        {
+            if (item == null) continue;
+            if (String.Equals(NormalizeExtension(item), ext, StringComparison.OrdinalIgnoreCase)) return true;
+        }
+
+        return false;
+    }
+
+    private static Boolean MatchesFormat(IImageCodecInfo codec, String key)
+    {
+        if (String.Equals(codec.Name, key, StringComparison.OrdinalIgnoreCase)) return true;
+
+        return MatchesExtension(codec, key);
+    }
+
+    private static String NormalizeExtension(String extension)
+    {
+        var ext = extension.Trim();
+        if (ext.Length == 0) return ext;
+
+        var index = ext.LastIndexOf('.');
+        if (index >= 0) ext = ext.Substring(index + 1);
+
+        return ext.Trim().ToLowerInvariant();
+    }
+    #endregion
+}

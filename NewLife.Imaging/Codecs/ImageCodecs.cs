@@ -1,0 +1,332 @@
+using NewLife.Imaging.Processing;
+
+namespace NewLife.Imaging.Codecs;
+
+/// <summary>图像编解码器静态入口</summary>
+/// <remarks>默认注册内置编解码器；自定义实现可注册到 <see cref="Default"/> 或独立注册表。</remarks>
+public static class ImageCodecs
+{
+    #region 属性
+    /// <summary>默认注册表</summary>
+    public static ImageCodecRegistry Default { get; } = new(true);
+
+    /// <summary>已注册的编解码器快照</summary>
+    public static IReadOnlyList<IImageCodecInfo> Codecs => Default.Codecs;
+
+    /// <summary>已注册的解码器快照</summary>
+    public static IReadOnlyList<IImageDecoder> Decoders => Default.Decoders;
+
+    /// <summary>已注册的编码器快照</summary>
+    public static IReadOnlyList<IImageEncoder> Encoders => Default.Encoders;
+    #endregion
+
+    #region 注册
+    /// <summary>注册内置的纯托管编解码器，重复调用不会重复注册</summary>
+    public static void RegisterDefaults() => Default.RegisterDefaults();
+
+    /// <summary>注册编解码器</summary>
+    /// <param name="codec">编解码器实例</param>
+    public static void Register(IImageCodecInfo codec) => Default.Register(codec);
+
+    /// <summary>注册解码器</summary>
+    /// <param name="decoder">解码器实例</param>
+    /// <param name="priority">优先级</param>
+    /// <param name="replace">是否替换同类型已有注册</param>
+    public static void RegisterDecoder(IImageDecoder decoder, Int32 priority = 0, Boolean replace = false) => Default.RegisterDecoder(decoder, priority, replace);
+
+    /// <summary>注册编码器</summary>
+    /// <param name="encoder">编码器实例</param>
+    /// <param name="priority">优先级</param>
+    /// <param name="replace">是否替换同类型已有注册</param>
+    public static void RegisterEncoder(IImageEncoder encoder, Int32 priority = 0, Boolean replace = false) => Default.RegisterEncoder(encoder, priority, replace);
+    #endregion
+
+    #region 查找
+    /// <summary>按扩展名查找编解码器</summary>
+    /// <param name="extension">扩展名，可带前导点，也可传入包含扩展名的文件名</param>
+    /// <returns>匹配的编解码器，未找到时返回空</returns>
+    public static IImageCodecInfo FindByExtension(String extension) => Default.FindByExtension(extension);
+
+    /// <summary>按数据特征查找解码器</summary>
+    /// <param name="data">图像数据</param>
+    /// <returns>首个可识别该数据的解码器，未找到时返回空</returns>
+    public static IImageDecoder FindByData(ReadOnlySpan<Byte> data) => Default.FindDecoder(data);
+
+    /// <summary>按格式名查找解码器</summary>
+    /// <param name="format">格式名或扩展名</param>
+    /// <returns>匹配的解码器，未找到时返回空</returns>
+    public static IImageDecoder FindDecoder(String format) => Default.FindDecoder(format);
+
+    /// <summary>按扩展名查找编码器</summary>
+    /// <param name="extension">扩展名</param>
+    /// <returns>匹配的编码器，未找到时返回空</returns>
+    public static IImageEncoder FindEncoder(String extension) => Default.FindEncoder(extension);
+
+    /// <summary>按格式名查找编码器</summary>
+    /// <param name="format">格式名或扩展名</param>
+    /// <returns>匹配的编码器，未找到时返回空</returns>
+    public static IImageEncoder FindEncoderByFormat(String format) => Default.FindEncoderByFormat(format);
+
+    /// <summary>按 MIME 类型查找编码器</summary>
+    /// <param name="mimeType">MIME 类型</param>
+    /// <returns>匹配的编码器，未找到时返回空</returns>
+    public static IImageEncoder FindEncoderByMimeType(String mimeType) => Default.FindEncoderByMimeType(mimeType);
+    #endregion
+
+    #region 解码
+    /// <summary>按数据特征识别格式并解码</summary>
+    /// <param name="data">图像数据</param>
+    /// <param name="options">解码选项</param>
+    /// <returns>解码后的图像帧</returns>
+    /// <exception cref="NotSupportedException">没有解码器能够识别该数据</exception>
+    public static ImageFrame Decode(ReadOnlyMemory<Byte> data, ImageDecodeOptions options = null)
+    {
+        Report(options?.Progress, 0, 1, "decode");
+        var decoder = Default.FindDecoder(data.Span) ?? throw new NotSupportedException("Unsupported image format.");
+        var frame = decoder.Decode(data, options);
+        if (frame == null) throw new InvalidOperationException($"{decoder.Name} decoder returned no image.");
+        if (options != null && options.MaxPixels > 0 && (Int64)frame.Width * frame.Height > options.MaxPixels)
+            throw new InvalidDataException($"Image exceeds MaxPixels ({options.MaxPixels}).");
+
+        var format = options?.Format ?? PixelFormat.Rgba32;
+        var result = frame.Format == format ? frame : ImageProcessor.Convert(frame, format);
+        Report(options?.Progress, 1, 1, "decode");
+
+        return result;
+    }
+
+    /// <summary>按数据特征识别格式并解码</summary>
+    /// <param name="data">图像数据</param>
+    /// <param name="format">目标像素格式</param>
+    /// <returns>解码后的图像帧</returns>
+    public static ImageFrame Decode(ReadOnlyMemory<Byte> data, PixelFormat format) => Decode(data, new ImageDecodeOptions { Format = format });
+
+    /// <summary>从流异步解码</summary>
+    /// <param name="stream">图像流</param>
+    /// <param name="options">解码选项</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>解码后的图像帧</returns>
+    public static async Task<ImageFrame> DecodeAsync(Stream stream, ImageDecodeOptions options = null, CancellationToken cancellationToken = default)
+    {
+        if (stream == null) throw new ArgumentNullException(nameof(stream));
+
+        Report(options?.Progress, 0, 1, "read");
+        var data = await ImageDecoder.ReadAllAsync(stream, cancellationToken).ConfigureAwait(false);
+
+        return Decode(data, options);
+    }
+
+    /// <summary>解码到调用方缓冲</summary>
+    /// <param name="data">图像数据</param>
+    /// <param name="destination">目标缓冲</param>
+    /// <param name="stride">目标行跨度</param>
+    /// <param name="format">目标像素格式</param>
+    /// <param name="options">解码选项</param>
+    /// <returns>目标缓冲足够且解码成功时返回 true</returns>
+    public static Boolean DecodeInto(ReadOnlyMemory<Byte> data, Span<Byte> destination, Int32 stride, PixelFormat format, ImageDecodeOptions options = null)
+    {
+        var decoder = Default.FindDecoder(data.Span);
+
+        return decoder != null && decoder.TryDecodeInto(data, destination, stride, format, options);
+    }
+
+    /// <summary>尝试按数据特征识别格式并解码</summary>
+    /// <param name="data">图像数据</param>
+    /// <param name="frame">解码后的图像帧</param>
+    /// <param name="format">目标像素格式</param>
+    /// <returns>解码成功时返回 true</returns>
+    public static Boolean TryDecode(ReadOnlyMemory<Byte> data, out ImageFrame frame, PixelFormat format = PixelFormat.Rgba32)
+    {
+        try
+        {
+            frame = Decode(data, format);
+            return true;
+        }
+        catch (Exception ex) when (ex is InvalidDataException || ex is NotSupportedException || ex is ArgumentException)
+        {
+            frame = null;
+            return false;
+        }
+    }
+
+    /// <summary>读取图像文件头信息，不解码像素</summary>
+    /// <param name="data">图像数据</param>
+    /// <param name="info">解析得到的文件头信息</param>
+    /// <returns>解析成功时返回 true</returns>
+    public static Boolean TryReadInfo(ReadOnlySpan<Byte> data, out ImageFileInfo info)
+    {
+        try
+        {
+            var decoder = Default.FindInfoProvider(data) ?? Default.FindDecoder(data);
+            if (decoder != null && decoder.TryReadInfo(data, out info)) return true;
+        }
+        catch (Exception ex) when (ex is InvalidDataException || ex is ArgumentException)
+        {
+        }
+
+        info = null;
+        return false;
+    }
+
+    /// <summary>从流异步读取图像文件头信息</summary>
+    /// <param name="stream">图像流</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>文件头信息；无法识别时返回空</returns>
+    public static async Task<ImageFileInfo> ReadInfoAsync(Stream stream, CancellationToken cancellationToken = default)
+    {
+        if (stream == null) throw new ArgumentNullException(nameof(stream));
+
+        var data = await ImageDecoder.ReadAllAsync(stream, cancellationToken).ConfigureAwait(false);
+
+        return TryReadInfo(data, out var info) ? info : null;
+    }
+
+    /// <summary>读取图像元数据，不解码像素</summary>
+    /// <param name="data">图像数据</param>
+    /// <param name="metadata">解析得到的元数据</param>
+    /// <returns>解析成功时返回 true</returns>
+    public static Boolean TryReadMetadata(ReadOnlySpan<Byte> data, out ImageMetadata metadata)
+    {
+        try
+        {
+            var decoder = Default.FindDecoder(data);
+            if (decoder != null && decoder.TryReadMetadata(data, out metadata)) return true;
+        }
+        catch (Exception ex) when (ex is InvalidDataException || ex is ArgumentException)
+        {
+        }
+
+        metadata = null;
+        return false;
+    }
+
+    /// <summary>从流异步读取图像元数据</summary>
+    /// <param name="stream">图像流</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>元数据；没有或无法识别时返回空</returns>
+    public static async Task<ImageMetadata> ReadMetadataAsync(Stream stream, CancellationToken cancellationToken = default)
+    {
+        if (stream == null) throw new ArgumentNullException(nameof(stream));
+
+        var data = await ImageDecoder.ReadAllAsync(stream, cancellationToken).ConfigureAwait(false);
+
+        return TryReadMetadata(data, out var metadata) ? metadata : null;
+    }
+
+    /// <summary>检测图像格式名称</summary>
+    /// <param name="data">图像数据</param>
+    /// <returns>格式名称，无法识别时返回 Unknown</returns>
+    public static String DetectFormat(ReadOnlySpan<Byte> data)
+    {
+        var decoder = Default.FindDecoder(data);
+        if (decoder == null) return "Unknown";
+
+        return decoder.TryDetectFormat(data, out var format) ? format : decoder.Name;
+    }
+
+    /// <summary>判断数据是否为已注册解码器可识别的图像</summary>
+    /// <param name="data">图像数据</param>
+    /// <returns>可识别时返回 true</returns>
+    public static Boolean CanDecode(ReadOnlySpan<Byte> data) => Default.FindDecoder(data) != null;
+    #endregion
+
+    #region 编码
+    /// <summary>按格式编码单帧</summary>
+    /// <param name="frame">图像帧</param>
+    /// <param name="format">格式名或扩展名</param>
+    /// <param name="options">编码选项</param>
+    /// <returns>编码后的字节数组</returns>
+    public static Byte[] Encode(ImageFrame frame, String format, ImageEncodeOptions options = null)
+    {
+        var encoder = Default.FindEncoderByFormat(format) ?? throw new NotSupportedException($"Unsupported image format: {format}.");
+
+        Report(options?.Progress, 0, 1, "encode");
+        var data = encoder.Encode(frame, options);
+        Report(options?.Progress, 1, 1, "encode");
+
+        return data;
+    }
+
+    /// <summary>按格式异步编码单帧到流</summary>
+    /// <param name="frame">图像帧</param>
+    /// <param name="stream">目标流</param>
+    /// <param name="format">格式名或扩展名</param>
+    /// <param name="options">编码选项</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>异步任务</returns>
+    public static async Task EncodeAsync(ImageFrame frame, Stream stream, String format, ImageEncodeOptions options = null, CancellationToken cancellationToken = default)
+    {
+        var encoder = Default.FindEncoderByFormat(format) ?? throw new NotSupportedException($"Unsupported image format: {format}.");
+
+        Report(options?.Progress, 0, 1, "encode");
+        await encoder.EncodeAsync(frame, stream, options, cancellationToken).ConfigureAwait(false);
+        Report(options?.Progress, 1, 1, "encode");
+    }
+
+    /// <summary>按格式编码多帧</summary>
+    /// <param name="frames">帧列表</param>
+    /// <param name="format">格式名或扩展名</param>
+    /// <param name="options">编码选项</param>
+    /// <returns>编码后的字节数组</returns>
+    public static Byte[] Encode(IReadOnlyList<ImageFrame> frames, String format, ImageEncodeOptions options = null)
+    {
+        var encoder = Default.FindEncoderByFormat(format) as IImageFrameEncoder ?? throw new NotSupportedException($"Format does not support multi-frame encoding: {format}.");
+
+        Report(options?.Progress, 0, 1, "encode");
+        var data = encoder.EncodeFrames(frames, options);
+        Report(options?.Progress, 1, 1, "encode");
+
+        return data;
+    }
+
+    /// <summary>按格式异步编码多帧到流</summary>
+    /// <param name="frames">帧列表</param>
+    /// <param name="stream">目标流</param>
+    /// <param name="format">格式名或扩展名</param>
+    /// <param name="options">编码选项</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>异步任务</returns>
+    public static async Task EncodeFramesAsync(IReadOnlyList<ImageFrame> frames, Stream stream, String format, ImageEncodeOptions options = null, CancellationToken cancellationToken = default)
+    {
+        var encoder = Default.FindEncoderByFormat(format) as IImageFrameEncoder ?? throw new NotSupportedException($"Format does not support multi-frame encoding: {format}.");
+
+        Report(options?.Progress, 0, 1, "encode");
+        await encoder.EncodeFramesAsync(frames, stream, options, cancellationToken).ConfigureAwait(false);
+        Report(options?.Progress, 1, 1, "encode");
+    }
+    #endregion
+
+    #region 多帧解码
+    /// <summary>打开内存多帧读取器</summary>
+    /// <param name="data">图像数据</param>
+    /// <param name="options">解码选项</param>
+    /// <returns>多帧读取器</returns>
+    public static IImageFrameReader OpenFrames(ReadOnlyMemory<Byte> data, ImageDecodeOptions options = null)
+    {
+        var decoder = Default.FindDecoder(data.Span) as IImageFrameDecoder ?? throw new NotSupportedException("Unsupported multi-frame image format.");
+
+        return decoder.OpenFrames(data, options);
+    }
+
+    /// <summary>从流异步打开多帧读取器</summary>
+    /// <param name="stream">图像流</param>
+    /// <param name="options">解码选项</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>多帧读取器</returns>
+    public static async Task<IImageFrameReader> OpenFramesAsync(Stream stream, ImageDecodeOptions options = null, CancellationToken cancellationToken = default)
+    {
+        if (stream == null) throw new ArgumentNullException(nameof(stream));
+
+        Report(options?.Progress, 0, 1, "read");
+        var data = await ImageDecoder.ReadAllAsync(stream, cancellationToken).ConfigureAwait(false);
+        var reader = OpenFrames(data, options);
+        Report(options?.Progress, 1, 1, "decode");
+
+        return reader;
+    }
+    #endregion
+
+    #region 辅助
+    private static void Report(IProgress<ImageProgress> progress, Int32 processed, Int32 total, String stage) => progress?.Report(new ImageProgress(processed, total, stage));
+    #endregion
+}
