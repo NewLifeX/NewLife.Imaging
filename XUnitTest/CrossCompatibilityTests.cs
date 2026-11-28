@@ -359,6 +359,47 @@ public class CrossCompatibilityTests
     }
 
     [Fact]
+    [DisplayName("C2-你编我解_我方解码 libwebp 有损 WebP 逐像素一致")]
+    public void C2_WeDecodeLibwebpLossyWebp()
+    {
+        var data = Convert.FromBase64String(
+            "UklGRroAAABXRUJQVlA4IK4AAABQBgCdASogABgAPpFCnEolo6KiKAgAsBIJbACdMoR15szqYPlPo//mgLj+Bw6dc2u7/oWgYUPJ" +
+            "rsfLoAD+9dyH1whndWf6l8R6jn6635ymT7+tmDnLQNmpcAmxZyim/tzqZtf8eyIM9jr05im///2d1/r7IgXkZ1/md5a9d0XVCbiI" +
+            "3zGjiomg3fuWpWtzTQJ+7kJduny24dRlIJy8A8NhALkkVvnEVIkF3M2BgAA=");
+        var png = Convert.FromBase64String(
+            "iVBORw0KGgoAAAANSUhEUgAAACAAAAAYCAIAAAAUMWhjAAAEvklEQVR4nC1VbaokxxGM/Kjqmff2eXcRFgikA/gOPrSv5B+2jA1C" +
+            "u5Jmp7srI0z2EwNNU1NdmRlfZX/7yz/KfUW4PW74xeyhMT4wfnrERx42v8T8tm0MmL7hLrx5TR5Dx8R+s+OOmjin0cCJmjqn7ZPP" +
+            "O9bESmfaNsyQ6TfTX/Hc7A+f417xfcVrnT6fst/0fLp7+H1iyEkTJRKe6aH0zbRCywGojBYZ4QgogNTr5qB5fazHj+e/PtfPIc6V" +
+            "r8fLVgz+FvHcXjK2Gw2PdS4NkwGBitjCREQBAJ1Y7y+Z07BDJnnW3Q0cqu34/e8/3X7Y2b2U4lQWBuQZmvY0/roeX+v+haMwExZS" +
+            "cT8lNxKLKRMIWyI3Uzm7D6VeEILJb3p+5s8/nP8cWs4svoVw4wNcz2WRt3N+2IelXsv6Y9JyzBTiKhaGUF3vFRucCsnhiXuJJsUs" +
+            "v/PrW/0ySCCLewgv9YQxFYefBqu4KYtQyaK4mhEtk7rZWkZvpMiB1YcyxMybIJeGOIHlWLR0Af6MWgOHEYeNsLlStdkKUAiRYZoQ" +
+            "BQhdwi7yITo36FoTLbXx2uA66OuMq3IzBTm6BaOHOeAyMIBJYbHXF0afIbSmgJ7CumJpQ3fRPyZHHyccvh86y1nBosEMjjRO54Rt" +
+            "zmlCDOWLVjD7wRgK9UiDTGgAoxvANpHC6EE969bkDNO2/PmVR83NF9AqJ1BIWbIngIthp8aqdNciF4eoRdX1NKHU4FMD0urhtNLu" +
+            "ZvLk6cOO/LDHR9PpWMsPASMBcfliG4fTV0zzYVCIgSFrM7FLN9GXPxhoFUW3x7g4IKF1Hvlle/vf/bu7dudO20P8PSLMDvc/pu+b" +
+            "r2mcWAMmLrKGltD8kN0t4OASq1UEe+cAs65xzr3sv5++24Y27Mld2FPamoyW2zn8MXh8euHb9EwTXfRUPyEnvFWvMIuGaffLHw7L" +
+            "2NoRgB4+/sPP6zWn7YOdLbOjyjwpL0SdseLD63nvNShNrSKjy7pK61QFR6tVLRHBG/zb1kFpYY+V/56fvtbd4hyoV/g0eIC2wnfY" +
+            "EVavL62lbI1W0zBa4hdErYJrAF1aDlzZJ3hya7QU2mf+uumb0kdN1KNsQJFwHO4+FMPO3CKO3S/8qZMpks2ht4qIut5P4mxpoQwr" +
+            "+WkY7Bp7J4M4s9sAWQWZrdCR2gf2zSQc2bK2AdwUjt2w3KpXpOxzNOGb/PKEtQ+OTd6u6shbbWC60cgDAsqx0BxrhA1r+1g7tlrs" +
+            "WJkWdG8yr2ZAM2s2Lsm2saXUZoR4pQlbDleRxrZlpk5NxJjXVGcXvQCFmgOkva9cV4v6aasjBoG+G3o9a2tDC17AexmZ1XXGVa9K" +
+            "0LycpQYtpCt8ukKlsu8Za0d1tl3TtcGuc2QFJe/dKgHzGHlLerR20BGvSrMUCntvsLC+sN5zLRqQ7Pyz/hrv+QlrY1urqLFoiDh7" +
+            "SLh3+6m6WnN2U92jebKzkIbqWLg29B7vxT/3NyLVZin+Cex1fKOJtFtkwtsYo7SHqenhlSpCY9oa97ZR83BxfOVPY91J1VNduDcH" +
+            "nXj972Xnaz39lt673uuZXWZpYfVhvaVNCnN/h+JCs5vu/1uYvHprNK7iF+v9gbzvUOj//ULXYcT5rtUAAAAASUVORK5CYII=");
+
+        var codec = new WebPCodec();
+        Assert.True(codec.CanDecode(data));
+        Assert.True(codec.TryReadInfo(data, out var info));
+        Assert.Equal(32, info.Width);
+        Assert.Equal(24, info.Height);
+
+        var decoded = codec.Decode(data);
+        var reference = new PngCodec().Decode(png);
+
+        Assert.Equal(reference.Width, decoded.Width);
+        Assert.Equal(reference.Height, decoded.Height);
+        Assert.Equal(TestImages.ToRgba32(reference), TestImages.ToRgba32(decoded));
+    }
+
+    [Fact]
     [DisplayName("C2-你编我解_我方解码 ImageSharp 颜色变换 WebP")]
     public void C2_WeDecodeImageSharpWebpColorTransform()
     {

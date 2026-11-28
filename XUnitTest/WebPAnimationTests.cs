@@ -122,6 +122,50 @@ public class WebPAnimationTests
         AssertPixel(reader.DecodeFrame(2), 2, 2, 0, 0, 255, 255);
     }
 
+    [Fact]
+    [DisplayName("WebP 动画能读取外部编码器的有损动画")]
+    public void DecodeExternalLossyAnimation()
+    {
+        var data = Convert.FromBase64String(
+            "UklGRkgBAABXRUJQVlA4WAoAAAACAAAACwAABwAAQU5JTQYAAAAAAAAAAwBBTk1GXAAAAAAAAAAAAAsAAAcAACgAAAJWUDggRAAA" +
+            "ALABAJ0BKgwACAACQDglmALsAQ76QqAA/vwNr0hXsTD6OJKJRVVHAtYiDYRd45025Sy+py1nN/6rh/8539/7Ezv2XgAAQU5NRlYA" +
+            "AAABAAABAAAFAAADAAA8AAAAVlA4ID4AAADUAQCdASoGAAQAAAA4JagCdLoAAiRIAAD+wrXhe9uMWZ/6FF0TmH041o9c1/9Hj4K2" +
+            "J/ycf+9UwZ5+OEAAAEFOTUZaAAAAAQAAAQAABgAAAwAAUAAAAFZQOCBCAAAA9AEAnQEqBwAEAAAAOCWoAnS6AAMJBvuAAP76otil" +
+            "gHn/57/oMff/5N//YO/8BvYvv/8m/8yvyDlo7wleIUOVAAAA");
+        var codec = new WebPCodec();
+
+        using var reader = codec.OpenFrames(data);
+        Assert.Equal(3, reader.FrameCount);
+        Assert.Equal(3, reader.LoopCount);
+        Assert.Equal(TimeSpan.FromMilliseconds(40), reader.GetFrameInfo(0).Duration);
+        Assert.Equal(TimeSpan.FromMilliseconds(80), reader.GetFrameInfo(2).Duration);
+
+        var png0 = Convert.FromBase64String(
+            "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAA0ElEQVR4nE2NQUoDQRBFq37XdBMdQYJhshAVJHfzXl4lt9CVuBBE" +
+            "CDgTe7q7qiQaiW/7H+/zclgBKKUQEZyYodpCEPqHIFjM862iy2XWOqp638+wEtAYR6nV3Y3yw7C5U2ShcrV8WZw9brcfi7iXP4mh" +
+            "qdCmtfupjWLvoDyk3m1npzu4kzsFEQmBiHLOrSkR+Q/HkhtKwnPX1Yvo5+nN2qvWCaHySeLV+jLmeo2Ir1JVi/Cc4miUQQZh8KFE" +
+            "LiXJEzHHLkpnquP0mVJyO8y/fAOlO20o9DcSPwAAAABJRU5ErkJggg==");
+
+        var png1 = Convert.FromBase64String(
+            "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAs0lEQVR4nG2NQUpDQRBEu2v6z0TIQoRgFmIW3iYX8CheUk/g2qUg" +
+            "+KMzPdPd8jUSCb5VQT2q+Op6A0BViQhBzDAbKQn9QZA817YzTFWb9dks1usG14TBOEqjv90aP92N/cP9y/a1XrRh4iSr/eOH/EoM" +
+            "K8vVOclPGREU8Y8U3xyXwqEFRONM6nySeLO9zLXfIONTu5kKt5JnpwpyCIOXJQrRIs/EnKcsk5vNh/dSSvhS//AFjnxWX5nzogAA" +
+            "AAAASUVORK5CYII=");
+
+        var png2 = Convert.FromBase64String(
+            "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAArUlEQVR4nHWNQUoDQRBFq/7UdCeQhQrBLEJmlU3IETyZR9WFe1eC" +
+            "E+yu6aoKQxIIqG/7Hv/z0/MagKoSEYKYYda6TugOQeep1MHQF602jWaxWlW4dmiMa9Smr53xx+KxpsNwfEXbi2EZ5PDPt5dLBIZl" +
+            "bffjv0EERfzt4iYkHJqv3/9FvN48pDJtkfCjk5kK15xGpwJyCIPnJQrRLO/EnPokvZuNp++cc/isL5wBeshOdf7SW1oAAAAASUVO" +
+            "RK5CYII=");
+
+        Byte[][] expected = [png0, png1, png2];
+        for (var i = 0; i < expected.Length; i++)
+        {
+            var reference = new PngCodec().Decode(expected[i]);
+            Assert.Equal(TestImages.ToRgba32(reference), TestImages.ToRgba32(reader.DecodeFrame(i)));
+        }
+    }
+
     private static Byte[] WrapExtended(Byte[] still)
     {
         using var body = new MemoryStream();
