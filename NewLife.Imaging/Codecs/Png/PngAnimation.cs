@@ -124,6 +124,7 @@ internal static class PngAnimation
     /// <param name="loopCount">循环次数，0 表示无限</param>
     /// <param name="writer">目标写入器</param>
     /// <param name="frameOptions">逐帧选项，可为空</param>
+    /// <param name="compressionLevel">Deflate 压缩级别</param>
     public static void Encode(PngCodec codec, IReadOnlyList<ImageFrame> frames, IReadOnlyList<Int32> delays, Int32 loopCount, IBufferWriter<Byte> writer, IReadOnlyList<ImageFrameEncodeOptions> frameOptions, CompressionLevel compressionLevel = CompressionLevel.Optimal)
     {
         if (frames == null) throw new ArgumentNullException(nameof(frames));

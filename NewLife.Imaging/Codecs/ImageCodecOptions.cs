@@ -247,8 +247,8 @@ public sealed class WebpEncodeOptions : ImageEncodeOptions
     /// <remarks>有损 VP8 编码尚未实现，默认 true 与现有行为一致，不会静默把"要有损"的请求变成无损输出。</remarks>
     public Boolean Lossless { get; init; } = true;
 
-    /// <summary>压缩投入程度（0~9），预留给后续无损编码优化（预测变换与 LZ77 反向引用）</summary>
-    /// <remarks>当前编码器只有字面量一种策略，取值不影响输出；待 `Doc/模块清单.md` 的 IMP-208 落地后生效。</remarks>
+    /// <summary>压缩投入程度（0~9）</summary>
+    /// <remarks>影响 LZ77 哈希链探测次数与预测模式候选数：0 关闭预测变换只做字面量+短匹配，越大压缩率越高但编码越慢。取值不保证体积单调下降。</remarks>
     public Single Effort { get; init; } = 4;
 
     /// <summary>动画循环次数，0 表示无限循环</summary>

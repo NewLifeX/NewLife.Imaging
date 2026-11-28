@@ -51,6 +51,8 @@ public sealed partial class GifCodec
     /// <param name="loopCount">循环次数</param>
     /// <param name="writer">目标写入器</param>
     /// <param name="interlaced">是否输出隔行帧</param>
+    /// <param name="maxColors">调色板颜色上限</param>
+    /// <param name="dither">是否启用误差扩散抖动</param>
     internal void WriteAnimation(IReadOnlyList<ImageFrame> frames, IReadOnlyList<Int32> delays, Int32 loopCount, IBufferWriter<Byte> writer, Boolean interlaced = false, Int32 maxColors = 256, Boolean dither = false)
     {
         if (frames == null) throw new ArgumentNullException(nameof(frames));

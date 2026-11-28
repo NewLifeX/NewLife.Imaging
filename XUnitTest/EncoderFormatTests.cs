@@ -371,6 +371,76 @@ public class EncoderFormatTests
     }
 
     [Fact]
+    [DisplayName("WebP 无损编码用 LZ77 压缩重复内容")]
+    public void WebPUsesLz77ForRepetitiveContent()
+    {
+        var codec = new WebPCodec();
+
+        // 纯色 64×64：字面量写法约 12 KB，LZ77 后应只剩几百字节
+        var solid = TestImages.CreateSolid(64, 64, PixelFormat.Rgba32, 40, 90, 160);
+        var solidData = codec.Encode(solid);
+        Assert.True(solidData.Length < 1024, $"solid WebP is {solidData.Length} bytes");
+        Assert.Equal(TestImages.ToRgba32(solid), TestImages.ToRgba32(codec.Decode(solidData)));
+
+        // 16×16 色块图：提高压缩投入程度应更小
+        var blocks = new ImageFrame(128, 128, PixelFormat.Rgba32);
+        var span = blocks.GetPixelSpan();
+        for (var y = 0; y < 128; y++)
+        {
+            for (var x = 0; x < 128; x++)
+            {
+                var i = (y * 128 + x) * 4;
+                span[i] = (Byte)((x / 16) % 2 == 0 ? 20 : 200);
+                span[i + 1] = (Byte)((y / 16) % 2 == 0 ? 30 : 210);
+                span[i + 2] = (Byte)((x + y) % 256);
+                span[i + 3] = 255;
+            }
+        }
+
+        var fast = codec.Encode(blocks, new WebpEncodeOptions { Effort = 0 });
+        var slow = codec.Encode(blocks, new WebpEncodeOptions { Effort = 9 });
+        Assert.True(slow.Length < fast.Length, $"effort 9 = {slow.Length}, effort 0 = {fast.Length}");
+        Assert.Equal(TestImages.ToRgba32(blocks), TestImages.ToRgba32(codec.Decode(slow)));
+    }
+
+    [Fact]
+    [DisplayName("WebP 无损编码对平滑图像启用预测变换")]
+    public void WebPUsesPredictorForSmoothContent()
+    {
+        var codec = new WebPCodec();
+
+        // 纯双线性渐变 256×256：字面量写法约 200 KB，预测变换后应只剩几百字节
+        var gradient = new ImageFrame(256, 256, PixelFormat.Rgba32);
+        var span = gradient.GetPixelSpan();
+        for (var y = 0; y < 256; y++)
+        {
+            for (var x = 0; x < 256; x++)
+            {
+                var i = (y * 256 + x) * 4;
+                span[i] = (Byte)x;
+                span[i + 1] = (Byte)y;
+                span[i + 2] = (Byte)((x + y) & 0xFF);
+                span[i + 3] = 255;
+            }
+        }
+
+        var gradientData = codec.Encode(gradient);
+        Assert.True(gradientData.Length < 4096, $"gradient WebP is {gradientData.Length} bytes");
+        Assert.Equal(TestImages.ToRgba32(gradient), TestImages.ToRgba32(codec.Decode(gradientData)));
+
+        // 纯随机噪声不可预测，预测变换应被放弃而不是白白变大
+        var noise = new ImageFrame(96, 96, PixelFormat.Rgba32);
+        var random = new Random(5);
+        var noiseSpan = noise.GetPixelSpan();
+        for (var i = 0; i < noiseSpan.Length; i++) noiseSpan[i] = (Byte)random.Next(256);
+
+        var noiseData = codec.Encode(noise, new WebpEncodeOptions { Effort = 0 });
+        var noisePredictive = codec.Encode(noise, new WebpEncodeOptions { Effort = 9 });
+        Assert.True(noisePredictive.Length <= noiseData.Length * 1.02, $"effort 9 = {noisePredictive.Length}, effort 0 = {noiseData.Length}");
+        Assert.Equal(TestImages.ToRgba32(noise), TestImages.ToRgba32(codec.Decode(noisePredictive)));
+    }
+
+    [Fact]
     [DisplayName("WebP 显式要求有损编码时抛出 NotSupportedException")]
     public void WebPRejectsExplicitLossyRequest()
     {

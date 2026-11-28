@@ -12,6 +12,7 @@ namespace NewLife.Imaging.Codecs.Png;
 internal static class PngDecoder
 {
     /// <summary>解码 PNG 数据</summary>
+    /// <param name="data">PNG 数据</param>
     /// <param name="target">目标像素格式，为空时保持 PNG 自身格式</param>
     /// <param name="progress">进度回调</param>
     /// <param name="pool">内部暂存缓冲使用的数组池，为空时使用共享池</param>

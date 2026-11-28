@@ -164,7 +164,7 @@ public sealed partial class WebPCodec : ImageCodec, IImageFrameDecoder, IImageFr
                 redGreen.AsSpan(0, pixelCount),
                 blueGreen.AsSpan(0, pixelCount),
                 alpha.AsSpan(0, pixelCount),
-                width, height, writer, ImageEncoder.ApplyPreservePolicy(options?.Metadata, options));
+                width, height, writer, ImageEncoder.ApplyPreservePolicy(options?.Metadata, options), GetEffort(options));
         }
         finally
         {
@@ -183,16 +183,79 @@ public sealed partial class WebPCodec : ImageCodec, IImageFrameDecoder, IImageFr
         return (Int32)Math.Min(Int32.MaxValue - 64L, length);
     }
 
-    private static void EncodePlanes(ReadOnlySpan<Byte> green, ReadOnlySpan<Byte> redGreen, ReadOnlySpan<Byte> blueGreen, ReadOnlySpan<Byte> alpha, Int32 width, Int32 height, IBufferWriter<Byte> writer, ImageMetadata metadata)
+    /// <summary>取压缩投入程度，限制在 0~9</summary>
+    private static Int32 GetEffort(ImageEncodeOptions options)
+    {
+        var effort = options is WebpEncodeOptions webp ? (Int32)Math.Round(webp.Effort) : 4;
+
+        return effort < 0 ? 0 : effort > 9 ? 9 : effort;
+    }
+
+    /// <summary>LZ77 最小匹配长度，低于该长度直接用字面量更省</summary>
+    private const Int32 MinMatch = 4;
+
+    /// <summary>LZ77 最大匹配长度，受长度码只有 24 个符号限制</summary>
+    private const Int32 MaxMatchLength = 4096;
+
+    /// <summary>预测变换的块大小位数：16×16 像素一块</summary>
+    private const Int32 PredictorBits = 4;
+
+    /// <summary>写出一幅 VP8L 图像数据：缓存标志、单组 Huffman、LZ77 令牌</summary>
+    /// <param name="bw">位流写入器</param>
+    /// <param name="green">绿色通道平面（也是字面量/长度码通道）</param>
+    /// <param name="redGreen">红-绿通道平面</param>
+    /// <param name="blueGreen">蓝-绿通道平面</param>
+    /// <param name="alpha">Alpha 通道平面</param>
+    /// <param name="width">图像宽度</param>
+    /// <param name="height">图像高度</param>
+    /// <param name="effort">压缩投入程度</param>
+    /// <param name="topLevel">是否顶层图像；只有顶层才写 meta Huffman 标志位</param>
+    private static void WriteImageData(Vp8LBitWriter bw, ReadOnlySpan<Byte> green, ReadOnlySpan<Byte> redGreen, ReadOnlySpan<Byte> blueGreen, ReadOnlySpan<Byte> alpha, Int32 width, Int32 height, Int32 effort, Boolean topLevel)
     {
         var pixelCount = width * height;
 
-        // 绿色字母表 = 256 个字面量 + 24 个长度码 + 0 个缓存项，另外附加图像结束符 256
-        var greenTree = BuildTree(green, 280, 256);
-        var redTree = BuildTree(redGreen, 256, -1);
-        var blueTree = BuildTree(blueGreen, 256, -1);
-        var alphaTree = BuildTree(alpha, 256, -1);
-        var distTree = BuildTree(default, 40, -1);
+        // 绿色字母表 = 256 个字面量 + 24 个长度码 + 0 个缓存项
+        var greenFreq = new Int32[280];
+        var redFreq = new Int32[256];
+        var blueFreq = new Int32[256];
+        var alphaFreq = new Int32[256];
+        var distFreq = new Int32[40];
+
+        var head = new Int32[1 << 16];
+        var chain = new Int32[pixelCount];
+
+        // 第一遍：贪心匹配，统计符号频率
+        Walk(green, redGreen, blueGreen, alpha, pixelCount, effort, null, greenFreq, redFreq, blueFreq, alphaFreq, distFreq, head, chain);
+
+        var greenTree = BuildTree(greenFreq);
+        var redTree = BuildTree(redFreq);
+        var blueTree = BuildTree(blueFreq);
+        var alphaTree = BuildTree(alphaFreq);
+        var distTree = BuildTree(distFreq);
+
+        // 不使用颜色缓存
+        bw.WriteBits(0, 1);
+
+        // 只有顶层图像才有 meta Huffman 标志位，子图像（预测图）不写
+        if (topLevel) bw.WriteBits(0, 1);
+
+        WritePrefixCode(bw, greenTree);
+        WritePrefixCode(bw, redTree);
+        WritePrefixCode(bw, blueTree);
+        WritePrefixCode(bw, alphaTree);
+        WritePrefixCode(bw, distTree);
+
+        // 第二遍：与第一遍完全相同的贪心路径，按频率表输出比特
+        var emit = new Emission(bw, greenTree, redTree, blueTree, alphaTree, distTree);
+        Walk(green, redGreen, blueGreen, alpha, pixelCount, effort, emit, null, null, null, null, null, head, chain);
+    }
+
+    private static void EncodePlanes(ReadOnlySpan<Byte> green, ReadOnlySpan<Byte> redGreen, ReadOnlySpan<Byte> blueGreen, ReadOnlySpan<Byte> alpha, Int32 width, Int32 height, IBufferWriter<Byte> writer, ImageMetadata metadata, Int32 effort)
+    {
+        var pixelCount = width * height;
+
+        // 预测变换：仅对足够大的图像启用，逐 16×16 块挑一个代价最小的直接邻居预测模式
+        var predictor = effort > 0 && pixelCount >= 256 ? BuildPredictor(green, redGreen, blueGreen, alpha, width, height, effort) : null;
 
         using var vp8l = new CodecBufferWriter(pixelCount / 2 + 1024);
         using (var bw = new Vp8LBitWriter(vp8l))
@@ -204,34 +267,23 @@ public sealed partial class WebPCodec : ImageCodec, IImageFrameDecoder, IImageFr
             bw.WriteBits(1, 1);                     // alpha hint
             bw.WriteBits(0, 3);                     // version
 
-            // 变换链：Subtract-Green（类型 2），随后结束
+            // 变换链：Subtract-Green（类型 2），可选的预测变换（类型 0）
             bw.WriteBits(1, 1);
             bw.WriteBits(2, 2); // Subtract-Green
-            bw.WriteBits(0, 1);
 
-            // 不使用颜色缓存
-            bw.WriteBits(0, 1);
-
-            // 单个 meta Huffman 组
-            bw.WriteBits(0, 1);
-
-            WritePrefixCode(bw, greenTree);
-            WritePrefixCode(bw, redTree);
-            WritePrefixCode(bw, blueTree);
-            WritePrefixCode(bw, alphaTree);
-            WritePrefixCode(bw, distTree);
-
-            // 像素数据：每个像素依次写 Green/Red/Blue/Alpha
-            for (var i = 0; i < pixelCount; i++)
+            if (predictor != null)
             {
-                WriteSymbol(bw, greenTree, green[i]);
-                WriteSymbol(bw, redTree, redGreen[i]);
-                WriteSymbol(bw, blueTree, blueGreen[i]);
-                WriteSymbol(bw, alphaTree, alpha[i]);
+                bw.WriteBits(1, 1);
+                bw.WriteBits(0, 2);                 // Predictor
+                bw.WriteBits(PredictorBits - 2, 3); // size_bits
+                WriteImageData(bw, predictor.Modes, predictor.ModeZero, predictor.ModeZero, predictor.ModeZero, predictor.TilesWide, predictor.TilesHigh, effort, false);
             }
+            bw.WriteBits(0, 1);
 
-            // 图像结束符
-            WriteSymbol(bw, greenTree, 256);
+            if (predictor != null)
+                WriteImageData(bw, predictor.Green, predictor.Red, predictor.Blue, predictor.Alpha, width, height, effort, true);
+            else
+                WriteImageData(bw, green, redGreen, blueGreen, alpha, width, height, effort, true);
 
             bw.Flush();
         }
@@ -310,11 +362,333 @@ public sealed partial class WebPCodec : ImageCodec, IImageFrameDecoder, IImageFr
     }
     #endregion
 
+    #region LZ77 编码
+    /// <summary>LZ77 符号统计与比特输出</summary>
+    private sealed class Emission
+    {
+        private readonly Vp8LBitWriter _bw;
+        private readonly HuffmanTree _green;
+        private readonly HuffmanTree _red;
+        private readonly HuffmanTree _blue;
+        private readonly HuffmanTree _alpha;
+        private readonly HuffmanTree _dist;
+
+        public Emission(Vp8LBitWriter bw, HuffmanTree green, HuffmanTree red, HuffmanTree blue, HuffmanTree alpha, HuffmanTree dist)
+        {
+            _bw = bw;
+            _green = green;
+            _red = red;
+            _blue = blue;
+            _alpha = alpha;
+            _dist = dist;
+        }
+
+        public void Literal(Byte g, Byte r, Byte b, Byte a)
+        {
+            WriteSymbol(_bw, _green, g);
+            WriteSymbol(_bw, _red, r);
+            WriteSymbol(_bw, _blue, b);
+            WriteSymbol(_bw, _alpha, a);
+        }
+
+        public void Match(Int32 length, Int32 distance)
+        {
+            WriteSymbol(_bw, _green, 256 + LengthToSymbol(length, 24, out var lengthBits, out var lengthExtra));
+            if (lengthBits > 0) _bw.WriteBits((UInt32)lengthExtra, lengthBits);
+
+            // 距离采用"平面码 = 距离 + 120"的直连形式（码值大于 120 时即为普通距离）
+            WriteSymbol(_bw, _dist, LengthToSymbol(distance + 120, 40, out var distanceBits, out var distanceExtra));
+            if (distanceBits > 0) _bw.WriteBits((UInt32)distanceExtra, distanceBits);
+        }
+    }
+
+    /// <summary>把长度或距离值转换为 VP8L 的 LZ77 符号与附加位</summary>
+    /// <param name="value">长度或距离/平面码的值</param>
+    /// <param name="symbolCount">可用符号数：长度 24，距离 40</param>
+    /// <param name="extraBits">附加位数</param>
+    /// <param name="extraValue">附加位取值</param>
+    /// <returns>符号编号</returns>
+    private static Int32 LengthToSymbol(Int32 value, Int32 symbolCount, out Int32 extraBits, out Int32 extraValue)
+    {
+        // 规范：值 = offset + 附加位 + 1；符号 0~3 直接表示值 1~4
+        if (value <= 4 && symbolCount > 4)
+        {
+            extraBits = 0;
+            extraValue = 0;
+
+            return value - 1;
+        }
+
+        var target = value - 1;
+        for (var symbol = 4; symbol < symbolCount; symbol++)
+        {
+            var bits = (symbol - 2) >> 1;
+            var offset = (2 + (symbol & 1)) << bits;
+            if (target < offset || target >= offset + (1 << bits)) continue;
+
+            extraBits = bits;
+            extraValue = target - offset;
+
+            return symbol;
+        }
+
+        throw new ArgumentOutOfRangeException(nameof(value), value, "The VP8L LZ77 value is too large.");
+    }
+
+    /// <summary>单次贪心 LZ77 遍历；<paramref name="emit"/> 为空时只做频率统计</summary>
+    private static void Walk(ReadOnlySpan<Byte> green, ReadOnlySpan<Byte> redGreen, ReadOnlySpan<Byte> blueGreen, ReadOnlySpan<Byte> alpha, Int32 pixelCount, Int32 effort, Emission emit, Int32[] greenFreq, Int32[] redFreq, Int32[] blueFreq, Int32[] alphaFreq, Int32[] distFreq, Int32[] head, Int32[] chain)
+    {
+        // 投入程度决定哈希链最多尝试几个候选
+        var probes = 4 + effort * 8;
+        for (var i = 0; i < head.Length; i++) head[i] = -1;
+
+        var position = 0;
+        while (position < pixelCount)
+        {
+            var bestLength = 0;
+            var bestDistance = 0;
+            var remaining = pixelCount - position;
+            if (remaining >= MinMatch)
+            {
+                var hash = Hash4(green[position], redGreen[position], blueGreen[position], alpha[position]);
+                var candidate = head[hash];
+                for (var probe = 0; probe < probes && candidate >= 0; probe++)
+                {
+                    var length = 0;
+                    var limit = Math.Min(remaining, Math.Min(pixelCount - candidate, MaxMatchLength));
+                    while (length < limit &&
+                           green[candidate + length] == green[position + length] &&
+                           redGreen[candidate + length] == redGreen[position + length] &&
+                           blueGreen[candidate + length] == blueGreen[position + length] &&
+                           alpha[candidate + length] == alpha[position + length]) length++;
+
+                    if (length > bestLength)
+                    {
+                        bestLength = length;
+                        bestDistance = position - candidate;
+                        if (length == remaining) break;
+                    }
+
+                    candidate = chain[candidate];
+                }
+            }
+
+            if (bestLength >= MinMatch)
+            {
+                if (emit != null) emit.Match(bestLength, bestDistance);
+                else
+                {
+                    greenFreq[256 + LengthToSymbol(bestLength, 24, out _, out _)]++;
+                    distFreq[LengthToSymbol(bestDistance + 120, 40, out _, out _)]++;
+                }
+
+                for (var i = 0; i < bestLength; i++) Insert(green, redGreen, blueGreen, alpha, position + i, head, chain);
+                position += bestLength;
+            }
+            else
+            {
+                if (emit != null) emit.Literal(green[position], redGreen[position], blueGreen[position], alpha[position]);
+                else
+                {
+                    greenFreq[green[position]]++;
+                    redFreq[redGreen[position]]++;
+                    blueFreq[blueGreen[position]]++;
+                    alphaFreq[alpha[position]]++;
+                }
+
+                Insert(green, redGreen, blueGreen, alpha, position, head, chain);
+                position++;
+            }
+        }
+    }
+
+    private static void Insert(ReadOnlySpan<Byte> green, ReadOnlySpan<Byte> redGreen, ReadOnlySpan<Byte> blueGreen, ReadOnlySpan<Byte> alpha, Int32 position, Int32[] head, Int32[] chain)
+    {
+        var hash = Hash4(green[position], redGreen[position], blueGreen[position], alpha[position]);
+        chain[position] = head[hash];
+        head[hash] = position;
+    }
+
+    private static Int32 Hash4(Byte g, Byte r, Byte b, Byte a) =>
+        (Int32)((g * 0x1e35a7bdU + r * 0x9e3779b1U + b * 0x85ebca6bU + a * 0xc2b2ae35U) >> 16) & 0xFFFF;
+    #endregion
+
+    #region 预测变换
+    /// <summary>预测变换结果：逐块预测模式与残差平面</summary>
+    private sealed class PredictorMap
+    {
+        public Int32 TilesWide;
+        public Int32 TilesHigh;
+        public Byte[] Modes;
+        public Byte[] ModeZero;
+        public Byte[] Green;
+        public Byte[] Red;
+        public Byte[] Blue;
+        public Byte[] Alpha;
+    }
+
+    /// <summary>构建预测变换：逐块挑选代价最小的直接邻居预测，输出残差</summary>
+    private static PredictorMap BuildPredictor(ReadOnlySpan<Byte> green, ReadOnlySpan<Byte> redGreen, ReadOnlySpan<Byte> blueGreen, ReadOnlySpan<Byte> alpha, Int32 width, Int32 height, Int32 effort)
+    {
+        var pixelCount = width * height;
+        var mask = (1 << PredictorBits) - 1;
+        var tilesWide = (width + mask) >> PredictorBits;
+        var tilesHigh = (height + mask) >> PredictorBits;
+
+        var modes = new Byte[tilesWide * tilesHigh];
+        var resGreen = new Byte[pixelCount];
+        var resRed = new Byte[pixelCount];
+        var resBlue = new Byte[pixelCount];
+        var resAlpha = new Byte[pixelCount];
+
+        // 候选模式：0 不透明黑、1 左、2 上、3 右上、4 左上（都取直接邻居，无需平均值运算）
+        var candidateCount = effort >= 4 ? 5 : 3;
+
+        // 逐块挑选模式；首行与首列由规范固定为左/上差分，不参与选择
+        for (var tileY = 0; tileY < tilesHigh; tileY++)
+        {
+            for (var tileX = 0; tileX < tilesWide; tileX++)
+            {
+                var bestCost = Int64.MaxValue;
+                var bestMode = 1;
+                for (var c = 0; c < candidateCount; c++)
+                {
+                    var cost = 0L;
+                    var yEnd = Math.Min(height, (tileY + 1) << PredictorBits);
+                    var xEnd = Math.Min(width, (tileX + 1) << PredictorBits);
+                    for (var y = Math.Max(1, tileY << PredictorBits); y < yEnd; y++)
+                    {
+                        for (var x = Math.Max(1, tileX << PredictorBits); x < xEnd; x++)
+                        {
+                            cost += PredictCost(green, redGreen, blueGreen, alpha, y * width + x, width, c);
+                        }
+                    }
+
+                    if (cost >= bestCost) continue;
+
+                    bestCost = cost;
+                    bestMode = c;
+                }
+
+                modes[tileY * tilesWide + tileX] = (Byte)bestMode;
+            }
+        }
+
+        // 计算残差：完全镜像解码端 InversePredictor 的顺序
+        var totalCost = 0L;
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                var position = y * width + x;
+                Byte pg, pr, pb, pa;
+                if (y == 0)
+                {
+                    if (x == 0)
+                    {
+                        // 首像素直接输出，Alpha 减 255（解码端会加回 255）
+                        resGreen[0] = green[0];
+                        resRed[0] = redGreen[0];
+                        resBlue[0] = blueGreen[0];
+                        resAlpha[0] = (Byte)(alpha[0] - 255);
+                        continue;
+                    }
+
+                    Predict(green, redGreen, blueGreen, alpha, position, width, 1, out pg, out pr, out pb, out pa);
+                }
+                else if (x == 0)
+                {
+                    Predict(green, redGreen, blueGreen, alpha, position, width, 2, out pg, out pr, out pb, out pa);
+                }
+                else
+                {
+                    var mode = modes[(y >> PredictorBits) * tilesWide + (x >> PredictorBits)];
+                    Predict(green, redGreen, blueGreen, alpha, position, width, mode, out pg, out pr, out pb, out pa);
+                }
+
+                resGreen[position] = (Byte)(green[position] - pg);
+                resRed[position] = (Byte)(redGreen[position] - pr);
+                resBlue[position] = (Byte)(blueGreen[position] - pb);
+                resAlpha[position] = (Byte)(alpha[position] - pa);
+                totalCost += AbsDiff(green[position], pg) + AbsDiff(redGreen[position], pr) +
+                             AbsDiff(blueGreen[position], pb) + AbsDiff(alpha[position], pa);
+            }
+        }
+
+        // 噪声等不可预测内容上预测只会白增开销，收益不足时放弃
+        var plainCost = 0L;
+        for (var i = 0; i < pixelCount; i++)
+        {
+            plainCost += green[i] + redGreen[i] + blueGreen[i] + alpha[i];
+        }
+        if (totalCost * 10 >= plainCost) return null;
+
+        return new PredictorMap
+        {
+            TilesWide = tilesWide,
+            TilesHigh = tilesHigh,
+            Modes = modes,
+            ModeZero = new Byte[tilesWide * tilesHigh],
+            Green = resGreen,
+            Red = resRed,
+            Blue = resBlue,
+            Alpha = resAlpha,
+        };
+    }
+
+    /// <summary>按预测模式取出预测值</summary>
+    private static void Predict(ReadOnlySpan<Byte> green, ReadOnlySpan<Byte> redGreen, ReadOnlySpan<Byte> blueGreen, ReadOnlySpan<Byte> alpha, Int32 position, Int32 width, Int32 mode, out Byte g, out Byte r, out Byte b, out Byte a)
+    {
+        switch (mode)
+        {
+            case 0:
+                g = 0;
+                r = 0;
+                b = 0;
+                a = 255;
+                return;
+            case 1:
+                position -= 1;
+                break;
+            case 2:
+                position -= width;
+                break;
+            case 3:
+                position = position - width + 1;
+                break;
+            default:
+                position = position - width - 1;
+                break;
+        }
+
+        g = green[position];
+        r = redGreen[position];
+        b = blueGreen[position];
+        a = alpha[position];
+    }
+
+    private static Int64 PredictCost(ReadOnlySpan<Byte> green, ReadOnlySpan<Byte> redGreen, ReadOnlySpan<Byte> blueGreen, ReadOnlySpan<Byte> alpha, Int32 position, Int32 width, Int32 mode)
+    {
+        Predict(green, redGreen, blueGreen, alpha, position, width, mode, out var pg, out var pr, out var pb, out var pa);
+
+        return AbsDiff(green[position], pg) + AbsDiff(redGreen[position], pr) +
+               AbsDiff(blueGreen[position], pb) + AbsDiff(alpha[position], pa);
+    }
+
+    /// <summary>两个字节值的绝对差（0~255），不做窄类型转换以避免溢出</summary>
+    private static Int32 AbsDiff(Byte a, Byte b)
+    {
+        var diff = a - b;
+
+        return diff < 0 ? -diff : diff;
+    }
+    #endregion
+
     #region Huffman 编码
     /// <summary>码长码符号的读取顺序（VP8L 规范）</summary>
     private static readonly Byte[] _codeLengthCodeOrder = [17, 18, 0, 1, 2, 3, 4, 5, 16, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
 
-    /// <summary>构建通道的 Huffman 码表</summary>
+    /// <summary>构建通道的 Huffman 码表（按字节统计）</summary>
     private static HuffmanTree BuildTree(ReadOnlySpan<Byte> data, Int32 alphabetSize, Int32 eolSymbol)
     {
         var freq = new Int32[alphabetSize];
@@ -325,6 +699,14 @@ public sealed partial class WebPCodec : ImageCodec, IImageFrameDecoder, IImageFr
 
         if (eolSymbol >= 0 && eolSymbol < alphabetSize) freq[eolSymbol]++;
 
+        var lengths = BuildCodeLengths(freq, 15);
+
+        return new HuffmanTree(lengths, BuildCanonicalCodes(lengths));
+    }
+
+    /// <summary>按符号频率构建 Huffman 码表</summary>
+    private static HuffmanTree BuildTree(Int32[] freq)
+    {
         var lengths = BuildCodeLengths(freq, 15);
 
         return new HuffmanTree(lengths, BuildCanonicalCodes(lengths));
