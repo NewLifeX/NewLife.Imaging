@@ -453,7 +453,14 @@ internal static class JpegDecoder
             component.BlocksWide = (component.PlaneWidth + 7) / 8;
             component.BlocksHigh = (component.PlaneHeight + 7) / 8;
             component.Plane = new Byte[component.PlaneWidth * component.PlaneHeight];
-            if (progressive) component.Coefficients = new Int32[component.BlocksWide * component.BlocksHigh * 64];
+            if (progressive)
+            {
+                var mcusX = (width + maxH * 8 - 1) / (maxH * 8);
+                var mcusY = (height + maxV * 8 - 1) / (maxV * 8);
+                component.CoefficientsWide = mcusX * component.H;
+                component.CoefficientsHigh = mcusY * component.V;
+                component.Coefficients = new Int32[component.CoefficientsWide * component.CoefficientsHigh * 64];
+            }
         }
     }
 
@@ -678,7 +685,7 @@ internal static class JpegDecoder
     {
         var component = scan.Component;
         var coefficients = component.Coefficients ?? throw new InvalidDataException("The progressive JPEG coefficient buffer is missing.");
-        var index = (blockY * component.BlocksWide + blockX) * 64;
+        var index = (blockY * component.CoefficientsWide + blockX) * 64;
 
         if (state.ScanSs == 0 && state.ScanSe == 0)
         {
@@ -810,7 +817,7 @@ internal static class JpegDecoder
             {
                 for (var blockX = 0; blockX < component.BlocksWide; blockX++)
                 {
-                    var offset = (blockY * component.BlocksWide + blockX) * 64;
+                    var offset = (blockY * component.CoefficientsWide + blockX) * 64;
                     for (var i = 0; i < 64; i++) coefficients[i] = source[offset + i] * quant[i];
                     JpegDct.Inverse(coefficients, component.Plane, component.PlaneWidth, component.PlaneHeight, blockX, blockY);
                 }
@@ -1330,6 +1337,8 @@ internal static class JpegDecoder
         public Int32 PlaneHeight;
         public Int32 BlocksWide;
         public Int32 BlocksHigh;
+        public Int32 CoefficientsWide;
+        public Int32 CoefficientsHigh;
         public Byte[] Plane;
         public Int32[] Coefficients;
         public Int32 DcPrediction;
