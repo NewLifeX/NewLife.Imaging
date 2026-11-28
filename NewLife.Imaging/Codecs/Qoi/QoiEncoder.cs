@@ -3,7 +3,7 @@ using System.Buffers;
 namespace NewLife.Imaging.Codecs.Qoi;
 
 /// <summary>QOI 编码器</summary>
-/// <remarks>输出 RGB 或 RGBA 的 QOI 流，使用 RGB/RGBA 与 RUN 操作。</remarks>
+/// <remarks>按 QOI 规范输出 RUN、INDEX、DIFF、LUMA、RGB 与 RGBA 全部操作，逐像素选择最短编码。</remarks>
 internal static class QoiEncoder
 {
     /// <summary>编码图像帧为 QOI 数据</summary>
@@ -49,7 +49,8 @@ internal static class QoiEncoder
         var row = pool.Rent(width * 4);
         try
         {
-            var previous = ((Byte)0, (Byte)0, (Byte)0, (Byte)255);
+            Span<QoiPixel> index = stackalloc QoiPixel[64];
+            var previous = new QoiPixel(0, 0, 0, 255);
             var run = 0;
             var count = width * height;
             var pixelIndex = 0;
@@ -63,9 +64,9 @@ internal static class QoiEncoder
                 for (var x = 0; x < width; x++)
                 {
                     var i = x * 4;
-                    var px = (row[i], row[i + 1], row[i + 2], row[i + 3]);
+                    var px = new QoiPixel(row[i], row[i + 1], row[i + 2], row[i + 3]);
 
-                    if (px == previous)
+                    if (px.Equals(previous))
                     {
                         run++;
                         if (run == 62 || pixelIndex == count - 1)
@@ -84,20 +85,45 @@ internal static class QoiEncoder
                         run = 0;
                     }
 
-                    if (px.Item4 == previous.Item4)
+                    var slot = px.Hash;
+                    if (index[slot].Equals(px))
                     {
-                        span[offset++] = 0xFE;
-                        span[offset++] = px.Item1;
-                        span[offset++] = px.Item2;
-                        span[offset++] = px.Item3;
+                        span[offset++] = (Byte)slot;
                     }
                     else
                     {
-                        span[offset++] = 0xFF;
-                        span[offset++] = px.Item1;
-                        span[offset++] = px.Item2;
-                        span[offset++] = px.Item3;
-                        span[offset++] = px.Item4;
+                        index[slot] = px;
+
+                        var dr = px.R - previous.R;
+                        var dg = px.G - previous.G;
+                        var db = px.B - previous.B;
+                        if (px.A == previous.A)
+                        {
+                            if (dr is >= -2 and <= 1 && dg is >= -2 and <= 1 && db is >= -2 and <= 1)
+                            {
+                                span[offset++] = (Byte)(0x40 | (dr + 2) << 4 | (dg + 2) << 2 | (db + 2));
+                            }
+                            else if (dg is >= -32 and <= 31 && dr - dg is >= -8 and <= 7 && db - dg is >= -8 and <= 7)
+                            {
+                                span[offset++] = (Byte)(0x80 | (dg + 32));
+                                span[offset++] = (Byte)((dr - dg + 8) << 4 | (db - dg + 8));
+                            }
+                            else
+                            {
+                                span[offset++] = 0xFE;
+                                span[offset++] = px.R;
+                                span[offset++] = px.G;
+                                span[offset++] = px.B;
+                            }
+                        }
+                        else
+                        {
+                            span[offset++] = 0xFF;
+                            span[offset++] = px.R;
+                            span[offset++] = px.G;
+                            span[offset++] = px.B;
+                            span[offset++] = px.A;
+                        }
                     }
 
                     previous = px;
@@ -111,6 +137,29 @@ internal static class QoiEncoder
         {
             pool.Return(row);
         }
+    }
+
+    /// <summary>QOI 像素，含索引槽位哈希</summary>
+    private readonly struct QoiPixel
+    {
+        public readonly Byte R;
+        public readonly Byte G;
+        public readonly Byte B;
+        public readonly Byte A;
+
+        public QoiPixel(Byte r, Byte g, Byte b, Byte a)
+        {
+            R = r;
+            G = g;
+            B = b;
+            A = a;
+        }
+
+        /// <summary>QOI 颜色索引槽位，hash = (3r + 5g + 7b + 11a) % 64</summary>
+        public Int32 Hash => (R * 3 + G * 5 + B * 7 + A * 11) & 63;
+
+        /// <summary>按 QOI 规则比较颜色</summary>
+        public Boolean Equals(QoiPixel other) => R == other.R && G == other.G && B == other.B && A == other.A;
     }
 
     private static Int32 EstimateCapacity(ImageFrame frame)

@@ -150,10 +150,17 @@ internal static class PnmDecoder
     private static ImageFrame DecodePgmRaw(ref PnmReader reader, Int32 width, Int32 height, Int32 maxValue)
     {
         var frame = new ImageFrame(width, height, PixelFormat.Gray8);
+        if (maxValue == 255)
+        {
+            for (var y = 0; y < height; y++) reader.ReadExactly(frame.GetRowSpan(y).Slice(0, width));
+            return frame;
+        }
+
+        var table = BuildScaleTable(maxValue);
         for (var y = 0; y < height; y++)
         {
             var row = frame.GetRowSpan(y);
-            for (var x = 0; x < width; x++) row[x] = Scale(reader.ReadSample(maxValue), maxValue);
+            for (var x = 0; x < width; x++) row[x] = table[reader.ReadSample(maxValue)];
         }
 
         return frame;
@@ -162,19 +169,36 @@ internal static class PnmDecoder
     private static ImageFrame DecodePpmRaw(ref PnmReader reader, Int32 width, Int32 height, Int32 maxValue)
     {
         var frame = new ImageFrame(width, height, PixelFormat.Rgb24);
+        if (maxValue == 255)
+        {
+            var length = width * 3;
+            for (var y = 0; y < height; y++) reader.ReadExactly(frame.GetRowSpan(y).Slice(0, length));
+            return frame;
+        }
+
+        var table = BuildScaleTable(maxValue);
         for (var y = 0; y < height; y++)
         {
             var row = frame.GetRowSpan(y);
             for (var x = 0; x < width; x++)
             {
                 var offset = x * 3;
-                row[offset] = Scale(reader.ReadSample(maxValue), maxValue);
-                row[offset + 1] = Scale(reader.ReadSample(maxValue), maxValue);
-                row[offset + 2] = Scale(reader.ReadSample(maxValue), maxValue);
+                row[offset] = table[reader.ReadSample(maxValue)];
+                row[offset + 1] = table[reader.ReadSample(maxValue)];
+                row[offset + 2] = table[reader.ReadSample(maxValue)];
             }
         }
 
         return frame;
+    }
+
+    /// <summary>为 0~maxValue 建立缩放查表，避免逐采样点做整数除法</summary>
+    private static Byte[] BuildScaleTable(Int32 maxValue)
+    {
+        var table = new Byte[maxValue + 1];
+        for (var i = 0; i <= maxValue; i++) table[i] = Scale(i, maxValue);
+
+        return table;
     }
 
     private static ImageFrame DecodePam(ref PnmReader reader)
@@ -281,6 +305,14 @@ internal static class PnmDecoder
         {
             if (_position >= _data.Length) throw new InvalidDataException("The Netpbm data is truncated.");
             return _data[_position++];
+        }
+
+        /// <summary>整段读取到目标缓冲，避免逐字节的边界检查</summary>
+        public void ReadExactly(Span<Byte> destination)
+        {
+            if (_position + destination.Length > _data.Length) throw new InvalidDataException("The Netpbm data is truncated.");
+            _data.Slice(_position, destination.Length).CopyTo(destination);
+            _position += destination.Length;
         }
 
         public Int32 ReadSample(Int32 maxValue)

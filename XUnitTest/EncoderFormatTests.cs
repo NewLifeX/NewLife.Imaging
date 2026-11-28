@@ -139,9 +139,33 @@ public class EncoderFormatTests
         var decoded = new QoiCodec().Decode(data);
         Assert.Equal(TestImages.ToRgba32(frame), TestImages.ToRgba32(decoded));
     }
+
+    [Fact]
+    [DisplayName("QOI 渐变图用 DIFF/LUMA 操作，体积小于原始 RGB")]
+    public void QoiDeltaCompressesGradient()
+    {
+        var frame = TestImages.CreateGradient(64, 64);
+        var data = new QoiCodec().Encode(frame);
+
+        Assert.True(data.Length < frame.Width * frame.Height * 3);
+
+        var decoded = new QoiCodec().Decode(data);
+        Assert.Equal(TestImages.ToRgb24(frame), TestImages.ToRgb24(decoded));
+    }
     #endregion
 
     #region PNM
+    [Fact]
+    [DisplayName("PNM P6 非 255 最大值按比例缩放解码")]
+    public void PnmScalesNon255MaxValue()
+    {
+        var header = Encoding.ASCII.GetBytes("P6\n2 1\n15\n");
+        var data = header.Concat(new Byte[] { 15, 0, 7, 1, 8, 14 }).ToArray();
+
+        var decoded = new PnmCodec().Decode(data);
+
+        Assert.Equal(new Byte[] { 255, 0, 119, 17, 136, 238 }, decoded.ToArray());
+    }
     [Fact]
     [DisplayName("PNM 彩色输出 P6 头与 RGB 载荷")]
     public void PnmWritesP6HeaderAndPayload()

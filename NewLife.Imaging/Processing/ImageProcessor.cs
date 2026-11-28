@@ -25,6 +25,9 @@ public static partial class ImageProcessor
         var dstBytes = GetBytesPerPixel(target, nameof(target));
         if (source.Format == target) return CopyTight(source);
 
+        var fast = ConvertFast(source, target);
+        if (fast != null) return fast;
+
         var srcBytes = GetBytesPerPixel(source.Format, nameof(source));
         var format = source.Format;
         var width = source.Width;
