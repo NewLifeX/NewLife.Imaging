@@ -123,6 +123,10 @@ public sealed partial class WebPCodec : ImageCodec, IImageFrameDecoder, IImageFr
         if (frame == null) throw new ArgumentNullException(nameof(frame));
         if (writer == null) throw new ArgumentNullException(nameof(writer));
 
+        // 只有 VP8L 无损编码一条路径，显式要求有损时直接报错，避免静默输出无损大文件
+        if (options is WebpEncodeOptions { Lossless: false })
+            throw new NotSupportedException("Lossy WebP encoding is not supported yet; use Lossless = true.");
+
         var width = frame.Width;
         var height = frame.Height;
         var pixelCount = width * height;

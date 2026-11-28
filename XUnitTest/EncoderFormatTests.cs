@@ -371,6 +371,20 @@ public class EncoderFormatTests
     }
 
     [Fact]
+    [DisplayName("WebP 显式要求有损编码时抛出 NotSupportedException")]
+    public void WebPRejectsExplicitLossyRequest()
+    {
+        var frame = TestImages.CreateGradient(8, 6);
+
+        Assert.Throws<NotSupportedException>(() => new WebPCodec().Encode(frame, new WebpEncodeOptions { Lossless = false }));
+        Assert.Throws<NotSupportedException>(() => new WebPCodec().CreateWriter(new ArrayBufferWriter<Byte>(), new WebpEncodeOptions { Lossless = false }));
+
+        // 默认与显式无损都能正常输出
+        Assert.NotEmpty(new WebPCodec().Encode(frame, new WebpEncodeOptions()));
+        Assert.NotEmpty(new WebPCodec().Encode(frame, new WebpEncodeOptions { Lossless = true }));
+    }
+
+    [Fact]
     [DisplayName("GIF 编码选项可输出隔行帧")]
     public void GifOptionsSelectInterlaced()
     {

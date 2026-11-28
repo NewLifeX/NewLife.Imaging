@@ -243,10 +243,12 @@ public sealed class GifEncodeOptions : ImageEncodeOptions
 /// <summary>WebP 编码选项</summary>
 public sealed class WebpEncodeOptions : ImageEncodeOptions
 {
-    /// <summary>是否使用无损编码</summary>
-    public Boolean Lossless { get; init; }
+    /// <summary>是否使用无损编码；当前实现只支持无损，显式置 false 会抛 <see cref="NotSupportedException"/></summary>
+    /// <remarks>有损 VP8 编码尚未实现，默认 true 与现有行为一致，不会静默把"要有损"的请求变成无损输出。</remarks>
+    public Boolean Lossless { get; init; } = true;
 
-    /// <summary>压缩投入程度</summary>
+    /// <summary>压缩投入程度（0~9），预留给后续无损编码优化（预测变换与 LZ77 反向引用）</summary>
+    /// <remarks>当前编码器只有字面量一种策略，取值不影响输出；待 `Doc/模块清单.md` 的 IMP-208 落地后生效。</remarks>
     public Single Effort { get; init; } = 4;
 
     /// <summary>动画循环次数，0 表示无限循环</summary>

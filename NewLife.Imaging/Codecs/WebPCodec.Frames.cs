@@ -33,7 +33,14 @@ public sealed partial class WebPCodec
     /// <param name="writer">目标写入器</param>
     /// <param name="options">编码选项</param>
     /// <returns>多帧写入器</returns>
-    public IImageFrameWriter CreateWriter(IBufferWriter<Byte> writer, ImageEncodeOptions options = null) => new WebPFrameWriter(this, writer, options);
+    public IImageFrameWriter CreateWriter(IBufferWriter<Byte> writer, ImageEncodeOptions options = null)
+    {
+        // 与单帧编码一致：显式要求有损直接报错
+        if (options is WebpEncodeOptions { Lossless: false })
+            throw new NotSupportedException("Lossy WebP encoding is not supported yet; use Lossless = true.");
+
+        return new WebPFrameWriter(this, writer, options);
+    }
 
     /// <summary>将多帧异步写入流</summary>
     /// <param name="frames">帧列表</param>
