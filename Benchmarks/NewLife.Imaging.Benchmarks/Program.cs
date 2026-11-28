@@ -9,7 +9,13 @@ using SixLabors.ImageSharp.PixelFormats;
 using SdcbPixelFormat = Sdcb.SimdCodecs.Abstractions.PixelFormat;
 using NewLifeFrame = NewLife.Imaging.ImageFrame;
 
+using NewLife.Imaging.Benchmarks;
+
+if (args.Length > 0 && args[0].Equals("compare", StringComparison.OrdinalIgnoreCase))
+    return PerfCompare.Run(args[1..]);
+
 BenchmarkSwitcher.FromAssembly(typeof(CodecBenchmarks).Assembly).Run(args);
+return 0;
 
 /// <summary>与 ImageSharp、Sdcb.SimdCodecs 的编解码对比</summary>
 [MemoryDiagnoser]
