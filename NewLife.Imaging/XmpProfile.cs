@@ -1,0 +1,140 @@
+using System.Globalization;
+using System.IO;
+using System.Xml.Linq;
+
+namespace NewLife.Imaging;
+
+/// <summary>XMP 标签模型</summary>
+/// <remarks>解析常用 Dublin Core 与 XMP 字段，保留原始 XML 透传能力。完整 Adobe 扩展字段仍按原始块保留。</remarks>
+public sealed class XmpProfile
+{
+    private static readonly XNamespace _xmpMeta = "adobe:ns:meta/";
+    private static readonly XNamespace _rdf = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
+    private static readonly XNamespace _dc = "http://purl.org/dc/elements/1.1/";
+    private static readonly XNamespace _xmp = "http://ns.adobe.com/xap/1.0/";
+    private static readonly XNamespace _xml = "http://www.w3.org/XML/1998/namespace";
+
+    /// <summary>标题</summary>
+    public String Title { get; set; }
+
+    /// <summary>说明</summary>
+    public String Description { get; set; }
+
+    /// <summary>作者列表</summary>
+    public IList<String> Creators { get; } = new List<String>();
+
+    /// <summary>关键词列表</summary>
+    public IList<String> Keywords { get; } = new List<String>();
+
+    /// <summary>版权声明</summary>
+    public String Rights { get; set; }
+
+    /// <summary>创建工具</summary>
+    public String CreatorTool { get; set; }
+
+    /// <summary>创建时间</summary>
+    public DateTime? CreateDate { get; set; }
+
+    /// <summary>修改时间</summary>
+    public DateTime? ModifyDate { get; set; }
+
+    /// <summary>解析 XMP XML</summary>
+    /// <param name="data">XMP XML 字节</param>
+    /// <returns>解析结果；XML 不合法时返回 null</returns>
+    public static XmpProfile Parse(ReadOnlySpan<Byte> data)
+    {
+        try
+        {
+            using var stream = new MemoryStream(data.ToArray());
+            var document = XDocument.Load(stream);
+            var profile = new XmpProfile
+            {
+                Title = ReadAlt(document, "title"),
+                Description = ReadAlt(document, "description"),
+                Rights = ReadAlt(document, "rights"),
+                CreatorTool = ReadSimple(document, "CreatorTool"),
+                CreateDate = ParseDate(ReadSimple(document, "CreateDate")),
+                ModifyDate = ParseDate(ReadSimple(document, "ModifyDate")),
+            };
+            ReadBag(document, "creator", profile.Creators);
+            ReadBag(document, "subject", profile.Keywords);
+
+            return profile;
+        }
+        catch (Exception ex) when (ex is System.Xml.XmlException || ex is IOException || ex is ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>序列化为 XMP XML</summary>
+    /// <returns>UTF-8 XMP XML 字节</returns>
+    public Byte[] ToByteArray()
+    {
+        var description = new XElement(_rdf + "Description", new XAttribute(_rdf + "about", ""));
+        if (!String.IsNullOrEmpty(Title)) description.Add(CreateAlt("title", Title));
+        if (!String.IsNullOrEmpty(Description)) description.Add(CreateAlt("description", Description));
+        if (!String.IsNullOrEmpty(Rights)) description.Add(CreateAlt("rights", Rights));
+        if (Creators.Count > 0) description.Add(CreateBag("creator", Creators));
+        if (Keywords.Count > 0) description.Add(CreateBag("subject", Keywords));
+        if (!String.IsNullOrEmpty(CreatorTool)) description.Add(new XElement(_xmp + "CreatorTool", CreatorTool));
+        if (CreateDate != null) description.Add(new XElement(_xmp + "CreateDate", FormatDate(CreateDate.Value)));
+        if (ModifyDate != null) description.Add(new XElement(_xmp + "ModifyDate", FormatDate(ModifyDate.Value)));
+
+        var document = new XDocument(
+            new XElement(_xmpMeta + "xmpmeta",
+                new XAttribute(XNamespace.Xmlns + "x", _xmpMeta),
+                new XElement(_rdf + "RDF",
+                    new XAttribute(XNamespace.Xmlns + "rdf", _rdf),
+                    description)));
+
+        using var stream = new MemoryStream();
+        document.Save(stream, SaveOptions.DisableFormatting);
+        return stream.ToArray();
+    }
+
+    private static XElement CreateAlt(String name, String value) =>
+        new(_dc + name,
+            new XElement(_rdf + "Alt",
+                new XElement(_rdf + "li", new XAttribute(_xml + "lang", "x-default"), value)));
+
+    private static XElement CreateBag(String name, IEnumerable<String> values) =>
+        new(_dc + name,
+            new XElement(_rdf + "Bag",
+                values.Where(e => !String.IsNullOrEmpty(e)).Select(e => new XElement(_rdf + "li", e))));
+
+    private static String ReadAlt(XDocument document, String name)
+    {
+        var element = Find(document, name);
+        var item = element?.Descendants().FirstOrDefault(e => e.Name.LocalName == "li");
+
+        return item?.Value;
+    }
+
+    private static String ReadSimple(XDocument document, String name) => Find(document, name)?.Value;
+
+    private static void ReadBag(XDocument document, String name, IList<String> values)
+    {
+        var element = Find(document, name);
+        if (element == null) return;
+
+        foreach (var item in element.Descendants().Where(e => e.Name.LocalName == "li"))
+        {
+            if (!String.IsNullOrEmpty(item.Value)) values.Add(item.Value);
+        }
+    }
+
+    private static XElement Find(XDocument document, String name) =>
+        document.Descendants().FirstOrDefault(e => e.Name.LocalName == name);
+
+    private static DateTime? ParseDate(String value)
+    {
+        if (String.IsNullOrEmpty(value)) return null;
+
+        return DateTime.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var result)
+            ? result
+            : null;
+    }
+
+    private static String FormatDate(DateTime value) => value.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture);
+}
