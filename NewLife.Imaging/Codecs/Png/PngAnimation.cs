@@ -113,6 +113,16 @@ internal static class PngAnimation
     /// <param name="loopCount">循环次数，0 表示无限</param>
     /// <param name="writer">目标写入器</param>
     public static void Encode(PngCodec codec, IReadOnlyList<ImageFrame> frames, IReadOnlyList<Int32> delays, Int32 loopCount, IBufferWriter<Byte> writer)
+        => Encode(codec, frames, delays, loopCount, writer, null);
+
+    /// <summary>编码 APNG，支持逐帧偏移、混合与处置方式</summary>
+    /// <param name="codec">PNG 编码器</param>
+    /// <param name="frames">帧列表</param>
+    /// <param name="delays">各帧延时（毫秒）</param>
+    /// <param name="loopCount">循环次数，0 表示无限</param>
+    /// <param name="writer">目标写入器</param>
+    /// <param name="frameOptions">逐帧选项，可为空</param>
+    public static void Encode(PngCodec codec, IReadOnlyList<ImageFrame> frames, IReadOnlyList<Int32> delays, Int32 loopCount, IBufferWriter<Byte> writer, IReadOnlyList<ImageFrameEncodeOptions> frameOptions)
     {
         if (frames == null) throw new ArgumentNullException(nameof(frames));
         if (frames.Count == 0) throw new ArgumentException("At least one frame is required.", nameof(frames));
@@ -121,10 +131,16 @@ internal static class PngAnimation
         var height = frames[0].Height;
         var frameData = new List<Byte[]>(frames.Count);
         Byte[] ihdr = null;
-        foreach (var item in frames)
+        for (var index = 0; index < frames.Count; index++)
         {
-            var frame = item ?? throw new ArgumentException("The frame list contains a null frame.", nameof(frames));
-            if (frame.Width != width || frame.Height != height) throw new ArgumentException("All APNG frames must use the canvas size.", nameof(frames));
+            var frame = frames[index] ?? throw new ArgumentException("The frame list contains a null frame.", nameof(frames));
+            var options = frameOptions != null && index < frameOptions.Count ? frameOptions[index] : null;
+            var left = options?.X ?? 0;
+            var top = options?.Y ?? 0;
+            if (left < 0 || top < 0 || (Int64)left + frame.Width > width || (Int64)top + frame.Height > height)
+                throw new ArgumentException("The APNG frame exceeds the canvas.", nameof(frames));
+            if (index == 0 && (frame.Width != width || frame.Height != height || left != 0 || top != 0))
+                throw new ArgumentException("The first APNG frame must cover the canvas.", nameof(frames));
 
             var png = codec.Encode(ImageProcessor.Convert(frame, PixelFormat.Rgba32));
             if (!PngShared.HasSignature(png)) throw new InvalidDataException("The encoded APNG frame is not a PNG.");
@@ -159,7 +175,17 @@ internal static class PngAnimation
         for (var i = 0; i < frames.Count; i++)
         {
             var delay = i < delays.Count ? delays[i] : 100;
-            var fctl = BuildFctl(sequence++, width, height, delay);
+            var options = frameOptions != null && i < frameOptions.Count ? frameOptions[i] : null;
+            var left = options?.X ?? 0;
+            var top = options?.Y ?? 0;
+            var dispose = options?.Disposal switch
+            {
+                GifDisposalMethod.Background => 1,
+                GifDisposalMethod.Previous => 2,
+                _ => 0,
+            };
+            var blend = options?.Blend == false ? 0 : 1;
+            var fctl = BuildFctl(sequence++, frames[i].Width, frames[i].Height, left, top, delay, dispose, blend);
             PngShared.WriteChunk(buffer, "fcTL"u8, fctl);
 
             if (first)
@@ -360,21 +386,21 @@ internal static class PngAnimation
         }
     }
 
-    private static Byte[] BuildFctl(Int32 sequence, Int32 width, Int32 height, Int32 delay)
+    private static Byte[] BuildFctl(Int32 sequence, Int32 width, Int32 height, Int32 left, Int32 top, Int32 delay, Int32 dispose, Int32 blend)
     {
         var data = new Byte[26];
         WriteBE32(data, 0, sequence);
         WriteBE32(data, 4, width);
         WriteBE32(data, 8, height);
-        WriteBE32(data, 12, 0);
-        WriteBE32(data, 16, 0);
+        WriteBE32(data, 12, left);
+        WriteBE32(data, 16, top);
         var delayNum = Math.Max(0, Math.Min(UInt16.MaxValue, delay));
         data[20] = (Byte)(delayNum >> 8);
         data[21] = (Byte)delayNum;
         data[22] = 0x03;
         data[23] = 0xE8;
-        data[24] = 0;
-        data[25] = 0;
+        data[24] = (Byte)dispose;
+        data[25] = (Byte)blend;
         return data;
     }
 

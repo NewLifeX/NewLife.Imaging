@@ -250,8 +250,17 @@ public class ImageFrameEncodeOptions
     /// <summary>动画帧延时</summary>
     public TimeSpan? Duration { get; init; }
 
-    /// <summary>GIF 处置方式</summary>
+    /// <summary>GIF/APNG/WebP 处置方式</summary>
     public GifDisposalMethod? Disposal { get; init; }
+
+    /// <summary>帧左上角 X 偏移（像素）</summary>
+    public Int32 X { get; init; }
+
+    /// <summary>帧左上角 Y 偏移（像素）</summary>
+    public Int32 Y { get; init; }
+
+    /// <summary>是否与画布混合；false 表示直接替换目标区域</summary>
+    public Boolean Blend { get; init; } = true;
 
     /// <summary>帧元数据</summary>
     public ImageMetadata Metadata { get; init; }

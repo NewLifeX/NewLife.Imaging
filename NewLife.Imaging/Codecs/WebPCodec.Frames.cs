@@ -160,6 +160,8 @@ public sealed partial class WebPCodec
         private readonly ImageEncodeOptions _options;
         private readonly List<ImageFrame> _frames = [];
         private readonly List<Int32> _delays = [];
+        private readonly List<ImageFrameEncodeOptions> _frameOptions = [];
+        private ImageFrameEncodeOptions _frameOption;
         private ImageFrame _current;
         private Int32 _row;
         private Int32 _delay;
@@ -183,6 +185,7 @@ public sealed partial class WebPCodec
 
             _current = new ImageFrame(width, height, format);
             _row = 0;
+            _frameOption = options;
             _delay = options?.Duration is { } duration ? (Int32)Math.Max(0, duration.TotalMilliseconds) : 100;
         }
 
@@ -208,7 +211,9 @@ public sealed partial class WebPCodec
 
             _frames.Add(_current);
             _delays.Add(_delay);
+            _frameOptions.Add(_frameOption);
             _current = null;
+            _frameOption = null;
             _row = 0;
         }
 
@@ -219,7 +224,7 @@ public sealed partial class WebPCodec
             if (_frames.Count == 0) throw new InvalidOperationException("At least one frame is required.");
 
             var loopCount = _options is WebpEncodeOptions webp ? webp.LoopCount : 0;
-            WebPAnimation.Encode(_codec, _frames, _delays, loopCount, _writer, _options?.Metadata);
+            WebPAnimation.Encode(_codec, _frames, _delays, loopCount, _writer, _frameOptions, _options?.Metadata);
             _committed = true;
         }
 
@@ -227,7 +232,9 @@ public sealed partial class WebPCodec
         {
             _frames.Clear();
             _delays.Clear();
+            _frameOptions.Clear();
             _current = null;
+            _frameOption = null;
         }
     }
     #endregion

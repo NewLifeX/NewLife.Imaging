@@ -102,6 +102,17 @@ internal static class WebPAnimation
     /// <param name="writer">目标写入器</param>
     /// <param name="metadata">元数据，可为空</param>
     public static void Encode(WebPCodec codec, IReadOnlyList<ImageFrame> frames, IReadOnlyList<Int32> delays, Int32 loopCount, IBufferWriter<Byte> writer, ImageMetadata metadata = null)
+        => Encode(codec, frames, delays, loopCount, writer, null, metadata);
+
+    /// <summary>编码动画，支持逐帧偏移、混合与处置方式</summary>
+    /// <param name="codec">WebP 编码器</param>
+    /// <param name="frames">帧列表</param>
+    /// <param name="delays">各帧延时（毫秒）</param>
+    /// <param name="loopCount">循环次数，0 表示无限</param>
+    /// <param name="writer">目标写入器</param>
+    /// <param name="frameOptions">逐帧选项，可为空</param>
+    /// <param name="metadata">元数据，可为空</param>
+    public static void Encode(WebPCodec codec, IReadOnlyList<ImageFrame> frames, IReadOnlyList<Int32> delays, Int32 loopCount, IBufferWriter<Byte> writer, IReadOnlyList<ImageFrameEncodeOptions> frameOptions, ImageMetadata metadata = null)
     {
         if (frames == null) throw new ArgumentNullException(nameof(frames));
         if (frames.Count == 0) throw new ArgumentException("At least one frame is required.", nameof(frames));
@@ -136,21 +147,37 @@ internal static class WebPAnimation
         for (var i = 0; i < frames.Count; i++)
         {
             var frame = frames[i] ?? throw new ArgumentException("The frame list contains a null frame.", nameof(frames));
-            if (frame.Width != width || frame.Height != height) throw new ArgumentException("All WebP animation frames must use the canvas size.", nameof(frames));
+            var options = frameOptions != null && i < frameOptions.Count ? frameOptions[i] : null;
+            var left = options?.X ?? 0;
+            var top = options?.Y ?? 0;
+            if (left < 0 || top < 0 || (Int64)left + frame.Width > width || (Int64)top + frame.Height > height)
+                throw new ArgumentException("The WebP frame exceeds the canvas.", nameof(frames));
+            if ((left & 1) != 0 || (top & 1) != 0)
+                throw new ArgumentException("WebP frame offsets must be even.", nameof(frames));
+            if (i == 0 && (frame.Width != width || frame.Height != height || left != 0 || top != 0))
+                throw new ArgumentException("The first WebP frame must cover the canvas.", nameof(frames));
 
             var duration = i < delays.Count ? delays[i] : 100;
             duration = Math.Max(0, Math.Min(0xFFFFFF, duration));
             var still = codec.Encode(frame, 90);
             if (still.Length < 20) throw new InvalidDataException("The encoded WebP frame is truncated.");
 
+            var dispose = options?.Disposal switch
+            {
+                GifDisposalMethod.Background => 1,
+                GifDisposalMethod.Previous => throw new NotSupportedException("WebP animation does not support restoring the previous frame."),
+                _ => 0,
+            };
+            var blend = options?.Blend == false ? 1 : 0;
+
             var chunk = still.AsSpan(12);
             WriteChunkHeader(body, "ANMF", 16 + chunk.Length);
-            WriteU24(body, 0);
-            WriteU24(body, 0);
-            WriteU24(body, width - 1);
-            WriteU24(body, height - 1);
+            WriteU24(body, left / 2);
+            WriteU24(body, top / 2);
+            WriteU24(body, frame.Width - 1);
+            WriteU24(body, frame.Height - 1);
             WriteU24(body, duration);
-            body.WriteByte(0x02); // no blend, full-frame replacement
+            body.WriteByte((Byte)(dispose | blend << 1));
             body.Write(chunk);
         }
 
