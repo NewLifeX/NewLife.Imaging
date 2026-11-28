@@ -1,0 +1,191 @@
+using System.Buffers;
+using System.ComponentModel;
+using NewLife.Imaging;
+using NewLife.Imaging.Codecs;
+using SixLabors.ImageSharp.PixelFormats;
+using Xunit;
+
+namespace XUnitTest;
+
+/// <summary>WebP 动画容器单元测试</summary>
+public class WebPAnimationTests
+{
+    [Fact]
+    [DisplayName("WebP 动画自编码自解码保留帧数、延时与循环次数")]
+    public async Task EncodeAndDecodeAnimation()
+    {
+        var codec = new WebPCodec();
+        var frames = new[]
+        {
+            CreateFrame(2, 2, 255, 0, 0),
+            CreateFrame(2, 2, 0, 255, 0),
+            CreateFrame(2, 2, 0, 0, 255),
+        };
+
+        var buffer = new ArrayBufferWriter<Byte>();
+        var xmp = "<xmp-animation/>"u8.ToArray();
+        using (var writer = codec.CreateWriter(buffer, new WebpEncodeOptions { LoopCount = 3, Metadata = new ImageMetadata { Xmp = xmp } }))
+        {
+            for (var i = 0; i < frames.Length; i++)
+            {
+                writer.BeginFrame(frames[i].Width, frames[i].Height, frames[i].Format, new ImageFrameEncodeOptions { Duration = TimeSpan.FromMilliseconds(40 + i * 10) });
+                writer.WriteRows(frames[i].GetPixelSpan(), frames[i].Height, frames[i].Stride);
+                writer.CommitFrame();
+            }
+            writer.Commit();
+        }
+
+        var data = buffer.WrittenSpan.ToArray();
+        using (var external = SixLabors.ImageSharp.Image.Load<Rgba32>(data))
+        {
+            Assert.Equal(3, external.Frames.Count);
+        }
+
+        Assert.True(codec.TryDetectFormat(data, out var format));
+        Assert.Equal("WEBP", format);
+        Assert.True(codec.TryReadInfo(data, out var fileInfo));
+        Assert.Equal(3, fileInfo.FrameCount);
+        Assert.True(codec.TryReadMetadata(data, out var metadata));
+        Assert.Equal(3, metadata.FrameCount);
+        Assert.Equal(3, metadata.LoopCount);
+        Assert.Equal([40, 50, 60], metadata.FrameDelays);
+        Assert.Equal(xmp, metadata.Xmp);
+        AssertPixel(codec.Decode(data), 0, 0, 255, 0, 0, 255);
+
+        using var reader = codec.OpenFrames(data);
+        Assert.Equal(3, reader.FrameCount);
+        Assert.Equal(3, reader.LoopCount);
+        Assert.Equal(2, reader.Info.Width);
+        Assert.Equal(2, reader.Info.Height);
+        Assert.Equal(TimeSpan.FromMilliseconds(40), reader.GetFrameInfo(0).Duration);
+        Assert.Equal(TimeSpan.FromMilliseconds(60), reader.GetFrameInfo(2).Duration);
+
+        var first = reader.DecodeFrame(0);
+        AssertPixel(first, 0, 0, 255, 0, 0, 255);
+        var last = reader.DecodeFrame(2);
+        AssertPixel(last, 1, 1, 0, 0, 255, 255);
+    }
+
+    [Fact]
+    [DisplayName("WebP 编码写入 ICC/EXIF/XMP 元数据并可回读")]
+    public void EncodeMetadata()
+    {
+        var codec = new WebPCodec();
+        var frame = CreateFrame(3, 2, 1, 2, 3);
+        var metadata = new ImageMetadata
+        {
+            IccProfile = [1, 2, 3],
+            Exif = [0x49, 0x49, 0x2A, 0, 8, 0, 0, 0, 0, 0],
+            Xmp = "<xmp/>"u8.ToArray(),
+        };
+        var buffer = new ArrayBufferWriter<Byte>();
+        codec.Encode(frame, buffer, new WebpEncodeOptions { Metadata = metadata });
+
+        var data = buffer.WrittenSpan.ToArray();
+        Assert.True(codec.TryReadMetadata(data, out var actual));
+        Assert.Equal([1, 2, 3], actual.IccProfile);
+        Assert.Equal(metadata.Exif, actual.Exif);
+        Assert.Equal("<xmp/>"u8.ToArray(), actual.Xmp);
+        AssertPixel(codec.Decode(data), 2, 1, 1, 2, 3, 255);
+    }
+
+    [Fact]
+    [DisplayName("WebP VP8X 扩展容器中的静态 VP8L 帧可解码")]
+    public void DecodeExtendedStill()
+    {
+        var codec = new WebPCodec();
+        var frame = CreateFrame(4, 3, 10, 20, 30);
+        var extended = WrapExtended(codec.Encode(frame));
+
+        Assert.True(codec.CanDecode(extended));
+        Assert.True(codec.TryReadInfo(extended, out var info));
+        Assert.Equal(4, info.Width);
+        Assert.Equal(3, info.Height);
+        AssertPixel(codec.Decode(extended), 1, 1, 10, 20, 30, 255);
+    }
+
+    [Fact]
+    [DisplayName("WebP 动画能读取外部编码器的无损动画")]
+    public void DecodeExternalAnimation()
+    {
+        var data = Convert.FromBase64String("UklGRrQAAABXRUJQVlA4WAoAAAACAAAAAwAAAwAAQU5JTQYAAAAAAAAAAgBBTk1GKAAAAAAAAAAAAAMAAAMAADIAAAJWUDhMDwAAAC8DwAAABxD9j/4HIqL/AQBBTk1GKAAAAAAAAAAAAAMAAAMAAEYAAABWUDhMDwAAAC8DwAAAB9D/iP4HIqL/AQBBTk1GKAAAAAAAAAAAAAMAAAMAAFoAAAJWUDhMDwAAAC8DwAAQBxDR//4HIqL/AQA=");
+        var codec = new WebPCodec();
+
+        using var reader = codec.OpenFrames(data);
+        Assert.Equal(3, reader.FrameCount);
+        Assert.Equal(2, reader.LoopCount);
+        Assert.Equal(TimeSpan.FromMilliseconds(50), reader.GetFrameInfo(0).Duration);
+        Assert.Equal(TimeSpan.FromMilliseconds(90), reader.GetFrameInfo(2).Duration);
+
+        AssertPixel(reader.DecodeFrame(0), 2, 2, 255, 0, 0, 255);
+        AssertPixel(reader.DecodeFrame(1), 2, 2, 0, 255, 0, 255);
+        AssertPixel(reader.DecodeFrame(2), 2, 2, 0, 0, 255, 255);
+    }
+
+    private static Byte[] WrapExtended(Byte[] still)
+    {
+        using var body = new MemoryStream();
+        body.Write("VP8X"u8);
+        WriteLE32(body, 10);
+        body.WriteByte(0x10);
+        body.WriteByte(0);
+        body.WriteByte(0);
+        body.WriteByte(0);
+        WriteU24(body, 3);
+        WriteU24(body, 2);
+        body.Write(still, 12, still.Length - 12);
+
+        using var output = new MemoryStream();
+        output.Write("RIFF"u8);
+        WriteLE32(output, (Int32)body.Length + 4);
+        output.Write("WEBP"u8);
+        body.Position = 0;
+        body.CopyTo(output);
+
+        return output.ToArray();
+    }
+
+    private static void WriteU24(Stream stream, Int32 value)
+    {
+        stream.WriteByte((Byte)value);
+        stream.WriteByte((Byte)(value >> 8));
+        stream.WriteByte((Byte)(value >> 16));
+    }
+
+    private static void WriteLE32(Stream stream, Int32 value)
+    {
+        stream.WriteByte((Byte)value);
+        stream.WriteByte((Byte)(value >> 8));
+        stream.WriteByte((Byte)(value >> 16));
+        stream.WriteByte((Byte)(value >> 24));
+    }
+
+    private static ImageFrame CreateFrame(Int32 width, Int32 height, Byte r, Byte g, Byte b)
+    {
+        var frame = new ImageFrame(width, height, PixelFormat.Rgba32);
+        for (var y = 0; y < height; y++)
+        {
+            var row = frame.GetRowSpan(y);
+            for (var x = 0; x < width; x++)
+            {
+                var offset = x * 4;
+                row[offset] = r;
+                row[offset + 1] = g;
+                row[offset + 2] = b;
+                row[offset + 3] = 255;
+            }
+        }
+
+        return frame;
+    }
+
+    private static void AssertPixel(ImageFrame frame, Int32 x, Int32 y, Byte r, Byte g, Byte b, Byte a)
+    {
+        var row = frame.GetRowSpan(y);
+        var offset = x * 4;
+        Assert.Equal(r, row[offset]);
+        Assert.Equal(g, row[offset + 1]);
+        Assert.Equal(b, row[offset + 2]);
+        Assert.Equal(a, row[offset + 3]);
+    }
+}

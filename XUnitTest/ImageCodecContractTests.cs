@@ -1,0 +1,439 @@
+using System.Buffers;
+using System.ComponentModel;
+using System.Text;
+
+using NewLife.Imaging;
+using NewLife.Imaging.Codecs;
+using NewLife.Imaging.Processing;
+using Xunit;
+
+namespace XUnitTest;
+
+/// <summary>解码器/编码器角色契约与流式、多帧能力测试</summary>
+public class ImageCodecContractTests
+{
+    #region 角色分离
+    [Fact]
+    [DisplayName("解码器与编码器按角色分开，编码专用格式不实现解码器")]
+    public void DecoderAndEncoderAreSeparateRoles()
+    {
+        Assert.IsAssignableFrom<IImageDecoder>(new PngCodec());
+        Assert.IsAssignableFrom<IImageEncoder>(new PngCodec());
+
+        Assert.IsAssignableFrom<IImageDecoder>(new TiffCodec());
+        Assert.IsAssignableFrom<IImageEncoder>(new TiffCodec());
+        Assert.IsAssignableFrom<IImageDecoder>(new WebPCodec());
+        Assert.IsAssignableFrom<IImageEncoder>(new WebPCodec());
+    }
+
+    [Fact]
+    [DisplayName("格式识别返回实际格式而不是编解码器名称")]
+    public void DetectFormatReturnsActualFormat()
+    {
+        Assert.True(new IcoCodec().TryDetectFormat(new Byte[] { 0, 0, 1, 0 }, out var ico));
+        Assert.Equal("ICO", ico);
+        Assert.True(new IcoCodec().TryDetectFormat(new Byte[] { 0, 0, 2, 0 }, out var cur));
+        Assert.Equal("CUR", cur);
+        Assert.True(new PnmCodec().TryDetectFormat(Encoding.ASCII.GetBytes("P6\n1 1\n255\n"), out var ppm));
+        Assert.Equal("PPM", ppm);
+    }
+    #endregion
+
+    #region 流式与缓冲
+    [Fact]
+    [DisplayName("非可寻址流可异步解码 PNG")]
+    public async Task DecodeAsyncWorksOnNonSeekableStream()
+    {
+        var data = new PngCodec().Encode(TestImages.CreateGradient(7, 5));
+        using var stream = new NonSeekableStream(new MemoryStream(data));
+
+        var frame = await ImageCodecs.DecodeAsync(stream);
+
+        Assert.Equal(7, frame.Width);
+        Assert.Equal(5, frame.Height);
+    }
+
+    [Fact]
+    [DisplayName("编码可异步写入流并再次解码")]
+    public async Task EncodeAsyncRoundTripsThroughStream()
+    {
+        var frame = TestImages.CreateGradient(6, 4);
+        using var stream = new MemoryStream();
+
+        await ImageCodecs.EncodeAsync(frame, stream, "PNG");
+        stream.Position = 0;
+
+        var decoded = await ImageCodecs.DecodeAsync(stream);
+        Assert.Equal(frame.Width, decoded.Width);
+        Assert.Equal(frame.Height, decoded.Height);
+    }
+
+    [Fact]
+    [DisplayName("解码可直接写入调用方缓冲")]
+    public void DecodeIntoUsesCallerBuffer()
+    {
+        var frame = TestImages.CreateGradient(5, 3, PixelFormat.Rgba32);
+        var data = new PngCodec().Encode(frame);
+        var destination = new Byte[5 * 3 * 4];
+
+        Assert.True(ImageCodecs.DecodeInto(data, destination, 5 * 4, PixelFormat.Rgba32));
+
+        var decoded = new ImageFrame(5, 3, PixelFormat.Rgba32, 5 * 4, destination);
+        Assert.Equal(frame.GetRowSpan(0).ToArray(), decoded.GetRowSpan(0).ToArray());
+        Assert.False(ImageCodecs.DecodeInto(data, new Byte[8], 20, PixelFormat.Rgba32));
+    }
+
+    [Fact]
+    [DisplayName("VP8L WebP 可编码后解码")]
+    public void WebPEncodesAndDecodesLossless()
+    {
+        var frame = TestImages.CreateGradient(5, 4, PixelFormat.Rgba32);
+        var codec = new WebPCodec();
+        var data = codec.Encode(frame);
+        var decoded = codec.Decode(data);
+
+        Assert.Equal(frame.Width, decoded.Width);
+        Assert.Equal(frame.Height, decoded.Height);
+        Assert.Equal(frame.ToArray(), decoded.ToArray());
+    }
+
+    [Fact]
+    [DisplayName("TIFF 可解码 16 位灰度")]
+    public void TiffDecodes16BitGray()
+    {
+        const String base64 = "SUkqAAgAAAAJAAABBAABAAAABAAAAAEBBAABAAAABAAAAAIBAwABAAAAEAAAAAMBAwABAAAAAQAAAAYBAwABAAAAAQAAABEBBAABAAAAegAAABYBBAABAAAABAAAABcBBAABAAAAIAAAABwBAwABAAAAAQAAAAAAAAAAAOgD0Ae4C2QATAQ0CBwMyACwBJgIgAwsARQF/AjkDA==";
+        var frame = new TiffCodec().Decode(Convert.FromBase64String(base64));
+
+        Assert.Equal(4, frame.Width);
+        Assert.Equal(PixelFormat.Gray16, frame.Format);
+        Assert.Equal(1000, frame.Data.Span[2] | frame.Data.Span[3] << 8);
+    }
+
+    [Theory]
+    [InlineData("deflate", "SUkqAC4AAAB4nBXGMQ0AAAyEQDS9JjShtynLAQ7FkLnpbPJ+Kbn+ygNC5w+hAAoAAAEDAAEAAAAEAAAAAQEDAAEAAAAEAAAAAgEDAAMAAACsAAAAAwEDAAEAAAAIAAAABgEDAAEAAAACAAAAEQEEAAEAAAAIAAAAFQEDAAEAAAADAAAAFgEDAAEAAAAEAAAAFwEEAAEAAAAlAAAAHAEDAAEAAAABAAAAAAAAAAgACAAIAA==")]
+    [InlineData("lzw", "SUkqACwAAACAAAAGQZQMyQNLQMADKCQyCGRLQyDQ4yRVLRUARcZReIRCLwEKAAABAwABAAAABAAAAAEBAwABAAAABAAAAAIBAwADAAAAqgAAAAMBAwABAAAABQAAAAYBAwABAAAAAgAAABEBBAABAAAACAAAABUBAwABAAAAAwAAABYBAwABAAAABAAAABcBBAABAAAAJAAAABwBAwABAAAAAQAAAAAAAAAIAAgACAA=")]
+    [InlineData("packbits", "SUkqADwAAAD/AAlkMgBkZABklgBkAgAyZP8y/2QEMmSWMmQDAGRkMvxkAJb/ZAsAlmQylmRklmSWlmQACgAAAQMAAQAAAAQAAAABAQMAAQAAAAQAAAACAQMAAwAAALoAAAADAQMAAQAAAAWAAAAGAQMAAQAAAAIAAAARAQQAAQAAAAgAAAAVAQMAAQAAAAMAAAAWAQMAAQAAAAQAAAAXAQQAAQAAADMAAAAcAQMAAQAAAAEAAAAAAAAACAAIAAgA")]
+    [DisplayName("TIFF 可解码 Deflate/LZW/PackBits 压缩")]
+    public void TiffDecodesCompressed(String compression, String base64)
+    {
+        var frame = new TiffCodec().Decode(Convert.FromBase64String(base64));
+
+        Assert.Equal(4, frame.Width);
+        Assert.Equal(4, frame.Height);
+        Assert.Equal(PixelFormat.Rgb24, frame.Format);
+        Assert.True(frame.Data.Length > 0, compression);
+    }
+
+    [Fact]
+    [DisplayName("JPEG 可解码 Adobe CMYK 四分量")]
+    public void JpegDecodesAdobeCmyk()
+    {
+        const String base64 = "/9j/7gAOQWRvYmUAZAAAAAAA/9sAQwADAgIDAgIDAwMDBAMDBAUIBQUEBAUKBwcGCAwKDAwLCgsLDQ4SEA0OEQ4LCxAWEBETFBUVFQwPFxgWFBgSFBUU/8AAFAgABAAEBEMRAE0RAFkRAEsRAP/EAB8AAAEFAQEBAQEBAAAAAAAAAAABAgMEBQYHCAkKC//EALUQAAIBAwMCBAMFBQQEAAABfQECAwAEEQUSITFBBhNRYQcicRQygZGhCCNCscEVUtHwJDNicoIJChYXGBkaJSYnKCkqNDU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6g4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2drh4uPk5ebn6Onq8fLz9PX29/j5+v/aAA4EQwBNAFkASwAAPwD2P9pL/krOq/h/M17H/wANJeO/+gr+h/xplfftf//Z";
+        var frame = new JpegCodec().Decode(Convert.FromBase64String(base64));
+
+        Assert.Equal(4, frame.Width);
+        Assert.Equal(4, frame.Height);
+        Assert.Equal(PixelFormat.Rgb24, frame.Format);
+    }
+
+    [Fact]
+    [DisplayName("PNG 可编码 16 位像素格式")]
+    public void PngEncodes16BitFormats()
+    {
+        var frame = new ImageFrame(2, 2, PixelFormat.Rgba64);
+        for (var i = 0; i < frame.Data.Length; i++) frame.Data.Span[i] = (Byte)(i * 7 + 1);
+        var data = new PngCodec().Encode(frame);
+
+        Assert.Equal(16, data[24]);
+        Assert.Equal(6, data[25]);
+        var decoded = new PngCodec().Decode(data, new ImageDecodeOptions { Format = PixelFormat.Rgba64 });
+        Assert.Equal(PixelFormat.Rgba64, decoded.Format);
+        Assert.Equal(frame.ToArray(), decoded.ToArray());
+    }
+
+    [Fact]
+    [DisplayName("编解码选项可报告进度")]
+    public void OptionsReportProgress()
+    {
+        var data = new PngCodec().Encode(TestImages.CreateGradient(4, 4));
+        var decodeProgress = new CaptureProgress();
+        ImageCodecs.Decode(data, new ImageDecodeOptions { Progress = decodeProgress });
+        Assert.Equal(2, decodeProgress.Values.Count);
+        Assert.Equal("decode", decodeProgress.Values[^1].Stage);
+
+        var encodeProgress = new CaptureProgress();
+        ImageCodecs.Encode(TestImages.CreateGradient(4, 4), "PNG", new ImageEncodeOptions { Progress = encodeProgress });
+        Assert.Equal(2, encodeProgress.Values.Count);
+        Assert.Equal("encode", encodeProgress.Values[^1].Stage);
+    }
+
+    [Fact]
+    [DisplayName("16 位、浮点与 CMYK 像素格式可相互转换")]
+    public void WidePixelFormatsConvert()
+    {
+        var rgba = TestImages.CreateGradient(4, 3, PixelFormat.Rgba32);
+
+        var rgba64 = ImageProcessor.Convert(rgba, PixelFormat.Rgba64);
+        Assert.Equal(PixelFormat.Rgba64, rgba64.Format);
+        Assert.Equal(8, rgba64.Format.GetBytesPerPixel());
+        Assert.Equal(rgba.ToArray(), ImageProcessor.Convert(rgba64, PixelFormat.Rgba32).ToArray());
+
+        var floats = ImageProcessor.Convert(rgba, PixelFormat.RgbaFloat32);
+        Assert.Equal(PixelFormat.RgbaFloat32, floats.Format);
+        Assert.Equal(16, floats.Format.GetBytesPerPixel());
+        Assert.Equal(rgba.ToArray(), ImageProcessor.Convert(floats, PixelFormat.Rgba32).ToArray());
+
+        var cmyk = ImageProcessor.Convert(rgba, PixelFormat.Cmyk32);
+        Assert.Equal(PixelFormat.Cmyk32, cmyk.Format);
+        Assert.Equal(rgba.Width, ImageProcessor.Convert(cmyk, PixelFormat.Rgba32).Width);
+    }
+
+    [Fact]
+    [DisplayName("解码选项可限制最大像素数")]
+    public void DecodeOptionsEnforceMaxPixels()
+    {
+        var data = new PngCodec().Encode(TestImages.CreateGradient(8, 8));
+
+        Assert.Throws<InvalidDataException>(() => ImageCodecs.Decode(data, new ImageDecodeOptions { MaxPixels = 16 }));
+        Assert.True(ImageCodecs.TryDecode(data, out _, PixelFormat.Rgba32));
+    }
+
+    [Fact]
+    [DisplayName("PNG/JPEG 可写入并读回 EXIF/XMP/IPTC/ICC 原始块")]
+    public void MetadataRoundTripsRawBlocks()
+    {
+        var frame = TestImages.CreateGradient(4, 3);
+        var metadata = new ImageMetadata
+        {
+            DpiX = 96,
+            DpiY = 96,
+            Comment = "metadata-comment",
+            Exif = [1, 2, 3, 4],
+            Xmp = Encoding.UTF8.GetBytes("<xmp/>"),
+            Iptc = [5, 6, 7],
+            IccProfile = [8, 9, 10, 11],
+        };
+
+        var png = ImageCodecs.Encode(frame, "PNG", new PngEncodeOptions { Metadata = metadata });
+        Assert.True(new PngCodec().TryReadMetadata(png, out var pngMeta));
+        Assert.Equal(metadata.Exif, pngMeta.Exif);
+        Assert.Equal(metadata.Xmp, pngMeta.Xmp);
+        Assert.Equal(metadata.IccProfile, pngMeta.IccProfile);
+        Assert.Equal(metadata.Comment, pngMeta.Text["Comment"]);
+
+        var jpeg = ImageCodecs.Encode(frame, "JPEG", new JpegEncodeOptions { Metadata = metadata });
+        Assert.True(new JpegCodec().TryReadMetadata(jpeg, out var jpegMeta));
+        Assert.Equal(metadata.Exif, jpegMeta.Exif);
+        Assert.Equal(metadata.Xmp, jpegMeta.Xmp);
+        Assert.Equal(metadata.Iptc, jpegMeta.Iptc);
+        Assert.Equal(metadata.IccProfile, jpegMeta.IccProfile);
+        Assert.Equal(metadata.Comment, jpegMeta.Comment);
+    }
+
+    [Fact]
+    [DisplayName("异步读取文件头与元数据")]
+    public async Task ReadInfoAndMetadataAsync()
+    {
+        var png = new PngCodec().Encode(TestImages.CreateGradient(3, 2));
+        using var pngStream = new NonSeekableStream(new MemoryStream(png));
+        var info = await ImageCodecs.ReadInfoAsync(pngStream);
+        Assert.NotNull(info);
+        Assert.Equal(3, info.Width);
+
+        var jpeg = new JpegCodec().Encode(TestImages.CreateGradient(3, 2));
+        using var jpegStream = new NonSeekableStream(new MemoryStream(jpeg));
+        var metadata = await ImageCodecs.ReadMetadataAsync(jpegStream);
+        Assert.NotNull(metadata);
+    }
+    #endregion
+
+    #region 多帧与注册表
+    [Fact]
+    [DisplayName("GIF 多帧读取器可枚举帧信息、解码帧与读取行")]
+    public void GifFrameReaderExposesFrames()
+    {
+        var codec = new GifCodec();
+        var frames = new[]
+        {
+            TestImages.CreateGradient(4, 4, PixelFormat.Rgba32, 1),
+            TestImages.CreateGradient(4, 4, PixelFormat.Rgba32, 2),
+            TestImages.CreateGradient(4, 4, PixelFormat.Rgba32, 3),
+        };
+        var data = codec.EncodeAnimation(frames, 80, 2);
+
+        using var reader = codec.OpenFrames(data);
+        Assert.Equal(3, reader.FrameCount);
+        Assert.Equal(2, reader.LoopCount);
+        Assert.Equal(4, reader.GetFrameInfo(1).Width);
+        Assert.Equal(80, reader.GetFrameInfo(1).Duration!.Value.TotalMilliseconds);
+        Assert.Equal(4, reader.DecodeFrame(2).Height);
+
+        var rows = new Byte[4 * 4 * 4];
+        Assert.Equal(4, reader.ReadRows(rows, 4));
+        Assert.Equal(0, reader.ReadRows(rows, 4));
+    }
+
+    [Fact]
+    [DisplayName("GIF 多帧写入器支持逐帧延时与循环次数")]
+    public void GifFrameWriterAcceptsPerFrameOptions()
+    {
+        var codec = new GifCodec();
+        var frame = TestImages.CreateGradient(4, 4, PixelFormat.Rgba32);
+        var buffer = new ArrayBufferWriter<Byte>();
+
+        using (var writer = codec.CreateWriter(buffer, new GifEncodeOptions { LoopCount = 3 }))
+        {
+            writer.BeginFrame(4, 4, PixelFormat.Rgba32, new ImageFrameEncodeOptions { Duration = TimeSpan.FromMilliseconds(50) });
+            writer.WriteRows(frame.GetPixelSpan(), 4, frame.Stride);
+            writer.CommitFrame();
+            writer.Commit();
+        }
+
+        using var reader = codec.OpenFrames(buffer.WrittenMemory);
+        Assert.Equal(1, reader.FrameCount);
+        Assert.Equal(3, reader.LoopCount);
+        Assert.Equal(50, reader.GetFrameInfo(0).Duration!.Value.TotalMilliseconds);
+    }
+
+    [Fact]
+    [DisplayName("GIF 多帧可异步写入流并从非可寻址流打开")]
+    public async Task GifFramesAsyncRoundTrip()
+    {
+        var codec = new GifCodec();
+        var frames = new[]
+        {
+            TestImages.CreateGradient(4, 4, PixelFormat.Rgba32, 1),
+            TestImages.CreateGradient(4, 4, PixelFormat.Rgba32, 2),
+        };
+        using var stream = new MemoryStream();
+
+        await codec.EncodeFramesAsync(frames, stream);
+        stream.Position = 0;
+
+        using var reader = await codec.OpenFramesAsync(new NonSeekableStream(stream));
+        Assert.Equal(2, reader.FrameCount);
+    }
+
+    [Fact]
+    [DisplayName("静态入口可编码多帧并通过多帧读取器打开")]
+    public void ImageCodecsFacadeSupportsFrames()
+    {
+        var frames = new[]
+        {
+            TestImages.CreateGradient(3, 3, PixelFormat.Rgba32, 1),
+            TestImages.CreateGradient(3, 3, PixelFormat.Rgba32, 2),
+        };
+
+        var data = ImageCodecs.Encode(frames, "GIF");
+        using var reader = ImageCodecs.OpenFrames(data);
+        Assert.Equal(2, reader.FrameCount);
+    }
+
+    [Fact]
+    [DisplayName("TIFF 可解码自身输出并读写多页")]
+    public void TiffSupportsRoundTripAndPages()
+    {
+        var codec = new TiffCodec();
+        var frame = TestImages.CreateGradient(7, 5);
+        var data = codec.Encode(frame);
+        var decoded = codec.Decode(data);
+        Assert.Equal(frame.Width, decoded.Width);
+        Assert.Equal(frame.Height, decoded.Height);
+
+        var frames = new[]
+        {
+            TestImages.CreateGradient(8, 6, PixelFormat.Rgb24, 1),
+            TestImages.CreateGradient(12, 9, PixelFormat.Rgb24, 2),
+        };
+        var pages = ImageCodecs.Encode(frames, "TIFF");
+        using var reader = ImageCodecs.OpenFrames(pages);
+        Assert.Equal(2, reader.FrameCount);
+        Assert.Equal(8, reader.DecodeFrame(0).Width);
+        Assert.Equal(12, reader.DecodeFrame(1).Width);
+    }
+
+    [Fact]
+    [DisplayName("ICO 多尺寸条目可读写并按最大尺寸解码")]
+    public void IcoSupportsMultipleEntries()
+    {
+        var frames = new[]
+        {
+            TestImages.CreateGradient(16, 16, PixelFormat.Rgba32, 1),
+            TestImages.CreateGradient(32, 32, PixelFormat.Rgba32, 2),
+        };
+
+        var data = ImageCodecs.Encode(frames, "ICO");
+        using var reader = ImageCodecs.OpenFrames(data);
+        Assert.Equal(2, reader.FrameCount);
+        Assert.Equal(16, reader.DecodeFrame(0).Width);
+        Assert.Equal(32, reader.DecodeFrame(1).Width);
+        Assert.Equal(32, ImageCodecs.Decode(data).Width);
+    }
+
+    [Fact]
+    [DisplayName("注册表按角色查找解码器与编码器")]
+    public void RegistrySeparatesDecodersAndEncoders()
+    {
+        var registry = new ImageCodecRegistry();
+        var encoder = new EncoderOnlyCodec();
+        registry.RegisterEncoder(encoder);
+
+        Assert.Same(encoder, registry.FindEncoder("enc"));
+        Assert.Null(registry.FindDecoder("enc"));
+        Assert.Null(registry.FindDecoder(new Byte[] { 1, 2, 3 }));
+        Assert.Contains(encoder, registry.Encoders);
+        Assert.Empty(registry.Decoders);
+    }
+    #endregion
+
+    private sealed class CaptureProgress : IProgress<ImageProgress>
+    {
+        public List<ImageProgress> Values { get; } = [];
+
+        public void Report(ImageProgress value) => Values.Add(value);
+    }
+
+    private sealed class EncoderOnlyCodec : ImageEncoder
+    {
+        public override String Name => "ENC";
+
+        public override IReadOnlyList<String> Extensions { get; } = ["enc"];
+
+        public override void Encode(ImageFrame frame, IBufferWriter<Byte> writer, ImageEncodeOptions options = null)
+        {
+        }
+    }
+
+    private sealed class NonSeekableStream : Stream
+    {
+        private readonly Stream _inner;
+
+        public NonSeekableStream(Stream inner) => _inner = inner;
+
+        public override Boolean CanRead => _inner.CanRead;
+
+        public override Boolean CanSeek => false;
+
+        public override Boolean CanWrite => false;
+
+        public override Int64 Length => throw new NotSupportedException();
+
+        public override Int64 Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override void Flush() => _inner.Flush();
+
+        public override Int32 Read(Byte[] buffer, Int32 offset, Int32 count) => _inner.Read(buffer, offset, count);
+
+        public override Task<Int32> ReadAsync(Byte[] buffer, Int32 offset, Int32 count, CancellationToken cancellationToken) => _inner.ReadAsync(buffer, offset, count, cancellationToken);
+
+        public override Int64 Seek(Int64 offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(Int64 value) => throw new NotSupportedException();
+
+        public override void Write(Byte[] buffer, Int32 offset, Int32 count) => throw new NotSupportedException();
+    }
+}

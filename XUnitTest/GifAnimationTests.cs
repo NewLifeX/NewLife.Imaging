@@ -1,0 +1,153 @@
+using System;
+using System.ComponentModel;
+using System.Collections.Generic;
+using NewLife.Imaging;
+using NewLife.Imaging.Codecs;
+using NewLife.Imaging.Codecs.Gif;
+using NewLife.Imaging.Drawing;
+using NewLife.Imaging.Processing;
+using Xunit;
+
+namespace XUnitTest;
+
+/// <summary>GIF 动画编码与文字背景色测试</summary>
+public class GifAnimationTests
+{
+    #region GIF 动画编码
+    [Fact]
+    [DisplayName("EncodeAnimation_两帧_可被解码为两帧")]
+    public void EncodeAnimation_TwoFrames_DecodesBoth()
+    {
+        var first = TestImages.CreateSolid(8, 8, PixelFormat.Rgb24, 255, 0, 0);
+        var second = TestImages.CreateSolid(8, 8, PixelFormat.Rgb24, 0, 0, 255);
+
+        var codec = new GifCodec();
+        var data = codec.EncodeAnimation([first, second], 120, 0);
+
+        var frames = GifDecoder.DecodeFrames(data);
+        Assert.Equal(2, frames.Count);
+        Assert.Equal(8, frames[0].Width);
+        // 第一帧应为红色，第二帧为蓝色
+        var firstPixel = frames[0].GetPixelSpan();
+        Assert.True(firstPixel[0] > 200 && firstPixel[2] < 40);
+        var secondPixel = frames[1].GetPixelSpan();
+        Assert.True(secondPixel[2] > 200 && secondPixel[0] < 40);
+    }
+
+    [Fact]
+    [DisplayName("EncodeAnimation_元数据含帧延时与循环次数")]
+    public void EncodeAnimation_MetadataCarriesDelayAndLoop()
+    {
+        var frames = new List<ImageFrame>
+        {
+            TestImages.CreateSolid(4, 4, PixelFormat.Rgb24, 10, 10, 10),
+            TestImages.CreateSolid(4, 4, PixelFormat.Rgb24, 20, 20, 20),
+            TestImages.CreateSolid(4, 4, PixelFormat.Rgb24, 30, 30, 30),
+        };
+
+        var data = new GifCodec().EncodeAnimation(frames, 250, 3);
+        var ok = new GifCodec().TryReadMetadata(data, out var metadata);
+
+        Assert.True(ok);
+        Assert.Equal(3, metadata.FrameCount);
+        Assert.Equal(3, metadata.FrameDelays.Length);
+        Assert.All(metadata.FrameDelays, delay => Assert.Equal(250, delay));
+        Assert.Equal(3, metadata.LoopCount);
+    }
+
+    [Fact]
+    [DisplayName("EncodeAnimation_尺寸不一致_抛出异常")]
+    public void EncodeAnimation_MismatchedSizes_Throws()
+    {
+        var codec = new GifCodec();
+        var a = TestImages.CreateSolid(4, 4, PixelFormat.Rgb24, 0, 0, 0);
+        var b = TestImages.CreateSolid(5, 4, PixelFormat.Rgb24, 0, 0, 0);
+
+        Assert.Throws<ArgumentException>(() => codec.EncodeAnimation([a, b]));
+    }
+
+    [Fact]
+    [DisplayName("EncodeAnimation_空帧序列_抛出异常")]
+    public void EncodeAnimation_EmptyFrames_Throws()
+    {
+        var codec = new GifCodec();
+
+        Assert.Throws<ArgumentException>(() => codec.EncodeAnimation([]));
+    }
+
+    [Fact]
+    [DisplayName("EncodeAnimation_延时为负_抛出异常")]
+    public void EncodeAnimation_NegativeDelay_Throws()
+    {
+        var codec = new GifCodec();
+        var frame = TestImages.CreateSolid(4, 4, PixelFormat.Rgb24, 0, 0, 0);
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => codec.EncodeAnimation([frame], -1, 0));
+    }
+
+    [Fact]
+    [DisplayName("EncodeAnimation_以NETSCAPE标识开头")]
+    public void EncodeAnimation_ContainsNetscapeLoop()
+    {
+        var frame = TestImages.CreateSolid(4, 4, PixelFormat.Rgb24, 0, 0, 0);
+
+        var data = new GifCodec().EncodeAnimation([frame], 100, 0);
+
+        Assert.Equal((Byte)'G', data[0]);
+        var text = System.Text.Encoding.ASCII.GetString(data, 0, Math.Min(40, data.Length));
+        Assert.Contains("NETSCAPE2.0", text);
+    }
+    #endregion
+
+    #region 文字背景色
+    [Fact]
+    [DisplayName("DrawText_带背景色_字符格被填充")]
+    public void DrawText_WithBackground_FillsCells()
+    {
+        var canvas = new ImageCanvas(TestImages.CreateSolid(64, 16, PixelFormat.Rgb24, 0, 0, 0));
+
+        canvas.DrawText("AB", 0, 0, ImageColor.FromRgb(255, 255, 255), 1, ImageColor.FromRgb(0, 0, 255));
+
+        // 字符格内的空白处应为背景色
+        Assert.Equal(255, canvas.GetPixel(1, 7).B);
+        Assert.Equal(0, canvas.GetPixel(1, 7).R);
+        // 字符格之外保持原样
+        Assert.Equal(0, canvas.GetPixel(40, 8).B);
+    }
+
+    [Fact]
+    [DisplayName("DrawText_不带背景色_空白处保持透明")]
+    public void DrawText_WithoutBackground_KeepsPixels()
+    {
+        var canvas = new ImageCanvas(TestImages.CreateSolid(32, 16, PixelFormat.Rgb24, 0, 0, 0));
+
+        canvas.DrawText("A", 0, 0, ImageColor.White);
+
+        Assert.Equal(0, canvas.GetPixel(7, 7).R);
+    }
+
+    [Fact]
+    [DisplayName("DrawText_带背景色_返回占用尺寸")]
+    public void DrawText_WithBackground_ReturnsSize()
+    {
+        var canvas = new ImageCanvas(TestImages.CreateSolid(64, 32, PixelFormat.Rgb24, 0, 0, 0));
+
+        var size = canvas.DrawText("AB\nC", 0, 0, ImageColor.White, 2, ImageColor.Black);
+
+        Assert.Equal(32, size.Width);
+        Assert.Equal(32, size.Height);
+    }
+
+    [Fact]
+    [DisplayName("DrawText_受裁剪区约束")]
+    public void DrawText_RespectsClip()
+    {
+        var canvas = new ImageCanvas(TestImages.CreateSolid(64, 16, PixelFormat.Rgb24, 0, 0, 0));
+
+        canvas.SetClip(0, 0, 8, 16);
+        canvas.DrawText("AB", 0, 0, ImageColor.White, 1, ImageColor.FromRgb(0, 255, 0));
+
+        Assert.Equal(0, canvas.GetPixel(12, 4).G);
+    }
+    #endregion
+}

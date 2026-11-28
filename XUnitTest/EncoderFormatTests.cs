@@ -1,0 +1,324 @@
+using System.Buffers;
+using System.ComponentModel;
+using System.Text;
+using NewLife.Imaging;
+using NewLife.Imaging.Codecs;
+using Xunit;
+
+namespace XUnitTest;
+
+/// <summary>各编码器输出结构与像素结果单元测试</summary>
+public class EncoderFormatTests
+{
+    #region PNG
+    [Theory]
+    [InlineData(PixelFormat.Gray8, 0)]
+    [InlineData(PixelFormat.Rgb24, 2)]
+    [InlineData(PixelFormat.Bgr24, 2)]
+    [InlineData(PixelFormat.Rgba32, 6)]
+    [InlineData(PixelFormat.Bgra32, 6)]
+    [DisplayName("PNG 按像素格式选择颜色类型并保持像素")]
+    public void PngEncodeMatchesPixelFormat(PixelFormat format, Int32 colorType)
+    {
+        var frame = TestImages.CreateGradient(9, 5, format);
+        var data = new PngCodec().Encode(frame);
+
+        Assert.Equal(8, data[24]);
+        Assert.Equal(colorType, data[25]);
+
+        var decoded = new PngCodec().Decode(data);
+        Assert.Equal(frame.Width, decoded.Width);
+        Assert.Equal(frame.Height, decoded.Height);
+        Assert.Equal(TestImages.ToRgba32(frame), TestImages.ToRgba32(decoded));
+    }
+    #endregion
+
+    #region BMP
+    [Fact]
+    [DisplayName("BMP 按 4 字节对齐补齐行尾且自底向上存放")]
+    public void BmpEncodePadsRowsAndWritesBottomUp()
+    {
+        var frame = TestImages.CreateGradient(5, 3);
+        var data = new BmpCodec().Encode(frame);
+        var rowSize = (5 * 3 + 3) & ~3;
+
+        Assert.Equal(54 + rowSize * 3, data.Length);
+        for (var y = 0; y < 3; y++)
+        {
+            for (var i = 15; i < rowSize; i++) Assert.Equal(0, data[54 + y * rowSize + i]);
+        }
+
+        // 文件中第一行像素数据来自图像最后一行，且为 BGR 顺序
+        var rgb = TestImages.ToRgb24(frame);
+        var source = rgb.AsSpan((3 - 1) * 5 * 3, 5 * 3);
+        for (var x = 0; x < 5; x++)
+        {
+            Assert.Equal(source[x * 3 + 2], data[54 + x * 3]);
+            Assert.Equal(source[x * 3 + 1], data[54 + x * 3 + 1]);
+            Assert.Equal(source[x * 3], data[54 + x * 3 + 2]);
+        }
+    }
+
+    [Theory]
+    [InlineData(PixelFormat.Gray8)]
+    [InlineData(PixelFormat.Rgb24)]
+    [InlineData(PixelFormat.Bgr24)]
+    [InlineData(PixelFormat.Rgba32)]
+    [InlineData(PixelFormat.Bgra32)]
+    [DisplayName("BMP 编码后解码还原为 RGB")]
+    public void BmpRoundTripAllFormats(PixelFormat format)
+    {
+        var frame = TestImages.CreateGradient(7, 5, format);
+        var decoded = new BmpCodec().Decode(new BmpCodec().Encode(frame));
+
+        Assert.Equal(PixelFormat.Rgb24, decoded.Format);
+        Assert.Equal(TestImages.ToRgb24(frame), decoded.ToArray());
+    }
+    #endregion
+
+    #region TIFF
+    [Fact]
+    [DisplayName("TIFF 写入条带偏移、字节数与 RGB 载荷")]
+    public void TiffWritesStripTagsAndPayload()
+    {
+        var frame = TestImages.CreateGradient(5, 3);
+        var data = new TiffCodec().Encode(frame);
+
+        Assert.Equal(122 + 45 + 6, data.Length);
+        Assert.Equal(9, BitConverter.ToInt16(data, 8));
+
+        var stripOffset = FindTiffTag(data, 273);
+        var stripLength = FindTiffTag(data, 279);
+
+        Assert.Equal(122, stripOffset);
+        Assert.Equal(45, stripLength);
+        Assert.Equal(TestImages.ToRgb24(frame), data[stripOffset..(stripOffset + stripLength)]);
+        Assert.Equal(8, BitConverter.ToInt16(data, stripOffset + stripLength));
+        Assert.Equal(8, BitConverter.ToInt16(data, stripOffset + stripLength + 2));
+        Assert.Equal(8, BitConverter.ToInt16(data, stripOffset + stripLength + 4));
+    }
+
+    private static Int32 FindTiffTag(Byte[] data, Int32 tag)
+    {
+        var count = BitConverter.ToInt16(data, 8);
+        for (var i = 0; i < count; i++)
+        {
+            var offset = 10 + i * 12;
+            if (BitConverter.ToInt16(data, offset) == tag) return BitConverter.ToInt32(data, offset + 8);
+        }
+
+        throw new InvalidOperationException($"TIFF tag {tag} not found.");
+    }
+    #endregion
+
+    #region QOI
+    [Fact]
+    [DisplayName("QOI 不透明图使用三通道，带 Alpha 图使用四通道并保持像素")]
+    public void QoiChannelCountFollowsAlpha()
+    {
+        var opaque = new QoiCodec().Encode(TestImages.CreateGradient(4, 4));
+        Assert.Equal(3, opaque[12]);
+
+        var alpha = TestImages.CreateSolid(4, 4, PixelFormat.Rgba32, 10, 20, 30, 128);
+        var data = new QoiCodec().Encode(alpha);
+        Assert.Equal(4, data[12]);
+
+        var decoded = new QoiCodec().Decode(data);
+        Assert.Equal(TestImages.ToRgba32(alpha), TestImages.ToRgba32(decoded));
+    }
+
+    [Fact]
+    [DisplayName("QOI 纯色图用 RUN 操作压缩")]
+    public void QoiRunLengthCompressesSolidColor()
+    {
+        var frame = TestImages.CreateSolid(100, 1, PixelFormat.Rgba32, 1, 2, 3, 255);
+        var data = new QoiCodec().Encode(frame);
+
+        Assert.True(data.Length < 40);
+
+        var decoded = new QoiCodec().Decode(data);
+        Assert.Equal(TestImages.ToRgba32(frame), TestImages.ToRgba32(decoded));
+    }
+    #endregion
+
+    #region PNM
+    [Fact]
+    [DisplayName("PNM 彩色输出 P6 头与 RGB 载荷")]
+    public void PnmWritesP6HeaderAndPayload()
+    {
+        var frame = TestImages.CreateGradient(3, 2);
+        var data = new PnmCodec().Encode(frame);
+        var header = Encoding.ASCII.GetBytes("P6\n3 2\n255\n");
+
+        Assert.Equal(header, data[..header.Length]);
+        Assert.Equal(TestImages.ToRgb24(frame), data[header.Length..]);
+    }
+
+    [Fact]
+    [DisplayName("PNM 灰度输出 P5 头与灰度载荷")]
+    public void PnmWritesP5HeaderAndPayload()
+    {
+        var frame = TestImages.CreateGradient(3, 2, PixelFormat.Gray8);
+        var data = new PnmCodec().Encode(frame);
+        var header = Encoding.ASCII.GetBytes("P5\n3 2\n255\n");
+
+        Assert.Equal(header, data[..header.Length]);
+        Assert.Equal(frame.ToArray(), data[header.Length..]);
+    }
+    #endregion
+
+    #region GIF
+    [Fact]
+    [DisplayName("GIF 对超过 256 色的图像量化后色差在可接受范围")]
+    public void GifQuantizesManyColors()
+    {
+        var frame = TestImages.CreateNoise(64, 64);
+        var codec = new GifCodec();
+        var data = codec.Encode(frame);
+        var decoded = codec.Decode(data);
+
+        Assert.Equal(frame.Width, decoded.Width);
+        Assert.Equal(frame.Height, decoded.Height);
+
+        var expected = TestImages.ToRgba32(frame);
+        var actual = TestImages.ToRgba32(decoded);
+        var total = 0L;
+        var max = 0;
+        for (var i = 0; i < expected.Length; i += 4)
+        {
+            for (var c = 0; c < 3; c++)
+            {
+                var diff = Math.Abs(expected[i + c] - actual[i + c]);
+                total += diff;
+                if (diff > max) max = diff;
+            }
+        }
+
+        var count = expected.Length / 4 * 3;
+        Assert.InRange(total / (Double)count, 0, 24);
+        Assert.InRange(max, 0, 128);
+    }
+
+    [Fact]
+    [DisplayName("GIF 量化结果确定且大图可正常解码")]
+    public void GifQuantizationIsDeterministicAndHandlesLargeImage()
+    {
+        var frame = TestImages.CreateNoise(200, 200);
+        var codec = new GifCodec();
+
+        var first = codec.Encode(frame);
+        var second = codec.Encode(frame);
+
+        Assert.Equal(first, second);
+        Assert.True(first.Length < 200 * 200 * 2);
+
+        var decoded = codec.Decode(first);
+        Assert.Equal(200, decoded.Width);
+        Assert.Equal(200, decoded.Height);
+    }
+    #endregion
+
+    #region JPEG 与 WebP
+    [Theory]
+    [InlineData(90, 0x22)]
+    [InlineData(95, 0x11)]
+    [DisplayName("JPEG 质量决定色度采样因子")]
+    public void JpegQualitySelectsChromaSubsampling(Int32 quality, Byte ySampling)
+    {
+        var data = new JpegCodec().Encode(TestImages.CreateGradient(16, 16), quality);
+        var sampling = ReadSofSampling(data);
+
+        Assert.Equal(3, sampling.Length);
+        Assert.Equal(ySampling, sampling[0]);
+        Assert.Equal(0x11, sampling[1]);
+        Assert.Equal(0x11, sampling[2]);
+    }
+
+    [Fact]
+    [DisplayName("JPEG 灰度图只写亮度分量")]
+    public void JpegGrayUsesSingleComponent()
+    {
+        var data = new JpegCodec().Encode(TestImages.CreateGradient(16, 16, PixelFormat.Gray8), 90);
+        var sampling = ReadSofSampling(data);
+
+        Assert.Single(sampling);
+        Assert.Equal(0x11, sampling[0]);
+    }
+
+    [Fact]
+    [DisplayName("JPEG 非 8 倍数尺寸可正常往返")]
+    public void JpegHandlesOddDimensions()
+    {
+        var frame = TestImages.CreateGradient(17, 9);
+        var decoded = new JpegCodec().Decode(new JpegCodec().Encode(frame, 95));
+
+        Assert.Equal(17, decoded.Width);
+        Assert.Equal(9, decoded.Height);
+    }
+
+    private static Byte[] ReadSofSampling(Byte[] data)
+    {
+        var index = 2;
+        while (index + 4 <= data.Length)
+        {
+            if (data[index] != 0xFF)
+            {
+                index++;
+                continue;
+            }
+
+            var marker = data[index + 1];
+            if (marker is 0xC0 or 0xC1 or 0xC2)
+            {
+                var count = data[index + 9];
+                var sampling = new Byte[count];
+                for (var c = 0; c < count; c++) sampling[c] = data[index + 10 + c * 3 + 1];
+
+                return sampling;
+            }
+
+            var length = data[index + 2] << 8 | data[index + 3];
+            index += 2 + length;
+        }
+
+        return [];
+    }
+
+    [Fact]
+    [DisplayName("WebP 输出合法的 RIFF 容器与 VP8L 块")]
+    public void WebPWritesRiffContainer()
+    {
+        var data = new WebPCodec().Encode(TestImages.CreateGradient(6, 4));
+
+        Assert.Equal("RIFF", Encoding.ASCII.GetString(data, 0, 4));
+        Assert.Equal("WEBP", Encoding.ASCII.GetString(data, 8, 4));
+        Assert.Equal("VP8L", Encoding.ASCII.GetString(data, 12, 4));
+        Assert.Equal(data.Length - 8, BitConverter.ToInt32(data, 4));
+
+        var chunkSize = BitConverter.ToInt32(data, 16);
+        Assert.Equal(data.Length - 20 - (chunkSize & 1), chunkSize);
+        Assert.Equal(0x2F, data[20]);
+    }
+    #endregion
+
+    #region 参数校验
+    [Fact]
+    [DisplayName("所有内置编码器都拒绝空图像帧与空写入器")]
+    public void EncodersRejectNullArguments()
+    {
+        IImageEncoder[] codecs = [new PngCodec(), new JpegCodec(), new GifCodec(), new BmpCodec(), new TiffCodec(), new WebPCodec(), new QoiCodec(), new PnmCodec()];
+        var frame = TestImages.CreateGradient(2, 2);
+
+        foreach (var codec in codecs)
+        {
+            Assert.Throws<ArgumentNullException>(() => codec.Encode(null));
+
+            using var writer = new CodecBufferWriter();
+            Assert.Throws<ArgumentNullException>(() => codec.Encode(null, writer));
+            Assert.Throws<ArgumentNullException>(() => codec.Encode(frame, (IBufferWriter<Byte>)null));
+        }
+
+        Assert.Throws<ArgumentNullException>(() => new IcoCodec().Encode(null));
+    }
+    #endregion
+}

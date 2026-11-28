@@ -1,0 +1,210 @@
+using System.ComponentModel;
+using System.Text;
+using NewLife.Imaging;
+using NewLife.Imaging.Codecs;
+using SixLabors.ImageSharp.PixelFormats;
+using Xunit;
+
+namespace XUnitTest;
+
+/// <summary>EXIF/IPTC 标签模型单元测试</summary>
+public class MetadataProfileTests
+{
+    [Fact]
+    [DisplayName("EXIF 解析常用相机、曝光、时间与方向标签")]
+    public void ExifProfileReadsCommonTags()
+    {
+        var metadata = new ImageMetadata { Exif = CreateExif() };
+
+        var exif = metadata.ExifProfile;
+        Assert.NotNull(exif);
+        Assert.Equal("Canon", exif.Make);
+        Assert.Equal(6, exif.Orientation);
+        Assert.Equal(0.01, exif.ExposureTime!.Value, 6);
+        Assert.Equal(new DateTime(2024, 5, 6, 7, 8, 9), exif.DateTimeOriginal);
+        Assert.True(exif.Tags.ContainsKey(0x010F));
+    }
+
+    [Fact]
+    [DisplayName("IPTC 解析说明、关键词与 XMP 文本")]
+    public void IptcProfileReadsCommonTags()
+    {
+        var metadata = new ImageMetadata
+        {
+            Iptc = CreateIptc(),
+            Xmp = Encoding.UTF8.GetBytes("<xmp/>"),
+        };
+
+        var iptc = metadata.IptcProfile;
+        Assert.NotNull(iptc);
+        Assert.Equal("Hello", iptc.Caption);
+        Assert.Equal(["one", "two"], iptc.Keywords);
+        Assert.Equal(3, iptc.Entries.Count);
+        Assert.Equal("<xmp/>", metadata.XmpText);
+    }
+
+    [Fact]
+    [DisplayName("EXIF 标签模型可序列化并重新解析")]
+    public void ExifProfileWriteRoundTrip()
+    {
+        var profile = new ExifProfile();
+        profile.SetTag(0x010F, "NewLife");
+        profile.SetTag(0x0112, 6);
+        profile.SetExifTag(0x829A, 0.01);
+        profile.SetExifTag(0x9003, "2024:05:06 07:08:09");
+        profile.SetGpsTag(1, "N");
+        profile.SetGpsTag(2, new[] { 40D, 30D, 0D });
+
+        var parsed = ExifProfile.Parse(profile.ToByteArray());
+
+        Assert.NotNull(parsed);
+        Assert.Equal("NewLife", parsed.Make);
+        Assert.Equal(6, parsed.Orientation);
+        Assert.Equal(0.01, parsed.ExposureTime!.Value, 6);
+        Assert.Equal(new DateTime(2024, 5, 6, 7, 8, 9), parsed.DateTimeOriginal);
+        Assert.Equal(40.5, parsed.GpsLatitude!.Value, 6);
+    }
+
+    [Fact]
+    [DisplayName("ImageSharp 能读取我方写出的 EXIF 标签")]
+    public void ImageSharpReadsOurExif()
+    {
+        var profile = new ExifProfile();
+        profile.SetTag(0x010F, "NewLife");
+        profile.SetTag(0x0112, 6);
+        profile.SetExifTag(0x829A, 0.01);
+
+        var frame = new ImageFrame(8, 6, PixelFormat.Rgb24);
+        var metadata = new ImageMetadata { Exif = profile.ToByteArray() };
+        var jpeg = new JpegCodec().Encode(frame, new ImageEncodeOptions { Metadata = metadata });
+
+        using var image = SixLabors.ImageSharp.Image.Load<Rgba32>(jpeg);
+        Assert.NotNull(image.Metadata.ExifProfile);
+        Assert.True(image.Metadata.ExifProfile!.TryGetValue(SixLabors.ImageSharp.Metadata.Profiles.Exif.ExifTag.Make, out var make));
+        Assert.Equal("NewLife", make.Value);
+        Assert.True(image.Metadata.ExifProfile.TryGetValue(SixLabors.ImageSharp.Metadata.Profiles.Exif.ExifTag.Orientation, out var orientation));
+        Assert.Equal(6, orientation.Value);
+    }
+
+    [Fact]
+    [DisplayName("IPTC 标签模型可序列化并重新解析")]
+    public void IptcProfileWriteRoundTrip()
+    {
+        var profile = new IptcProfile();
+        profile.SetText(2, 120, "Caption");
+        profile.SetText(2, 80, "Author");
+        profile.AddKeyword("one");
+        profile.AddKeyword("two");
+
+        var parsed = IptcProfile.Parse(profile.ToByteArray());
+
+        Assert.NotNull(parsed);
+        Assert.Equal("Caption", parsed.Caption);
+        Assert.Equal("Author", parsed.Byline);
+        Assert.Equal(["one", "two"], parsed.Keywords);
+    }
+
+    [Fact]
+    [DisplayName("XMP 常用字段可序列化并重新解析")]
+    public void XmpProfileWriteRoundTrip()
+    {
+        var xmp = new XmpProfile
+        {
+            Title = "Title",
+            Description = "Description",
+            Rights = "Copyright",
+            CreatorTool = "NewLife.Imaging",
+        };
+        xmp.Creators.Add("Alice");
+        xmp.Keywords.Add("one");
+        xmp.Keywords.Add("two");
+
+        var metadata = new ImageMetadata { Xmp = xmp.ToByteArray() };
+        var parsed = metadata.XmpProfile;
+        Assert.NotNull(parsed);
+        Assert.Equal("Title", parsed.Title);
+        Assert.Equal("Description", parsed.Description);
+        Assert.Equal("Copyright", parsed.Rights);
+        Assert.Equal("NewLife.Imaging", parsed.CreatorTool);
+        Assert.Equal(["Alice"], parsed.Creators);
+        Assert.Equal(["one", "two"], parsed.Keywords);
+        Assert.Contains("xmpmeta", metadata.XmpText);
+    }
+
+    [Fact]
+    [DisplayName("损坏的 EXIF/IPTC 不影响图像元数据对象")]
+    public void InvalidProfilesReturnNull()
+    {
+        var metadata = new ImageMetadata
+        {
+            Exif = [1, 2, 3],
+            Iptc = [1, 2, 3],
+        };
+
+        Assert.Null(metadata.ExifProfile);
+        Assert.Null(metadata.IptcProfile);
+    }
+
+    private static Byte[] CreateExif()
+    {
+        var data = new Byte[114];
+        data[0] = (Byte)'I';
+        data[1] = (Byte)'I';
+        data[2] = 42;
+        data[4] = 8;
+
+        data[8] = 3;
+        WriteEntry(data, 10, 0x010F, 2, 6, 50);
+        WriteEntry(data, 22, 0x0112, 3, 1, 6);
+        WriteEntry(data, 34, 0x8769, 4, 1, 56);
+
+        Encoding.ASCII.GetBytes("Canon\0").CopyTo(data, 50);
+
+        data[56] = 2;
+        WriteEntry(data, 58, 0x829A, 5, 1, 86);
+        WriteEntry(data, 70, 0x9003, 2, 20, 94);
+
+        data[86] = 1;
+        data[90] = 100;
+        Encoding.ASCII.GetBytes("2024:05:06 07:08:09\0").CopyTo(data, 94);
+
+        return data;
+    }
+
+    private static void WriteEntry(Byte[] data, Int32 offset, UInt16 tag, UInt16 type, UInt32 count, UInt32 value)
+    {
+        data[offset] = (Byte)tag;
+        data[offset + 1] = (Byte)(tag >> 8);
+        data[offset + 2] = (Byte)type;
+        data[offset + 3] = (Byte)(type >> 8);
+        data[offset + 4] = (Byte)count;
+        data[offset + 5] = (Byte)(count >> 8);
+        data[offset + 6] = (Byte)(count >> 16);
+        data[offset + 7] = (Byte)(count >> 24);
+        data[offset + 8] = (Byte)value;
+        data[offset + 9] = (Byte)(value >> 8);
+        data[offset + 10] = (Byte)(value >> 16);
+        data[offset + 11] = (Byte)(value >> 24);
+    }
+
+    private static Byte[] CreateIptc()
+    {
+        var data = new List<Byte>();
+        Add(data, 2, 120, "Hello");
+        Add(data, 2, 25, "one");
+        Add(data, 2, 25, "two");
+
+        return [.. data];
+    }
+
+    private static void Add(List<Byte> data, Byte record, Byte dataset, String value)
+    {
+        var bytes = Encoding.UTF8.GetBytes(value);
+        data.Add(0x1C);
+        data.Add(record);
+        data.Add(dataset);
+        data.Add((Byte)(bytes.Length >> 8));
+        data.Add((Byte)bytes.Length);
+        data.AddRange(bytes);
+    }
+}
