@@ -1,0 +1,916 @@
+namespace NewLife.Imaging.Codecs.WebP;
+
+/// <summary>VP8L 无损解码器</summary>
+/// <remarks>
+/// 支持 WebP 无损位流的标准特性：多变换链、预测/颜色/调色板/减绿变换、
+/// LZ77 回溯引用、颜色缓存和多组 Huffman 编码。VP8 有损位流由独立解码器处理。
+/// </remarks>
+internal static class WebPDecoder
+{
+    private static readonly Byte[] _order = [17, 18, 0, 1, 2, 3, 4, 5, 16, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+    private static readonly Byte[] _repeatBits = [2, 3, 7];
+    private static readonly Byte[] _repeatOffsets = [3, 3, 11];
+    private static readonly Byte[] _distanceMap =
+    [
+        0x18, 0x07, 0x17, 0x19, 0x28, 0x06, 0x27, 0x29, 0x16, 0x1a,
+        0x26, 0x2a, 0x38, 0x05, 0x37, 0x39, 0x15, 0x1b, 0x36, 0x3a,
+        0x25, 0x2b, 0x48, 0x04, 0x47, 0x49, 0x14, 0x1c, 0x35, 0x3b,
+        0x46, 0x4a, 0x24, 0x2c, 0x58, 0x45, 0x4b, 0x34, 0x3c, 0x03,
+        0x57, 0x59, 0x13, 0x1d, 0x56, 0x5a, 0x23, 0x2d, 0x44, 0x4c,
+        0x55, 0x5b, 0x33, 0x3d, 0x68, 0x02, 0x67, 0x69, 0x12, 0x1e,
+        0x66, 0x6a, 0x22, 0x2e, 0x54, 0x5c, 0x43, 0x4d, 0x65, 0x6b,
+        0x32, 0x3e, 0x78, 0x01, 0x77, 0x79, 0x53, 0x5d, 0x11, 0x1f,
+        0x64, 0x6c, 0x42, 0x4e, 0x76, 0x7a, 0x21, 0x2f, 0x75, 0x7b,
+        0x31, 0x3f, 0x63, 0x6d, 0x52, 0x5e, 0x00, 0x74, 0x7c, 0x41,
+        0x4f, 0x10, 0x20, 0x62, 0x6e, 0x30, 0x73, 0x7d, 0x51, 0x5f,
+        0x40, 0x72, 0x7e, 0x61, 0x6f, 0x50, 0x71, 0x7f, 0x60, 0x70,
+    ];
+
+    private const Int32 ColorCacheHashMul = 0x1e35a7bd;
+
+    public static ImageFrame Decode(ReadOnlyMemory<Byte> data)
+    {
+        if (IsDirectLossless(data.Span))
+        {
+            var payload = GetPayload(data.Span, out _);
+
+            return DecodePayload(payload);
+        }
+
+        if (TryFindChunk(data.Span, "VP8L", out var chunk, out _)) return DecodeChunk(chunk);
+
+        throw new NotSupportedException("Only lossless VP8L WebP images are supported.");
+    }
+
+    /// <summary>解码动画中的 VP8L 帧块</summary>
+    /// <param name="chunk">以 VP8L 四字符码开头的块，包含长度字段和填充</param>
+    /// <returns>解码得到的 RGBA32 帧</returns>
+    public static ImageFrame DecodeChunk(ReadOnlySpan<Byte> chunk)
+    {
+        if (chunk.Length < 8 || chunk[0] != 'V' || chunk[1] != 'P' || chunk[2] != '8' || chunk[3] != 'L')
+            throw new InvalidDataException("The animated WebP frame is not a VP8L chunk.");
+
+        var length = chunk[4] | chunk[5] << 8 | chunk[6] << 16 | chunk[7] << 24;
+        if (length <= 0 || 8L + length > chunk.Length) throw new InvalidDataException("The WebP VP8L frame chunk is truncated.");
+
+        return DecodePayload(chunk.Slice(8, length));
+    }
+
+    private static ImageFrame DecodePayload(ReadOnlySpan<Byte> payload)
+    {
+        var decoder = new Decoder(payload.ToArray());
+        var (width, height, _) = decoder.ReadHeader();
+        var pixels = decoder.DecodeStream(width, height, true);
+
+        var frame = new ImageFrame(width, height, PixelFormat.Rgba32);
+        pixels.AsSpan(0, Math.Min(pixels.Length, frame.Data.Length)).CopyTo(frame.GetPixelSpan());
+
+        return frame;
+    }
+
+    /// <summary>检查数据是否为带 VP8X 头且包含动画的 WebP</summary>
+    /// <param name="data">待检测的图像数据</param>
+    /// <returns>带 ANIM 块的 WebP 返回 true</returns>
+    public static Boolean IsAnimation(ReadOnlySpan<Byte> data)
+    {
+        if (data.Length < 20) return false;
+        if (data[0] != 'R' || data[1] != 'I' || data[2] != 'F' || data[3] != 'F') return false;
+        if (data[8] != 'W' || data[9] != 'E' || data[10] != 'B' || data[11] != 'P') return false;
+        if (data[12] != 'V' || data[13] != 'P' || data[14] != '8' || data[15] != 'X') return false;
+
+        return TryFindChunk(data, "ANIM", out _, out _);
+    }
+
+    public static Boolean TryReadInfo(ReadOnlySpan<Byte> data, out ImageFileInfo info)
+    {
+        info = null;
+        try
+        {
+            if (TryReadExtendedInfo(data, out var width, out var height))
+            {
+                info = new ImageFileInfo(width, height, "WEBP", 1, 8, 1);
+                return true;
+            }
+
+            var payload = GetPayload(data, out _);
+            var header = new Decoder(payload.ToArray()).ReadHeader();
+            info = new ImageFileInfo(header.Width, header.Height, "WEBP", 1, 8, 1);
+            return true;
+        }
+        catch (Exception ex) when (ex is InvalidDataException || ex is ArgumentException || ex is IndexOutOfRangeException || ex is OverflowException)
+        {
+            return false;
+        }
+    }
+
+    public static Boolean IsLossless(ReadOnlySpan<Byte> data)
+    {
+        if (IsDirectLossless(data)) return true;
+
+        return TryReadExtendedInfo(data, out _, out _) && TryFindChunk(data, "VP8L", out _, out _);
+    }
+
+    private static Boolean IsDirectLossless(ReadOnlySpan<Byte> data) =>
+        data.Length >= 20 &&
+        data[0] == 'R' && data[1] == 'I' && data[2] == 'F' && data[3] == 'F' &&
+        data[8] == 'W' && data[9] == 'E' && data[10] == 'B' && data[11] == 'P' &&
+        data[12] == 'V' && data[13] == 'P' && data[14] == '8' && data[15] == 'L';
+
+    private static Boolean TryReadExtendedInfo(ReadOnlySpan<Byte> data, out Int32 width, out Int32 height)
+    {
+        width = 0;
+        height = 0;
+        if (data.Length < 20) return false;
+        if (data[0] != 'R' || data[1] != 'I' || data[2] != 'F' || data[3] != 'F') return false;
+        if (data[8] != 'W' || data[9] != 'E' || data[10] != 'B' || data[11] != 'P') return false;
+        if (data[12] != 'V' || data[13] != 'P' || data[14] != '8' || data[15] != 'X') return false;
+
+        var length = data[16] | data[17] << 8 | data[18] << 16 | data[19] << 24;
+        if (length < 10 || 20L + length > data.Length) return false;
+
+        width = ReadU24(data, 20 + 4) + 1;
+        height = ReadU24(data, 20 + 7) + 1;
+
+        return width > 0 && height > 0;
+    }
+
+    /// <summary>查找顶层 WebP 块</summary>
+    /// <param name="data">WebP 数据</param>
+    /// <param name="id">四字符块标识</param>
+    /// <param name="payload">块负载</param>
+    /// <returns>找到时返回 true</returns>
+    public static Boolean TryGetChunk(ReadOnlySpan<Byte> data, String id, out ReadOnlySpan<Byte> payload) => TryFindChunk(data, id, out _, out payload);
+
+    private static Boolean TryFindChunk(ReadOnlySpan<Byte> data, String id, out ReadOnlySpan<Byte> chunk, out ReadOnlySpan<Byte> payload)
+    {
+        chunk = default;
+        payload = default;
+        if (data.Length < 20) return false;
+        if (data[0] != 'R' || data[1] != 'I' || data[2] != 'F' || data[3] != 'F') return false;
+        if (data[8] != 'W' || data[9] != 'E' || data[10] != 'B' || data[11] != 'P') return false;
+
+        var riffSize = data[4] | data[5] << 8 | data[6] << 16 | data[7] << 24;
+        if (riffSize < 4 || 8L + riffSize > data.Length) return false;
+        var end = 8 + riffSize;
+        var position = 12;
+        while (position + 8 <= end)
+        {
+            var length = data[position + 4] | data[position + 5] << 8 | data[position + 6] << 16 | data[position + 7] << 24;
+            if (length < 0 || position + 8L + length > end) return false;
+            if (data[position] == id[0] && data[position + 1] == id[1] && data[position + 2] == id[2] && data[position + 3] == id[3])
+            {
+                chunk = data.Slice(position, 8 + length + (length & 1));
+                payload = data.Slice(position + 8, length);
+                return true;
+            }
+            position += 8 + length + (length & 1);
+        }
+
+        return false;
+    }
+
+    private static Int32 ReadU24(ReadOnlySpan<Byte> data, Int32 offset)
+    {
+        if (offset + 3 > data.Length) throw new InvalidDataException("The WebP data is truncated.");
+        return data[offset] | data[offset + 1] << 8 | data[offset + 2] << 16;
+    }
+
+    private static ReadOnlySpan<Byte> GetPayload(ReadOnlySpan<Byte> data, out Int32 payloadLength)
+    {
+        if (!IsDirectLossless(data)) throw new InvalidDataException("Not a WebP VP8L file.");
+        if (data.Length < 21) throw new InvalidDataException("The WebP VP8L payload is truncated.");
+
+        payloadLength = data[16] | data[17] << 8 | data[18] << 16 | data[19] << 24;
+        if (payloadLength <= 0 || 20L + payloadLength > data.Length) throw new InvalidDataException("The WebP VP8L payload is truncated.");
+        if (data[20] != 0x2F) throw new InvalidDataException("The WebP VP8L signature is invalid.");
+
+        return data.Slice(20, payloadLength);
+    }
+
+    private sealed class Decoder
+    {
+        private readonly BitReader _reader;
+
+        public Decoder(ReadOnlyMemory<Byte> payload) => _reader = new BitReader(payload);
+
+        public (Int32 Width, Int32 Height, Boolean Alpha) ReadHeader()
+        {
+            if (_reader.ReadBits(8) != 0x2F) throw new InvalidDataException("The VP8L signature is invalid.");
+
+            var width = _reader.ReadBits(14) + 1;
+            var height = _reader.ReadBits(14) + 1;
+            var alpha = _reader.ReadBits(1) != 0;
+            var version = _reader.ReadBits(3);
+            if (version != 0) throw new NotSupportedException($"VP8L version {version} is not supported.");
+
+            return (width, height, alpha);
+        }
+
+        public Byte[] DecodeStream(Int32 width, Int32 height, Boolean topLevel)
+        {
+            var transforms = new List<Transform>();
+            if (topLevel)
+            {
+                var seen = 0;
+                while (_reader.ReadBits(1) != 0)
+                {
+                    var type = _reader.ReadBits(2);
+                    if ((seen & 1 << type) != 0) throw new InvalidDataException("The VP8L transform is repeated.");
+                    seen |= 1 << type;
+
+                    var transform = new Transform { Type = type, OldWidth = width };
+                    switch (type)
+                    {
+                        case 0:
+                        case 1:
+                            transform.Bits = _reader.ReadBits(3) + 2;
+                            var tileWidth = SubSample(width, transform.Bits);
+                            var tileHeight = SubSample(height, transform.Bits);
+                            transform.Data = DecodeStream(tileWidth, tileHeight, false);
+                            break;
+                        case 2:
+                            break;
+                        case 3:
+                            var numColors = _reader.ReadBits(8) + 1;
+                            transform.Bits = numColors > 16 ? 0 : numColors > 4 ? 1 : numColors > 2 ? 2 : 3;
+                            width = SubSample(width, transform.Bits);
+                            var palette = DecodeStream(numColors, 1, false);
+                            transform.Data = ExpandPalette(palette, numColors);
+                            break;
+                    }
+                    transforms.Add(transform);
+                }
+            }
+
+            var cacheBits = 0;
+            if (_reader.ReadBits(1) != 0)
+            {
+                cacheBits = _reader.ReadBits(4);
+                if (cacheBits < 1 || cacheBits > 11) throw new InvalidDataException("The VP8L color cache size is invalid.");
+            }
+
+            var huffman = ReadHuffmanCodes(width, height, cacheBits, topLevel);
+            var pixels = DecodePixels(width, height, cacheBits, huffman);
+
+            for (var i = transforms.Count - 1; i >= 0; i--) pixels = InverseTransform(transforms[i], pixels, height);
+
+            return pixels;
+        }
+
+        private HuffmanInfo ReadHuffmanCodes(Int32 width, Int32 height, Int32 cacheBits, Boolean topLevel)
+        {
+            Byte[] meta = null;
+            var huffmanBits = 0;
+            var groupCount = 1;
+
+            if (topLevel && _reader.ReadBits(1) != 0)
+            {
+                huffmanBits = _reader.ReadBits(3) + 2;
+                var metaWidth = SubSample(width, huffmanBits);
+                var metaHeight = SubSample(height, huffmanBits);
+                meta = DecodeStream(metaWidth, metaHeight, false);
+
+                var maxGroup = 0;
+                for (var i = 0; i < meta.Length; i += 4)
+                {
+                    var group = meta[i] << 8 | meta[i + 1];
+                    if (group > maxGroup) maxGroup = group;
+                }
+                if (maxGroup >= 2600) throw new InvalidDataException("The VP8L Huffman group count is too large.");
+                groupCount = maxGroup + 1;
+            }
+
+            var groups = new HuffmanGroup[groupCount];
+            var greenAlphabet = 280 + (cacheBits > 0 ? 1 << cacheBits : 0);
+            for (var i = 0; i < groupCount; i++)
+            {
+                groups[i] = new HuffmanGroup
+                {
+                    Green = ReadTree(greenAlphabet),
+                    Red = ReadTree(256),
+                    Blue = ReadTree(256),
+                    Alpha = ReadTree(256),
+                    Distance = ReadTree(40),
+                };
+            }
+
+            return new HuffmanInfo(groups, meta, huffmanBits, SubSample(width, huffmanBits));
+        }
+
+        private Byte[] DecodePixels(Int32 width, Int32 height, Int32 cacheBits, HuffmanInfo huffman)
+        {
+            var count = width * height;
+            var pixels = new Byte[count * 4];
+            var cache = cacheBits > 0 ? new UInt32[1 << cacheBits] : null;
+            var cacheShift = 32 - cacheBits;
+            var groups = huffman.Groups;
+            var meta = huffman.Meta;
+            var huffmanBits = huffman.Bits;
+            var metaWidth = huffman.MetaWidth;
+            var position = 0;
+
+            while (position < count)
+            {
+                var group = groups[0];
+                if (huffmanBits != 0)
+                {
+                    var x = position % width;
+                    var y = position / width;
+                    var metaIndex = 4 * ((y >> huffmanBits) * metaWidth + (x >> huffmanBits));
+                    if (metaIndex + 1 >= meta.Length) throw new InvalidDataException("The VP8L Huffman image is truncated.");
+                    var groupIndex = meta[metaIndex] << 8 | meta[metaIndex + 1];
+                    if (groupIndex >= groups.Length) throw new InvalidDataException("The VP8L Huffman group index is invalid.");
+                    group = groups[groupIndex];
+                }
+
+                var green = group.Green.ReadSymbol(_reader);
+                if (green < 256)
+                {
+                    var red = group.Red.ReadSymbol(_reader);
+                    var blue = group.Blue.ReadSymbol(_reader);
+                    var alpha = group.Alpha.ReadSymbol(_reader);
+                    var offset = position * 4;
+                    pixels[offset] = (Byte)red;
+                    pixels[offset + 1] = (Byte)green;
+                    pixels[offset + 2] = (Byte)blue;
+                    pixels[offset + 3] = (Byte)alpha;
+                    InsertCache(cache, cacheShift, red, green, blue, alpha);
+                    position++;
+                }
+                else if (green < 280)
+                {
+                    var length = ReadLz77Value(green - 256);
+                    var distanceSymbol = group.Distance.ReadSymbol(_reader);
+                    var distanceCode = ReadLz77Value(distanceSymbol);
+                    var distance = PlaneCodeToDistance(width, distanceCode);
+                    if (distance > position || length > count - position) throw new InvalidDataException("The VP8L LZ77 reference is invalid.");
+
+                    for (var i = 0; i < length; i++)
+                    {
+                        var src = (position - distance + i) * 4;
+                        var dst = (position + i) * 4;
+                        pixels[dst] = pixels[src];
+                        pixels[dst + 1] = pixels[src + 1];
+                        pixels[dst + 2] = pixels[src + 2];
+                        pixels[dst + 3] = pixels[src + 3];
+                        InsertCache(cache, cacheShift, pixels[dst], pixels[dst + 1], pixels[dst + 2], pixels[dst + 3]);
+                    }
+                    position += length;
+                }
+                else
+                {
+                    var index = green - 280;
+                    if (cache == null || index >= cache.Length) throw new InvalidDataException("The VP8L color cache index is invalid.");
+                    var argb = cache[index];
+                    var offset = position * 4;
+                    pixels[offset] = (Byte)(argb >> 16);
+                    pixels[offset + 1] = (Byte)(argb >> 8);
+                    pixels[offset + 2] = (Byte)argb;
+                    pixels[offset + 3] = (Byte)(argb >> 24);
+                    InsertCache(cache, cacheShift, pixels[offset], pixels[offset + 1], pixels[offset + 2], pixels[offset + 3]);
+                    position++;
+                }
+            }
+
+            return pixels;
+        }
+
+        private Int32 ReadLz77Value(Int32 symbol)
+        {
+            if (symbol < 0 || symbol >= 40) throw new InvalidDataException("The VP8L LZ77 symbol is invalid.");
+            if (symbol < 4) return symbol + 1;
+
+            var extraBits = (symbol - 2) >> 1;
+            var offset = (2 + (symbol & 1)) << extraBits;
+
+            return offset + _reader.ReadBits(extraBits) + 1;
+        }
+
+        private static Int32 PlaneCodeToDistance(Int32 width, Int32 code)
+        {
+            if (code > 120) return code - 120;
+
+            var distCode = _distanceMap[code - 1];
+            var yOffset = distCode >> 4;
+            var xOffset = 8 - (distCode & 0xf);
+            var distance = yOffset * width + xOffset;
+
+            return distance >= 1 ? distance : 1;
+        }
+
+        private HuffmanTree ReadTree(Int32 alphabetSize)
+        {
+            if (_reader.ReadBits(1) != 0)
+            {
+                var numSymbols = _reader.ReadBits(1) + 1;
+                var firstBits = _reader.ReadBits(1) == 0 ? 1 : 8;
+                var first = _reader.ReadBits(firstBits);
+                if (first >= alphabetSize) throw new InvalidDataException("The VP8L simple Huffman symbol is invalid.");
+                if (numSymbols == 1) return HuffmanTree.Single(first);
+
+                var second = _reader.ReadBits(8);
+                if (second >= alphabetSize) throw new InvalidDataException("The VP8L simple Huffman symbol is invalid.");
+                var lengths = new Byte[alphabetSize];
+                lengths[first] = 1;
+                lengths[second] = 1;
+
+                return HuffmanTree.Create(lengths);
+            }
+
+            var numCodes = _reader.ReadBits(4) + 4;
+            if (numCodes > 19) throw new InvalidDataException("The VP8L code length alphabet is invalid.");
+            var codeLengthLengths = new Byte[19];
+            for (var i = 0; i < numCodes; i++) codeLengthLengths[_order[i]] = (Byte)_reader.ReadBits(3);
+
+            var codeLengthTree = HuffmanTree.Create(codeLengthLengths);
+            var maxSymbol = alphabetSize;
+            if (_reader.ReadBits(1) != 0)
+            {
+                var lengthBits = 2 + 2 * _reader.ReadBits(3);
+                maxSymbol = 2 + _reader.ReadBits(lengthBits);
+                if (maxSymbol > alphabetSize) throw new InvalidDataException("The VP8L Huffman alphabet is invalid.");
+            }
+
+            var lengths2 = new Byte[alphabetSize];
+            var prev = 8;
+            var symbol = 0;
+            while (symbol < alphabetSize && maxSymbol-- > 0)
+            {
+                var codeLength = codeLengthTree.ReadSymbol(_reader);
+                if (codeLength < 16)
+                {
+                    lengths2[symbol++] = (Byte)codeLength;
+                    if (codeLength != 0) prev = codeLength;
+                }
+                else
+                {
+                    var slot = codeLength - 16;
+                    if (slot > 2) throw new InvalidDataException("The VP8L code length is invalid.");
+                    var repeat = _reader.ReadBits(_repeatBits[slot]) + _repeatOffsets[slot];
+                    if (symbol + repeat > alphabetSize) throw new InvalidDataException("The VP8L code length repeat is invalid.");
+                    var value = codeLength == 16 ? prev : 0;
+                    for (var i = 0; i < repeat; i++) lengths2[symbol++] = (Byte)value;
+                }
+            }
+
+            return HuffmanTree.Create(lengths2);
+        }
+
+        private Byte[] InverseTransform(Transform transform, Byte[] pixels, Int32 height)
+        {
+            switch (transform.Type)
+            {
+                case 0:
+                    InversePredictor(transform, pixels, height);
+                    return pixels;
+                case 1:
+                    InverseColor(transform, pixels, height);
+                    return pixels;
+                case 2:
+                    InverseSubtractGreen(pixels);
+                    return pixels;
+                case 3:
+                    return InverseColorIndex(transform, pixels, height);
+                default:
+                    throw new InvalidDataException("The VP8L transform type is invalid.");
+            }
+        }
+
+        private static void InversePredictor(Transform transform, Byte[] pixels, Int32 height)
+        {
+            var width = transform.OldWidth;
+            if (width == 0 || height == 0) return;
+
+            var mask = (1 << transform.Bits) - 1;
+            var tilesPerRow = SubSample(width, transform.Bits);
+            var p = 4;
+
+            pixels[3] = (Byte)(pixels[3] + 255);
+            for (var x = 1; x < width; x++)
+            {
+                AddPixel(pixels, p, pixels, p - 4);
+                p += 4;
+            }
+
+            var top = 0;
+            for (var y = 1; y < height; y++)
+            {
+                AddPixel(pixels, p, pixels, top);
+                p += 4;
+                top += 4;
+
+                var q = 4 * ((y >> transform.Bits) * tilesPerRow);
+                var predictor = transform.Data[q + 1] & 0x0f;
+                q += 4;
+                for (var x = 1; x < width; x++)
+                {
+                    if ((x & mask) == 0)
+                    {
+                        predictor = transform.Data[q + 1] & 0x0f;
+                        q += 4;
+                    }
+                    AddPredictedPixel(pixels, p, top, predictor);
+                    p += 4;
+                    top += 4;
+                }
+            }
+        }
+
+        private static void InverseColor(Transform transform, Byte[] pixels, Int32 height)
+        {
+            var width = transform.OldWidth;
+            var mask = (1 << transform.Bits) - 1;
+            var tilesPerRow = SubSample(width, transform.Bits);
+            var p = 0;
+            for (var y = 0; y < height; y++)
+            {
+                var q = 4 * ((y >> transform.Bits) * tilesPerRow);
+                for (var x = 0; x < width; x++)
+                {
+                    if ((x & mask) == 0)
+                    {
+                        q += 4;
+                    }
+                    var redToBlue = unchecked((SByte)transform.Data[q - 4]);
+                    var greenToBlue = unchecked((SByte)transform.Data[q - 3]);
+                    var greenToRed = unchecked((SByte)transform.Data[q - 2]);
+                    var green = unchecked((SByte)pixels[p + 1]);
+                    var red = pixels[p] + ((greenToRed * green) >> 5);
+                    var blue = pixels[p + 2] + ((greenToBlue * green) >> 5);
+                    blue += (redToBlue * unchecked((SByte)red)) >> 5;
+                    pixels[p] = unchecked((Byte)red);
+                    pixels[p + 2] = unchecked((Byte)blue);
+                    p += 4;
+                }
+            }
+        }
+
+        private static void InverseSubtractGreen(Byte[] pixels)
+        {
+            for (var p = 0; p < pixels.Length; p += 4)
+            {
+                var green = pixels[p + 1];
+                pixels[p] = (Byte)(pixels[p] + green);
+                pixels[p + 2] = (Byte)(pixels[p + 2] + green);
+            }
+        }
+
+        private static Byte[] InverseColorIndex(Transform transform, Byte[] pixels, Int32 height)
+        {
+            var width = transform.OldWidth;
+            var palette = transform.Data;
+            if (transform.Bits == 0)
+            {
+                for (var p = 0; p < pixels.Length; p += 4)
+                {
+                    var index = pixels[p + 1] * 4;
+                    pixels[p] = palette[index];
+                    pixels[p + 1] = palette[index + 1];
+                    pixels[p + 2] = palette[index + 2];
+                    pixels[p + 3] = palette[index + 3];
+                }
+                return pixels;
+            }
+
+            var bitsPerPixel = 8 >> transform.Bits;
+            var pixelsPerByte = 1 << transform.Bits;
+            var valueMask = (1 << bitsPerPixel) - 1;
+            var xMask = pixelsPerByte - 1;
+            var dst = new Byte[width * height * 4];
+            var src = 0;
+            var d = 0;
+            for (var y = 0; y < height; y++)
+            {
+                var value = 0;
+                for (var x = 0; x < width; x++)
+                {
+                    if ((x & xMask) == 0) value = pixels[src++ * 4 + 1];
+                    var index = (value & valueMask) * 4;
+                    dst[d] = palette[index];
+                    dst[d + 1] = palette[index + 1];
+                    dst[d + 2] = palette[index + 2];
+                    dst[d + 3] = palette[index + 3];
+                    value >>= bitsPerPixel;
+                    d += 4;
+                }
+            }
+
+            return dst;
+        }
+
+        private static Byte[] ExpandPalette(Byte[] pixels, Int32 numColors)
+        {
+            var palette = new Byte[1024];
+            Array.Copy(pixels, palette, Math.Min(pixels.Length, palette.Length));
+            for (var p = 4; p < numColors * 4; p++)
+            {
+                palette[p] = (Byte)(palette[p] + palette[p - 4]);
+            }
+
+            return palette;
+        }
+
+        private static void AddPixel(Byte[] dst, Int32 dstOffset, Byte[] src, Int32 srcOffset)
+        {
+            dst[dstOffset] = (Byte)(dst[dstOffset] + src[srcOffset]);
+            dst[dstOffset + 1] = (Byte)(dst[dstOffset + 1] + src[srcOffset + 1]);
+            dst[dstOffset + 2] = (Byte)(dst[dstOffset + 2] + src[srcOffset + 2]);
+            dst[dstOffset + 3] = (Byte)(dst[dstOffset + 3] + src[srcOffset + 3]);
+        }
+
+        private static void AddPredictedPixel(Byte[] pixels, Int32 p, Int32 top, Int32 predictor)
+        {
+            switch (predictor)
+            {
+                case 0:
+                    pixels[p + 3] = (Byte)(pixels[p + 3] + 255);
+                    break;
+                case 1:
+                    AddPixel(pixels, p, pixels, p - 4);
+                    break;
+                case 2:
+                    AddPixel(pixels, p, pixels, top);
+                    break;
+                case 3:
+                    AddPixel(pixels, p, pixels, top + 4);
+                    break;
+                case 4:
+                    AddPixel(pixels, p, pixels, top - 4);
+                    break;
+                case 5:
+                    AddComponentAverage3(pixels, p, p - 4, top, top + 4);
+                    break;
+                case 6:
+                    AddComponentAverage2(pixels, p, p - 4, top - 4);
+                    break;
+                case 7:
+                    AddComponentAverage2(pixels, p, p - 4, top);
+                    break;
+                case 8:
+                    AddComponentAverage2(pixels, p, top - 4, top);
+                    break;
+                case 9:
+                    AddComponentAverage2(pixels, p, top, top + 4);
+                    break;
+                case 10:
+                    AddComponentAverage4(pixels, p, p - 4, top - 4, top, top + 4);
+                    break;
+                case 11:
+                    AddComponentSelect(pixels, p, p - 4, top, top - 4);
+                    break;
+                case 12:
+                    AddComponentClampFull(pixels, p, p - 4, top, top - 4);
+                    break;
+                case 13:
+                    AddComponentClampHalf(pixels, p, p - 4, top, top - 4);
+                    break;
+                default:
+                    throw new InvalidDataException("The VP8L predictor mode is invalid.");
+            }
+        }
+
+        private static void AddComponentAverage2(Byte[] pixels, Int32 p, Int32 a, Int32 b)
+        {
+            for (var i = 0; i < 4; i++) pixels[p + i] = (Byte)(pixels[p + i] + ((pixels[a + i] + pixels[b + i]) >> 1));
+        }
+
+        private static void AddComponentAverage3(Byte[] pixels, Int32 p, Int32 a, Int32 b, Int32 c)
+        {
+            for (var i = 0; i < 4; i++)
+            {
+                var average = (pixels[a + i] + pixels[c + i]) >> 1;
+                average = (average + pixels[b + i]) >> 1;
+                pixels[p + i] = (Byte)(pixels[p + i] + average);
+            }
+        }
+
+        private static void AddComponentAverage4(Byte[] pixels, Int32 p, Int32 a, Int32 b, Int32 c, Int32 d)
+        {
+            for (var i = 0; i < 4; i++)
+            {
+                var average = (((pixels[a + i] + pixels[b + i]) >> 1) + ((pixels[c + i] + pixels[d + i]) >> 1)) >> 1;
+                pixels[p + i] = (Byte)(pixels[p + i] + average);
+            }
+        }
+
+        private static void AddComponentSelect(Byte[] pixels, Int32 p, Int32 left, Int32 top, Int32 topLeft)
+        {
+            for (var i = 0; i < 4; i++)
+            {
+                var l = pixels[left + i];
+                var t = pixels[top + i];
+                var c = pixels[topLeft + i];
+                var leftScore = Math.Abs(c - t);
+                var topScore = Math.Abs(c - l);
+                pixels[p + i] = (Byte)(pixels[p + i] + (leftScore < topScore ? l : t));
+            }
+        }
+
+        private static void AddComponentClampFull(Byte[] pixels, Int32 p, Int32 left, Int32 top, Int32 topLeft)
+        {
+            for (var i = 0; i < 4; i++)
+            {
+                var value = pixels[left + i] + pixels[top + i] - pixels[topLeft + i];
+                pixels[p + i] = (Byte)(pixels[p + i] + (value < 0 ? 0 : value > 255 ? 255 : value));
+            }
+        }
+
+        private static void AddComponentClampHalf(Byte[] pixels, Int32 p, Int32 left, Int32 top, Int32 topLeft)
+        {
+            for (var i = 0; i < 4; i++)
+            {
+                var average = (pixels[left + i] + pixels[top + i]) >> 1;
+                var value = average + ((average - pixels[topLeft + i]) / 2);
+                pixels[p + i] = (Byte)(pixels[p + i] + (value < 0 ? 0 : value > 255 ? 255 : value));
+            }
+        }
+
+        private static void InsertCache(UInt32[] cache, Int32 shift, Int32 red, Int32 green, Int32 blue, Int32 alpha)
+        {
+            if (cache == null) return;
+
+            var argb = (UInt32)(alpha << 24 | red << 16 | green << 8 | blue);
+            cache[(argb * ColorCacheHashMul) >> shift] = argb;
+        }
+
+        private static Int32 SubSample(Int32 size, Int32 bits) => bits == 0 ? size : (size + (1 << bits) - 1) >> bits;
+    }
+
+    private sealed class Transform
+    {
+        public Int32 Type { get; set; }
+
+        public Int32 OldWidth { get; set; }
+
+        public Int32 Bits { get; set; }
+
+        public Byte[] Data { get; set; }
+    }
+
+    private sealed class HuffmanInfo
+    {
+        public HuffmanInfo(HuffmanGroup[] groups, Byte[] meta, Int32 bits, Int32 metaWidth)
+        {
+            Groups = groups;
+            Meta = meta;
+            Bits = bits;
+            MetaWidth = metaWidth;
+        }
+
+        public HuffmanGroup[] Groups { get; }
+
+        public Byte[] Meta { get; }
+
+        public Int32 Bits { get; }
+
+        public Int32 MetaWidth { get; }
+    }
+
+    private sealed class HuffmanGroup
+    {
+        public HuffmanTree Green { get; set; }
+
+        public HuffmanTree Red { get; set; }
+
+        public HuffmanTree Blue { get; set; }
+
+        public HuffmanTree Alpha { get; set; }
+
+        public HuffmanTree Distance { get; set; }
+    }
+
+    private sealed class HuffmanTree
+    {
+        private readonly Int32[] _table;
+        private readonly Int32 _bits;
+        private readonly Int32 _symbol;
+        private HuffmanTree(Int32 symbol)
+        {
+            _symbol = symbol;
+            _bits = 0;
+        }
+
+        private HuffmanTree(Int32[] table, Int32 bits)
+        {
+            _table = table;
+            _bits = bits;
+        }
+
+        public static HuffmanTree Single(Int32 symbol) => new(symbol);
+
+        public static HuffmanTree Create(Byte[] lengths)
+        {
+            var maxLength = 0;
+            var count = 0;
+            var last = -1;
+            for (var i = 0; i < lengths.Length; i++)
+            {
+                var length = lengths[i];
+                if (length > 0)
+                {
+                    count++;
+                    last = i;
+                    if (length > maxLength) maxLength = length;
+                }
+            }
+            if (count == 0 || maxLength > 15) throw new InvalidDataException("The VP8L Huffman tree is invalid.");
+            if (count == 1) return Single(last);
+
+            var counts = new Int32[maxLength + 1];
+            foreach (var length in lengths)
+            {
+                if (length > 0) counts[length]++;
+            }
+            counts[0] = 0;
+
+            var nextCode = new Int32[maxLength + 1];
+            var code = 0;
+            for (var length = 1; length <= maxLength; length++)
+            {
+                code = (code + counts[length - 1]) << 1;
+                nextCode[length] = code;
+            }
+
+            var tableSize = 1 << maxLength;
+            var table = new Int32[tableSize];
+            for (var i = 0; i < table.Length; i++) table[i] = -1;
+
+            for (var symbol = 0; symbol < lengths.Length; symbol++)
+            {
+                var length = lengths[symbol];
+                if (length == 0) continue;
+
+                var reverse = ReverseBits(nextCode[length]++, length);
+                var step = 1 << length;
+                for (var i = reverse; i < tableSize; i += step) table[i] = symbol << 5 | length;
+            }
+
+            return new HuffmanTree(table, maxLength);
+        }
+
+        public Int32 ReadSymbol(BitReader reader)
+        {
+            if (_bits == 0) return _symbol;
+            var entry = _table[reader.PeekBits(_bits)];
+            if (entry < 0) throw new InvalidDataException("The VP8L Huffman code is invalid.");
+            reader.Skip(entry & 0x1f);
+
+            return entry >> 5;
+        }
+
+        private static Int32 ReverseBits(Int32 value, Int32 bits)
+        {
+            var result = 0;
+            for (var i = 0; i < bits; i++)
+            {
+                result = result << 1 | value & 1;
+                value >>= 1;
+            }
+
+            return result;
+        }
+    }
+
+    private sealed class BitReader
+    {
+        private readonly ReadOnlyMemory<Byte> _data;
+        private Int32 _bit;
+
+        public BitReader(ReadOnlyMemory<Byte> data) => _data = data;
+
+        public Int32 ReadBits(Int32 count)
+        {
+            if (count < 0 || count > 24) throw new ArgumentOutOfRangeException(nameof(count));
+            if (_bit + count > _data.Length * 8) throw new InvalidDataException("The VP8L bitstream is truncated.");
+
+            var value = 0;
+            for (var i = 0; i < count; i++) value |= ReadBit() << i;
+
+            return value;
+        }
+
+        public Int32 PeekBits(Int32 count)
+        {
+            var span = _data.Span;
+            var value = 0;
+            for (var i = 0; i < count; i++)
+            {
+                var bit = _bit + i;
+                if (bit < span.Length * 8) value |= (span[bit >> 3] >> (bit & 7) & 1) << i;
+            }
+
+            return value;
+        }
+
+        public void Skip(Int32 count) => _bit += count;
+
+        private Int32 ReadBit()
+        {
+            var span = _data.Span;
+            var value = span[_bit >> 3] >> (_bit & 7) & 1;
+            _bit++;
+
+            return value;
+        }
+    }
+}
