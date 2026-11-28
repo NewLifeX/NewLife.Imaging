@@ -234,6 +234,26 @@ public class EncoderFormatTests
         Assert.Equal(0x11, sampling[2]);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [DisplayName("JPEG 编码选项可选择 4:2:2 色度采样")]
+    public void JpegOptionsSelect422(Boolean progressive)
+    {
+        var data = new JpegCodec().Encode(TestImages.CreateGradient(17, 11), new JpegEncodeOptions
+        {
+            Subsampling = JpegSubsampling.Yuv422,
+            Quality = 90,
+            Progressive = progressive,
+        });
+        var sampling = ReadSofSampling(data);
+
+        Assert.Equal(0x21, sampling[0]);
+        Assert.Equal(0x11, sampling[1]);
+        Assert.Equal(0x11, sampling[2]);
+        Assert.Equal(17, new JpegCodec().Decode(data).Width);
+    }
+
     [Fact]
     [DisplayName("JPEG 灰度图只写亮度分量")]
     public void JpegGrayUsesSingleComponent()
