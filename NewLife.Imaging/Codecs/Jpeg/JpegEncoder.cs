@@ -27,7 +27,7 @@ internal static class JpegEncoder
     }
 
     /// <summary>编码图像帧写入目标缓冲</summary>
-    public static void Encode(ImageFrame frame, IBufferWriter<Byte> output, Int32 quality, ImageMetadata metadata = null, Boolean progressive = false)
+    public static void Encode(ImageFrame frame, IBufferWriter<Byte> output, Int32 quality, ImageMetadata metadata = null, Boolean progressive = false, JpegSubsampling? subsampling = null)
     {
         if (frame == null) throw new ArgumentNullException(nameof(frame));
         if (output == null) throw new ArgumentNullException(nameof(output));
@@ -79,9 +79,11 @@ internal static class JpegEncoder
                 }
             }
 
-            // 高质量使用 4:4:4 保留色度细节，普通质量使用 4:2:0 减小体积
-            var use420 = !gray && quality < 95;
-            var chromaWidth = use420 ? (width + 1) / 2 : width;
+            // 默认高质量使用 4:4:4 保留色度细节，普通质量使用 4:2:0 减小体积
+            var mode = subsampling ?? (quality < 95 ? JpegSubsampling.Yuv420 : JpegSubsampling.Yuv444);
+            var use420 = !gray && mode == JpegSubsampling.Yuv420;
+            var use422 = !gray && mode == JpegSubsampling.Yuv422;
+            var chromaWidth = use420 || use422 ? (width + 1) / 2 : width;
             var chromaHeight = use420 ? (height + 1) / 2 : height;
             if (use420)
             {
@@ -90,8 +92,15 @@ internal static class JpegEncoder
                 Downsample(cbPlane, width, height, downCb, chromaWidth, chromaHeight);
                 Downsample(crPlane, width, height, downCr, chromaWidth, chromaHeight);
             }
-            var cb = gray ? null : use420 ? downCb : cbPlane;
-            var cr = gray ? null : use420 ? downCr : crPlane;
+            else if (use422)
+            {
+                downCb = pool.Rent(chromaWidth * chromaHeight);
+                downCr = pool.Rent(chromaWidth * chromaHeight);
+                DownsampleHorizontal(cbPlane, width, height, downCb, chromaWidth);
+                DownsampleHorizontal(crPlane, width, height, downCr, chromaWidth);
+            }
+            var cb = gray ? null : use420 || use422 ? downCb : cbPlane;
+            var cr = gray ? null : use420 || use422 ? downCr : crPlane;
 
             var quantLuminance = BuildQuantTable(JpegShared.LuminanceQuant, quality);
             var quantChrominance = BuildQuantTable(JpegShared.ChrominanceQuant, quality);
@@ -104,17 +113,17 @@ internal static class JpegEncoder
 
             if (progressive)
             {
-                EncodeProgressiveColor(output, width, height, gray, use420, yPlane, cb, cr, chromaWidth, chromaHeight, quantLuminance, quantChrominance);
+                EncodeProgressiveColor(output, width, height, gray, mode, yPlane, cb, cr, chromaWidth, chromaHeight, quantLuminance, quantChrominance);
                 return;
             }
 
-            WriteSof0(output, width, height, gray, use420);
+            WriteSof0(output, width, height, gray, mode);
             WriteDht(output, gray);
             WriteSos(output, gray);
 
             var writer = new JpegBitWriter(output);
             var previous = new Int32[3];
-            var maxH = use420 ? 2 : 1;
+            var maxH = use420 || use422 ? 2 : 1;
             var maxV = use420 ? 2 : 1;
             var mcuWidth = maxH * 8;
             var mcuHeight = maxV * 8;
@@ -307,10 +316,10 @@ internal static class JpegEncoder
         public Int32 AcTableId;
     }
 
-    private static void EncodeProgressiveColor(IBufferWriter<Byte> output, Int32 width, Int32 height, Boolean gray, Boolean use420, Byte[] yPlane, Byte[] cbPlane, Byte[] crPlane, Int32 chromaWidth, Int32 chromaHeight, Int32[] quantLuminance, Int32[] quantChrominance)
+    private static void EncodeProgressiveColor(IBufferWriter<Byte> output, Int32 width, Int32 height, Boolean gray, JpegSubsampling mode, Byte[] yPlane, Byte[] cbPlane, Byte[] crPlane, Int32 chromaWidth, Int32 chromaHeight, Int32[] quantLuminance, Int32[] quantChrominance)
     {
-        var maxH = use420 ? 2 : 1;
-        var maxV = use420 ? 2 : 1;
+        var maxH = mode is JpegSubsampling.Yuv420 or JpegSubsampling.Yuv422 ? 2 : 1;
+        var maxV = mode == JpegSubsampling.Yuv420 ? 2 : 1;
         var mcusX = (width + maxH * 8 - 1) / (maxH * 8);
         var mcusY = (height + maxV * 8 - 1) / (maxV * 8);
         var components = new List<ProgressiveComponent>
@@ -323,7 +332,7 @@ internal static class JpegEncoder
             components.Add(BuildComponent(crPlane, chromaWidth, chromaHeight, quantChrominance, 3, 1, 1, 1, 1, mcusX, mcusY));
         }
 
-        WriteSof2(output, width, height, gray, use420);
+        WriteSof2(output, width, height, gray, mode);
         WriteDht(output, gray);
         WriteProgressiveScans(output, components, mcusX, mcusY, maxH, maxV);
         output.WriteByteValue(0xFF);
@@ -504,7 +513,7 @@ internal static class JpegEncoder
         output.WriteByteValue(0);
     }
 
-    private static void WriteSof2(IBufferWriter<Byte> output, Int32 width, Int32 height, Boolean gray, Boolean use420)
+    private static void WriteSof2(IBufferWriter<Byte> output, Int32 width, Int32 height, Boolean gray, JpegSubsampling mode)
     {
         var count = gray ? 1 : 3;
         output.WriteByteValue(0xFF);
@@ -514,9 +523,9 @@ internal static class JpegEncoder
         WriteU16(output, height);
         WriteU16(output, width);
         output.WriteByteValue((Byte)count);
-        var sampling = use420 ? 0x22 : 0x11;
+        var sampling = gray ? (Byte)0x11 : GetYSampling(mode);
         output.WriteByteValue(1);
-        output.WriteByteValue((Byte)sampling);
+        output.WriteByteValue(sampling);
         output.WriteByteValue(0);
         if (!gray)
         {
@@ -528,6 +537,13 @@ internal static class JpegEncoder
             output.WriteByteValue(1);
         }
     }
+
+    private static Byte GetYSampling(JpegSubsampling mode) => mode switch
+    {
+        JpegSubsampling.Yuv420 => 0x22,
+        JpegSubsampling.Yuv422 => 0x21,
+        _ => 0x11,
+    };
 
     private static void WriteSof2Cmyk(IBufferWriter<Byte> output, Int32 width, Int32 height)
     {
@@ -543,6 +559,21 @@ internal static class JpegEncoder
             output.WriteByteValue((Byte)(i + 1));
             output.WriteByteValue(0x11);
             output.WriteByteValue(0);
+        }
+    }
+
+    private static void DownsampleHorizontal(Byte[] source, Int32 width, Int32 height, Byte[] target, Int32 targetWidth)
+    {
+        for (var y = 0; y < height; y++)
+        {
+            var row = y * width;
+            var output = y * targetWidth;
+            for (var x = 0; x < targetWidth; x++)
+            {
+                var x0 = x * 2;
+                var x1 = Math.Min(x0 + 1, width - 1);
+                target[output + x] = (Byte)((source[row + x0] + source[row + x1] + 1) / 2);
+            }
         }
     }
 
@@ -735,7 +766,7 @@ internal static class JpegEncoder
         for (var i = 0; i < 64; i++) output.WriteByteValue((Byte)table[JpegShared.ZigZag[i]]);
     }
 
-    private static void WriteSof0(IBufferWriter<Byte> output, Int32 width, Int32 height, Boolean gray, Boolean use420)
+    private static void WriteSof0(IBufferWriter<Byte> output, Int32 width, Int32 height, Boolean gray, JpegSubsampling mode)
     {
         var count = gray ? 1 : 3;
         output.WriteByteValue(0xFF);
@@ -747,7 +778,7 @@ internal static class JpegEncoder
         output.WriteByteValue((Byte)count);
 
         output.WriteByteValue(1);
-        output.WriteByteValue(gray ? (Byte)0x11 : use420 ? (Byte)0x22 : (Byte)0x11);
+        output.WriteByteValue(gray ? (Byte)0x11 : GetYSampling(mode));
         output.WriteByteValue(0);
 
         if (!gray)
