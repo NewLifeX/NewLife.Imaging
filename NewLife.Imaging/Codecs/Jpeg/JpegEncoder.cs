@@ -360,7 +360,7 @@ internal static class JpegEncoder
         public Int32 AcTableId;
     }
 
-    private static void EncodeProgressiveColor(IBufferWriter<Byte> output, Int32 width, Int32 height, Boolean gray, JpegSubsampling mode, Byte[] yPlane, Byte[] cbPlane, Byte[] crPlane, Int32 chromaWidth, Int32 chromaHeight, Double[] invLuminance, Double[] invChrominance)
+    private static void EncodeProgressiveColor(IBufferWriter<Byte> output, Int32 width, Int32 height, Boolean gray, JpegSubsampling mode, Byte[] yPlane, Byte[] cbPlane, Byte[] crPlane, Int32 chromaWidth, Int32 chromaHeight, Int32[] invLuminance, Int32[] invChrominance)
     {
         var use420 = !gray && mode == JpegSubsampling.Yuv420;
         var use422 = !gray && mode == JpegSubsampling.Yuv422;
@@ -385,7 +385,7 @@ internal static class JpegEncoder
         output.WriteByteValue(0xD9);
     }
 
-    private static void EncodeProgressiveCmyk(IBufferWriter<Byte> output, Int32 width, Int32 height, Byte[] cPlane, Byte[] mPlane, Byte[] yPlane, Byte[] kPlane, Double[] invLuminance)
+    private static void EncodeProgressiveCmyk(IBufferWriter<Byte> output, Int32 width, Int32 height, Byte[] cPlane, Byte[] mPlane, Byte[] yPlane, Byte[] kPlane, Int32[] invLuminance)
     {
         var mcusX = (width + 7) / 8;
         var mcusY = (height + 7) / 8;
@@ -404,7 +404,7 @@ internal static class JpegEncoder
         output.WriteByteValue(0xD9);
     }
 
-    private static ProgressiveComponent BuildComponent(Byte[] plane, Int32 width, Int32 height, Double[] inverse, Int32 id, Int32 h, Int32 v, Int32 dcTable, Int32 acTable, Int32 coefficientsWide, Int32 coefficientsHigh)
+    private static ProgressiveComponent BuildComponent(Byte[] plane, Int32 width, Int32 height, Int32[] inverse, Int32 id, Int32 h, Int32 v, Int32 dcTable, Int32 acTable, Int32 coefficientsWide, Int32 coefficientsHigh)
     {
         var blocksWide = (width + 7) / 8;
         var blocksHigh = (height + 7) / 8;
@@ -451,11 +451,7 @@ internal static class JpegEncoder
 
                 JpegDct.Forward(block);
                 var offset = (blockY * coefficientsWide + blockX) * 64;
-                for (var i = 0; i < 64; i++)
-                {
-                    var scaled = block[i] * inverse[i];
-                    result.Coefficients[offset + i] = (Int32)(scaled + (scaled >= 0 ? 0.5 : -0.5));
-                }
+                for (var i = 0; i < 64; i++) result.Coefficients[offset + i] = Quantize(block[i], inverse[i]);
             }
         }
 
@@ -726,7 +722,7 @@ internal static class JpegEncoder
         }
     }
 
-    private static void EncodeBlock(Byte[] plane, Int32 planeWidth, Int32 planeHeight, Int32 originX, Int32 originY, Double[] inverse, JpegHuffmanEncoder dcTable, JpegHuffmanEncoder acTable, JpegBitWriter writer, ref Int32 previousDc)
+    private static void EncodeBlock(Byte[] plane, Int32 planeWidth, Int32 planeHeight, Int32 originX, Int32 originY, Int32[] inverse, JpegHuffmanEncoder dcTable, JpegHuffmanEncoder acTable, JpegBitWriter writer, ref Int32 previousDc)
     {
         Span<Int32> block = stackalloc Int32[64];
         if (originX + 8 <= planeWidth && originY + 8 <= planeHeight)
@@ -758,8 +754,7 @@ internal static class JpegEncoder
         for (var k = 0; k < 64; k++)
         {
             var i = JpegShared.ZigZag[k];
-            var scaled = block[i] * inverse[i];
-            zig[k] = (Int32)(scaled + (scaled >= 0 ? 0.5 : -0.5));
+            zig[k] = Quantize(block[i], inverse[i]);
         }
 
         var difference = zig[0] - previousDc;
@@ -834,14 +829,17 @@ internal static class JpegEncoder
         return table;
     }
 
-    /// <summary>量化倒数表，量化时用乘法代替逐系数整数除法</summary>
-    private static Double[] BuildInverseTable(Int32[] quant)
+    /// <summary>量化倒数表，量化时用 16 位定点乘法代替逐系数浮点乘法</summary>
+    private static Int32[] BuildInverseTable(Int32[] quant)
     {
-        var inverse = new Double[64];
-        for (var i = 0; i < 64; i++) inverse[i] = 1.0 / (quant[i] << 3);
+        var inverse = new Int32[64];
+        for (var i = 0; i < 64; i++) inverse[i] = (Int32)(65536.0 / (quant[i] << 3) + 0.5);
 
         return inverse;
     }
+
+    /// <summary>定点量化一个系数：与四舍五入的浮点乘法相差不超过 1 级</summary>
+    private static Int32 Quantize(Int32 value, Int32 inverse) => (value * inverse + 32768) >> 16;
 
     private static Byte Clamp(Int32 value) => value < 0 ? (Byte)0 : value > 255 ? (Byte)255 : (Byte)value;
 
