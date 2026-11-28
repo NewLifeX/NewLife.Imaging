@@ -837,15 +837,26 @@ public sealed partial class WebPCodec : ImageCodec, IImageFrameDecoder, IImageFr
     }
 
     /// <summary>写入一个前缀码（normal-prefix-code）</summary>
+    /// <remarks>在最后一个非零码长处截断，并用 17/18 折叠零游程、用 16 折叠重复码长，避免为 280 个符号逐个写零。</remarks>
     private static void WritePrefixCode(Vp8LBitWriter bw, HuffmanTree tree)
     {
         var lengths = tree.Lengths;
 
-        bw.WriteBits(0, 1); // 使用普通码表
+        var last = -1;
+        for (var i = 0; i < lengths.Length; i++)
+        {
+            if (lengths[i] != 0) last = i;
+        }
 
-        // 码长码表：统计各码长的出现次数（含 0，未使用的符号也要写码长），码长本身用 3 bit 表示，故上限为 7
+        bw.WriteBits(0, 1); // 普通码表
+
+        // 先在最后一个非零码长处截断，用尽量少的码长表条目
+        var content = EncodeCodeLengths(lengths, last + 1);
+        var truncated = content.Count >= 2 && content.Count < lengths.Length;
+        if (!truncated) content = EncodeCodeLengths(lengths, lengths.Length);
+
         var hist = new Int32[19];
-        foreach (var len in lengths) hist[len]++;
+        foreach (var item in content) hist[item.Symbol]++;
 
         var clLengths = BuildCodeLengths(hist, 7);
 
@@ -858,15 +869,84 @@ public sealed partial class WebPCodec : ImageCodec, IImageFrameDecoder, IImageFr
             bw.WriteBits((UInt32)clLengths[_codeLengthCodeOrder[i]], 3);
         }
 
-        // 不使用 max_symbol 截断，随后按字母表完整写出每个符号的码长
-        bw.WriteBits(0, 1);
+        // max_symbol 是"码长表条目数"，不是展开后的符号数
+        if (truncated)
+        {
+            var count = content.Count;
+            var value = count - 2;
+            var lengthBits = 2;
+            while (value >= 1 << lengthBits) lengthBits += 2;
+            bw.WriteBits(1, 1);
+            bw.WriteBits((UInt32)((lengthBits - 2) / 2), 3);
+            bw.WriteBits((UInt32)value, lengthBits);
+        }
+        else
+        {
+            bw.WriteBits(0, 1);
+        }
 
         var clCodes = BuildCanonicalCodes(clLengths);
-        for (var s = 0; s < lengths.Length; s++)
+        foreach (var item in content)
         {
-            var len = lengths[s];
-            bw.WriteBits((UInt32)clCodes[len], clLengths[len]);
+            bw.WriteBits((UInt32)clCodes[item.Symbol], clLengths[item.Symbol]);
+            if (item.Bits > 0) bw.WriteBits((UInt32)item.Value, item.Bits);
         }
+    }
+
+    /// <summary>把码长序列压成码长码表符号序列（含 16/17/18 折叠）</summary>
+    private static List<(Int32 Symbol, Int32 Bits, Int32 Value)> EncodeCodeLengths(Int32[] lengths, Int32 maxSymbol)
+    {
+        var content = new List<(Int32 Symbol, Int32 Bits, Int32 Value)>();
+        var position = 0;
+        while (position < maxSymbol)
+        {
+            var len = lengths[position];
+            if (len == 0)
+            {
+                var run = 0;
+                while (position + run < maxSymbol && lengths[position + run] == 0) run++;
+                while (run >= 11)
+                {
+                    var n = Math.Min(run, 138);
+                    content.Add((18, 7, n - 11));
+                    run -= n;
+                    position += n;
+                }
+                while (run >= 3)
+                {
+                    var n = Math.Min(run, 10);
+                    content.Add((17, 3, n - 3));
+                    run -= n;
+                    position += n;
+                }
+                for (; run > 0; run--)
+                {
+                    content.Add((0, 0, 0));
+                    position++;
+                }
+                continue;
+            }
+
+            content.Add((len, 0, 0));
+            position++;
+
+            var same = 0;
+            while (position + same < maxSymbol && lengths[position + same] == len) same++;
+            while (same >= 3)
+            {
+                var n = Math.Min(same, 6);
+                content.Add((16, 2, n - 3));
+                same -= n;
+                position += n;
+            }
+            for (; same > 0; same--)
+            {
+                content.Add((len, 0, 0));
+                position++;
+            }
+        }
+
+        return content;
     }
 
     private static void WriteSymbol(Vp8LBitWriter bw, HuffmanTree tree, Int32 symbol)
