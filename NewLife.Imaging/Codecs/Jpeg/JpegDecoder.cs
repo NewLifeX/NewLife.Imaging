@@ -55,7 +55,7 @@ internal static class JpegDecoder
 
                 case 0xC2:
                     ParseSof(state, payload, true);
-                    throw new NotSupportedException("Progressive JPEG is not supported yet.");
+                    break;
 
                 case 0xC4:
                     ParseDht(state, payload);
@@ -78,7 +78,10 @@ internal static class JpegDecoder
                     var scan = ParseSos(state, payload);
                     var entropyStart = position + length;
                     var entropyEnd = FindNextMarker(data, entropyStart);
-                    DecodeScan(state, data, entropyStart, entropyEnd, scan);
+                    if (state.Progressive)
+                        DecodeProgressiveScan(state, data, entropyStart, entropyEnd, scan);
+                    else
+                        DecodeScan(state, data, entropyStart, entropyEnd, scan);
                     position = entropyEnd;
                     continue;
                 }
@@ -89,6 +92,8 @@ internal static class JpegDecoder
 
         if (state.Width <= 0 || state.Height <= 0 || state.Components.Count == 0)
             throw new InvalidDataException("The JPEG frame header is missing.");
+
+        if (state.Progressive) FinalizeProgressive(state);
 
         return CreateFrame(state);
     }
@@ -448,6 +453,7 @@ internal static class JpegDecoder
             component.BlocksWide = (component.PlaneWidth + 7) / 8;
             component.BlocksHigh = (component.PlaneHeight + 7) / 8;
             component.Plane = new Byte[component.PlaneWidth * component.PlaneHeight];
+            if (progressive) component.Coefficients = new Int32[component.BlocksWide * component.BlocksHigh * 64];
         }
     }
 
@@ -507,7 +513,13 @@ internal static class JpegDecoder
         var ss = payload[position++];
         var se = payload[position++];
         var ahAl = payload[position++];
-        if (ss != 0 || se != 63 || ahAl != 0) throw new NotSupportedException("Progressive JPEG is not supported yet.");
+        if (!state.Progressive && (ss != 0 || se != 63 || ahAl != 0)) throw new InvalidDataException("Invalid sequential JPEG scan parameters.");
+        if (state.Progressive && (ss > se || se > 63 || (ahAl >> 4) > 13 || (ahAl & 15) > 13)) throw new InvalidDataException("Invalid progressive JPEG scan parameters.");
+
+        state.ScanSs = ss;
+        state.ScanSe = se;
+        state.ScanAh = ahAl >> 4;
+        state.ScanAl = ahAl & 15;
 
         return scan;
     }
@@ -599,6 +611,211 @@ internal static class JpegDecoder
     private static void ResetPredictions(JpegState state)
     {
         foreach (var component in state.Components) component.DcPrediction = 0;
+    }
+
+    private static void DecodeProgressiveScan(JpegState state, ReadOnlySpan<Byte> data, Int32 start, Int32 end, JpegScanComponent[] scan)
+    {
+        foreach (var component in state.Components) component.DcPrediction = 0;
+
+        var reader = new JpegBitReader(data, start, end);
+        var restartCounter = 0;
+        var eobRun = 0;
+
+        if (scan.Length == 1)
+        {
+            var component = scan[0].Component;
+            for (var blockY = 0; blockY < component.BlocksHigh; blockY++)
+            {
+                for (var blockX = 0; blockX < component.BlocksWide; blockX++)
+                {
+                    DecodeProgressiveBlock(state, ref reader, scan[0], blockX, blockY, ref eobRun);
+
+                    if (state.RestartInterval > 0 && ++restartCounter == state.RestartInterval)
+                    {
+                        reader.TrySkipRestart();
+                        ResetPredictions(state);
+                        eobRun = 0;
+                        restartCounter = 0;
+                    }
+                }
+            }
+        }
+        else
+        {
+            var mcuWidth = state.MaxH * 8;
+            var mcuHeight = state.MaxV * 8;
+            var mcusX = (state.Width + mcuWidth - 1) / mcuWidth;
+            var mcusY = (state.Height + mcuHeight - 1) / mcuHeight;
+            for (var mcuY = 0; mcuY < mcusY; mcuY++)
+            {
+                for (var mcuX = 0; mcuX < mcusX; mcuX++)
+                {
+                    foreach (var item in scan)
+                    {
+                        var component = item.Component;
+                        for (var v = 0; v < component.V; v++)
+                        {
+                            for (var h = 0; h < component.H; h++)
+                            {
+                                DecodeProgressiveBlock(state, ref reader, item, mcuX * component.H + h, mcuY * component.V + v, ref eobRun);
+                            }
+                        }
+                    }
+
+                    if (state.RestartInterval > 0 && ++restartCounter == state.RestartInterval)
+                    {
+                        reader.TrySkipRestart();
+                        ResetPredictions(state);
+                        eobRun = 0;
+                        restartCounter = 0;
+                    }
+                }
+            }
+        }
+    }
+
+    private static void DecodeProgressiveBlock(JpegState state, ref JpegBitReader reader, JpegScanComponent scan, Int32 blockX, Int32 blockY, ref Int32 eobRun)
+    {
+        var component = scan.Component;
+        var coefficients = component.Coefficients ?? throw new InvalidDataException("The progressive JPEG coefficient buffer is missing.");
+        var index = (blockY * component.BlocksWide + blockX) * 64;
+
+        if (state.ScanSs == 0 && state.ScanSe == 0)
+        {
+            if (state.ScanAh == 0)
+            {
+                var table = state.DcTables[scan.DcTableId] ?? throw new InvalidDataException("The JPEG DC Huffman table is missing.");
+                var difference = reader.ReceiveExtend(table.Decode(ref reader));
+                component.DcPrediction += difference;
+                coefficients[index] = component.DcPrediction << state.ScanAl;
+            }
+            else if (reader.ReadBit() != 0)
+            {
+                coefficients[index] += 1 << state.ScanAl;
+            }
+            return;
+        }
+
+        if (state.ScanSs != 0 && state.ScanSe >= state.ScanSs)
+        {
+            var table = state.AcTables[scan.AcTableId] ?? throw new InvalidDataException("The JPEG AC Huffman table is missing.");
+            if (state.ScanAh == 0)
+                DecodeAcFirst(ref reader, table, coefficients, index, state.ScanSs, state.ScanSe, state.ScanAl, ref eobRun);
+            else
+                DecodeAcRefine(ref reader, table, coefficients, index, state.ScanSs, state.ScanSe, state.ScanAl, ref eobRun);
+            return;
+        }
+
+        throw new InvalidDataException("Unsupported progressive JPEG scan bands.");
+    }
+
+    private static void DecodeAcFirst(ref JpegBitReader reader, JpegHuffmanTable table, Int32[] coefficients, Int32 index, Int32 ss, Int32 se, Int32 al, ref Int32 eobRun)
+    {
+        if (eobRun > 0)
+        {
+            eobRun--;
+            return;
+        }
+
+        var k = ss;
+        while (k <= se)
+        {
+            var rs = table.Decode(ref reader);
+            var run = rs >> 4;
+            var size = rs & 15;
+            if (size == 0)
+            {
+                if (run == 15)
+                {
+                    k += 16;
+                    continue;
+                }
+
+                eobRun = (1 << run) + reader.ReadBits(run) - 1;
+                break;
+            }
+
+            k += run;
+            if (k > se) throw new InvalidDataException("Invalid progressive JPEG AC run length.");
+            coefficients[index + JpegShared.ZigZag[k]] = reader.ReceiveExtend(size) << al;
+            k++;
+        }
+    }
+
+    private static void DecodeAcRefine(ref JpegBitReader reader, JpegHuffmanTable table, Int32[] coefficients, Int32 index, Int32 ss, Int32 se, Int32 al, ref Int32 eobRun)
+    {
+        var bit = 1 << al;
+        var k = ss;
+
+        if (eobRun > 0)
+        {
+            for (; k <= se; k++) RefineCoefficient(ref reader, coefficients, index + JpegShared.ZigZag[k], bit);
+            eobRun--;
+            return;
+        }
+
+        while (k <= se)
+        {
+            var rs = table.Decode(ref reader);
+            var run = rs >> 4;
+            var size = rs & 15;
+            if (size == 0)
+            {
+                if (run < 15)
+                {
+                    eobRun = (1 << run) + reader.ReadBits(run) - 1;
+                    for (; k <= se; k++) RefineCoefficient(ref reader, coefficients, index + JpegShared.ZigZag[k], bit);
+                    break;
+                }
+
+                var end = Math.Min(se + 1, k + 16);
+                for (; k < end; k++) RefineCoefficient(ref reader, coefficients, index + JpegShared.ZigZag[k], bit);
+                continue;
+            }
+
+            if (size != 1) throw new InvalidDataException("Invalid progressive JPEG refinement size.");
+            var sign = reader.ReadBit() != 0 ? bit : -bit;
+            while (k <= se)
+            {
+                var position = index + JpegShared.ZigZag[k++];
+                if (coefficients[position] != 0)
+                    RefineCoefficient(ref reader, coefficients, position, bit);
+                else if (run == 0)
+                {
+                    coefficients[position] = sign;
+                    break;
+                }
+                else
+                {
+                    run--;
+                }
+            }
+        }
+    }
+
+    private static void RefineCoefficient(ref JpegBitReader reader, Int32[] coefficients, Int32 position, Int32 bit)
+    {
+        if (coefficients[position] != 0 && reader.ReadBit() != 0 && (coefficients[position] & bit) == 0)
+            coefficients[position] += coefficients[position] > 0 ? bit : -bit;
+    }
+
+    private static void FinalizeProgressive(JpegState state)
+    {
+        Span<Int32> coefficients = stackalloc Int32[64];
+        foreach (var component in state.Components)
+        {
+            var source = component.Coefficients ?? throw new InvalidDataException("The progressive JPEG coefficient buffer is missing.");
+            var quant = state.QuantTables[component.QuantTableId] ?? throw new InvalidDataException("The JPEG quantization table is missing.");
+            for (var blockY = 0; blockY < component.BlocksHigh; blockY++)
+            {
+                for (var blockX = 0; blockX < component.BlocksWide; blockX++)
+                {
+                    var offset = (blockY * component.BlocksWide + blockX) * 64;
+                    for (var i = 0; i < 64; i++) coefficients[i] = source[offset + i] * quant[i];
+                    JpegDct.Inverse(coefficients, component.Plane, component.PlaneWidth, component.PlaneHeight, blockX, blockY);
+                }
+            }
+        }
     }
 
     private static void DecodeBlock(JpegState state, ref JpegBitReader reader, JpegScanComponent scan, Int32 blockX, Int32 blockY)
@@ -1091,6 +1308,10 @@ internal static class JpegDecoder
         public Int32 MaxV = 1;
         public Int32 RestartInterval;
         public Boolean Progressive;
+        public Int32 ScanSs;
+        public Int32 ScanSe;
+        public Int32 ScanAh;
+        public Int32 ScanAl;
         public Boolean Adobe;
         public Int32 AdobeTransform;
         public readonly List<JpegComponent> Components = [];
@@ -1110,6 +1331,7 @@ internal static class JpegDecoder
         public Int32 BlocksWide;
         public Int32 BlocksHigh;
         public Byte[] Plane;
+        public Int32[] Coefficients;
         public Int32 DcPrediction;
     }
 
