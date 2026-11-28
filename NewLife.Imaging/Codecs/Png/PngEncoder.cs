@@ -5,7 +5,7 @@ using System.Text;
 namespace NewLife.Imaging.Codecs.Png;
 
 /// <summary>PNG 编码器</summary>
-/// <remarks>输出 8 位灰度、真彩色或带 Alpha 的非隔行 PNG，逐行选择最优滤波。</remarks>
+/// <remarks>输出 8/16 位灰度、真彩色或带 Alpha PNG，逐行选择最优滤波，可选 Adam7 隔行。</remarks>
 internal static class PngEncoder
 {
     /// <summary>编码图像帧为 PNG 数据</summary>
@@ -14,13 +14,13 @@ internal static class PngEncoder
         if (frame == null) throw new ArgumentNullException(nameof(frame));
 
         using var writer = new CodecBufferWriter(EstimateCapacity(frame));
-        Encode(frame, writer, metadata);
+        Encode(frame, writer, metadata, false);
 
         return writer.ToArray();
     }
 
     /// <summary>编码图像帧写入目标缓冲</summary>
-    public static void Encode(ImageFrame frame, IBufferWriter<Byte> writer, ImageMetadata metadata = null)
+    public static void Encode(ImageFrame frame, IBufferWriter<Byte> writer, ImageMetadata metadata = null, Boolean interlaced = false)
     {
         if (frame == null) throw new ArgumentNullException(nameof(frame));
         if (writer == null) throw new ArgumentNullException(nameof(writer));
@@ -52,30 +52,51 @@ internal static class PngEncoder
 
             var adler = 1u;
             var blockLength = 0;
-            Array.Clear(prior, 0, rowBytes);
-
             using (var deflate = new DeflateStream(new BufferWriterStream(compressed), CompressionLevel.Optimal, true))
             {
-                for (var y = 0; y < height; y++)
+                void WriteRow(Int32 length)
                 {
-                    ExtractRow(frame, y, channels, sampleBytes, raw);
-
-                    // 只对胜出的滤波方式落盘，其余四种只算分数
-                    var filter = SelectFilter(new ReadOnlySpan<Byte>(raw, 0, rowBytes), new ReadOnlySpan<Byte>(prior, 0, rowBytes), channels * sampleBytes, new Span<Byte>(filtered, 1, rowBytes));
+                    var filter = SelectFilter(new ReadOnlySpan<Byte>(raw, 0, length), new ReadOnlySpan<Byte>(prior, 0, length), channels * sampleBytes, new Span<Byte>(filtered, 1, length));
                     filtered[0] = (Byte)filter;
 
-                    // 多行聚成一块再交给 deflate，减少流调用次数
-                    if (blockLength + rowBytes + 1 > block.Length)
+                    if (blockLength + length + 1 > block.Length)
                     {
                         deflate.Write(block, 0, blockLength);
                         adler = PngShared.Adler32Update(adler, new ReadOnlySpan<Byte>(block, 0, blockLength));
                         blockLength = 0;
                     }
 
-                    new ReadOnlySpan<Byte>(filtered, 0, rowBytes + 1).CopyTo(new Span<Byte>(block, blockLength, rowBytes + 1));
-                    blockLength += rowBytes + 1;
+                    new ReadOnlySpan<Byte>(filtered, 0, length + 1).CopyTo(new Span<Byte>(block, blockLength, length + 1));
+                    blockLength += length + 1;
+                }
 
-                    Buffer.BlockCopy(raw, 0, prior, 0, rowBytes);
+                if (interlaced)
+                {
+                    for (var pass = 0; pass < 7; pass++)
+                    {
+                        var passWidth = (width - _adam7XStart[pass] + _adam7XStep[pass] - 1) / _adam7XStep[pass];
+                        var passHeight = (height - _adam7YStart[pass] + _adam7YStep[pass] - 1) / _adam7YStep[pass];
+                        if (passWidth <= 0 || passHeight <= 0) continue;
+
+                        var passRowBytes = passWidth * channels * sampleBytes;
+                        Array.Clear(prior, 0, passRowBytes);
+                        for (var y = 0; y < passHeight; y++)
+                        {
+                            ExtractPassRow(frame, pass, y, channels, sampleBytes, raw);
+                            WriteRow(passRowBytes);
+                            Buffer.BlockCopy(raw, 0, prior, 0, passRowBytes);
+                        }
+                    }
+                }
+                else
+                {
+                    Array.Clear(prior, 0, rowBytes);
+                    for (var y = 0; y < height; y++)
+                    {
+                        ExtractRow(frame, y, channels, sampleBytes, raw);
+                        WriteRow(rowBytes);
+                        Buffer.BlockCopy(raw, 0, prior, 0, rowBytes);
+                    }
                 }
 
                 if (blockLength > 0)
@@ -100,6 +121,7 @@ internal static class PngEncoder
             WriteBE32(ihdr, 4, height);
             ihdr[8] = (Byte)(sampleBytes * 8);
             ihdr[9] = (Byte)colorType;
+            ihdr[12] = interlaced ? (Byte)1 : (Byte)0;
 
             PngShared.WriteChunk(writer, PngShared.IhdrType, ihdr);
             WriteMetadata(writer, metadata);
@@ -179,6 +201,67 @@ internal static class PngEncoder
         var length = (Int64)frame.Width * frame.Height / 2 + 1024;
 
         return (Int32)Math.Min(Int32.MaxValue - 64L, length);
+    }
+
+    private static readonly Int32[] _adam7XStart = [0, 4, 0, 2, 0, 1, 0];
+    private static readonly Int32[] _adam7YStart = [0, 0, 4, 0, 2, 0, 1];
+    private static readonly Int32[] _adam7XStep = [8, 8, 4, 4, 2, 2, 1];
+    private static readonly Int32[] _adam7YStep = [8, 8, 8, 4, 4, 2, 2];
+
+    private static void ExtractPassRow(ImageFrame frame, Int32 pass, Int32 y, Int32 channels, Int32 sampleBytes, Byte[] destination)
+    {
+        var source = frame.GetRowSpan(_adam7YStart[pass] + y * _adam7YStep[pass]);
+        var passWidth = (frame.Width - _adam7XStart[pass] + _adam7XStep[pass] - 1) / _adam7XStep[pass];
+        for (var x = 0; x < passWidth; x++)
+        {
+            var sx = _adam7XStart[pass] + x * _adam7XStep[pass];
+            var s = sx * channels * sampleBytes;
+            var d = x * channels * sampleBytes;
+            if (sampleBytes == 2)
+            {
+                for (var c = 0; c < channels; c++)
+                {
+                    destination[d + c * 2] = source[s + c * 2 + 1];
+                    destination[d + c * 2 + 1] = source[s + c * 2];
+                }
+            }
+            else if (channels == 1)
+            {
+                destination[d] = source[s];
+            }
+            else if (channels == 3)
+            {
+                if (frame.Format == PixelFormat.Bgr24)
+                {
+                    destination[d] = source[s + 2];
+                    destination[d + 1] = source[s + 1];
+                    destination[d + 2] = source[s];
+                }
+                else
+                {
+                    destination[d] = source[s];
+                    destination[d + 1] = source[s + 1];
+                    destination[d + 2] = source[s + 2];
+                }
+            }
+            else
+            {
+                if (frame.Format == PixelFormat.Bgra32)
+                {
+                    destination[d] = source[s + 2];
+                    destination[d + 1] = source[s + 1];
+                    destination[d + 2] = source[s];
+                    destination[d + 3] = source[s + 3];
+                }
+                else
+                {
+                    destination[d] = source[s];
+                    destination[d + 1] = source[s + 1];
+                    destination[d + 2] = source[s + 2];
+                    destination[d + 3] = source[s + 3];
+                }
+            }
+        }
     }
 
     private static Int32 GetChannels(PixelFormat format) => format switch

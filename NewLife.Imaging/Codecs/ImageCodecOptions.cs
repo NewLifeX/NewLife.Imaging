@@ -177,6 +177,9 @@ public sealed class PngEncodeOptions : ImageEncodeOptions
 
     /// <summary>APNG 循环次数，0 表示无限循环</summary>
     public Int32 LoopCount { get; init; }
+
+    /// <summary>是否输出 Adam7 隔行 PNG</summary>
+    public Boolean Interlaced { get; init; }
 }
 
 /// <summary>JPEG 编码选项</summary>

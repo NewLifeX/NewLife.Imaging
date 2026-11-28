@@ -93,7 +93,8 @@ public sealed partial class PngCodec : ImageCodec, IImageFrameDecoder, IImageFra
     /// <param name="frame">图像帧</param>
     /// <param name="writer">目标写入器</param>
     /// <param name="options">编码选项</param>
-    public override void Encode(ImageFrame frame, IBufferWriter<Byte> writer, ImageEncodeOptions options = null) => PngEncoder.Encode(frame, writer, options?.Metadata);
+    public override void Encode(ImageFrame frame, IBufferWriter<Byte> writer, ImageEncodeOptions options = null) =>
+        PngEncoder.Encode(frame, writer, options?.Metadata, options is PngEncodeOptions png && png.Interlaced);
     #endregion
 }
 
