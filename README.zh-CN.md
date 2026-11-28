@@ -196,6 +196,7 @@ NewLife 生态按依赖分层，各项目独立版本、独立发版。下面的
 | [功能清单](Doc/模块清单.md) | 实现、测试与注释三维状态 |
 | [架构设计](Doc/架构设计.md) | 工程结构、边界与关键设计决策 |
 | [竞品分析](Doc/竞品分析.md) | 与 ImageSharp、SkiaSharp、Magick.NET 等方案对比 |
+| [使用规范](Doc/使用规范.md) | 面向 Office / Cube / Vision 等上层库的接入约定 |
 | [更新记录](Doc/ChangeLog.md) | 版本发布历史 |
 | [示例](Samples/ImagingDemo) | 可运行的控制台示例 |
 
@@ -212,3 +213,4 @@ pwsh -File Tools/Scripts/check-readmes.ps1
 ## 许可证
 
 [MIT 许可证](LICENSE)
+
