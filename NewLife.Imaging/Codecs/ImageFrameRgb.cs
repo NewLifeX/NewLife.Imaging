@@ -1,3 +1,5 @@
+using NewLife.Imaging.Processing;
+
 namespace NewLife.Imaging.Codecs;
 
 /// <summary>图像帧像素格式转换辅助</summary>
@@ -35,25 +37,11 @@ internal static class ImageFrameRgb
                 break;
 
             case PixelFormat.Rgba32:
-                for (var x = 0; x < width; x++)
-                {
-                    var s = x * 4;
-                    var d = x * 3;
-                    destination[d] = source[s];
-                    destination[d + 1] = source[s + 1];
-                    destination[d + 2] = source[s + 2];
-                }
+                ImageProcessor.NarrowToThreeChannels(source, destination, false);
                 break;
 
             case PixelFormat.Bgra32:
-                for (var x = 0; x < width; x++)
-                {
-                    var s = x * 4;
-                    var d = x * 3;
-                    destination[d] = source[s + 2];
-                    destination[d + 1] = source[s + 1];
-                    destination[d + 2] = source[s];
-                }
+                ImageProcessor.NarrowToThreeChannels(source, destination, true);
                 break;
 
             case PixelFormat.Gray8:
