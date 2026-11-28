@@ -103,20 +103,30 @@ public static class PerfCompare
         var seconds = Int32.TryParse(GetArg(args, "--seconds"), out var value) ? value : 10;
         var libs = ParseLibs(GetArg(args, "--libs"));
         var lib = libs[0];
+        var encode = (GetArg(args, "--op") ?? "decode").Equals("encode", StringComparison.OrdinalIgnoreCase);
         var input = PerfInputs.Encode(image, format);
 
-        Console.WriteLine($"剖析 {lib.Name} 解码 {format}，{image.Name} {image.Width}×{image.Height}，{seconds} 秒");
+        Console.WriteLine($"剖析 {lib.Name} {(encode ? "编码" : "解码")} {format}，{image.Name} {image.Width}×{image.Height}，{seconds} 秒");
 
         var end = DateTime.UtcNow.AddSeconds(seconds);
         var count = 0L;
+        if (encode) lib.Prepare(image);
         while (DateTime.UtcNow < end)
         {
-            var result = lib.Decode(input);
-            (result as IDisposable)?.Dispose();
+            if (encode)
+            {
+                _holdBytes = lib.Encode(format);
+            }
+            else
+            {
+                var result = lib.Decode(input);
+                (result as IDisposable)?.Dispose();
+            }
             count++;
         }
+        if (encode) lib.Release();
 
-        Console.WriteLine($"完成 {count} 次解码，平均 {seconds * 1000.0 / count:F2} ms/次");
+        Console.WriteLine($"完成 {count} 次{(encode ? "编码" : "解码")}，平均 {seconds * 1000.0 / count:F2} ms/次");
 
         return 0;
     }
