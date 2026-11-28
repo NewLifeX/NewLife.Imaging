@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Runtime.InteropServices;
 
 namespace NewLife.Imaging.Codecs.Gif;
 
@@ -346,29 +347,53 @@ internal static class GifDecoder
         control.Width = width;
         control.Height = height;
 
-        for (var row = 0; row < height; row++)
+        // 调色板展开成 32 位整像素，逐像素从 5 次内存访问降为 2 次；单帧整幅命中时省掉全部边界判断
+        var colorCount = Math.Min(256, table.Length / 3);
+        var palette = ArrayPool<UInt32>.Shared.Rent(256);
+        try
         {
-            var y = interlaced ? InterlacedRow(row, height) : row;
-            var cy = top + y;
-            if (cy < 0 || cy >= canvasHeight) continue;
+            for (var i = 0; i < colorCount; i++)
+                palette[i] = (UInt32)table[i * 3] | (UInt32)table[i * 3 + 1] << 8 | (UInt32)table[i * 3 + 2] << 16 | 0xFF000000u;
 
-            for (var x = 0; x < width; x++)
+            var canvas32 = MemoryMarshal.Cast<Byte, UInt32>(canvas.AsSpan());
+            if (!interlaced && !control.Transparent && left >= 0 && top >= 0 && left + width <= canvasWidth && top + height <= canvasHeight)
             {
-                var cx = left + x;
-                if (cx < 0 || cx >= canvasWidth) continue;
-
-                var index = indices[row * width + x];
-                if (control.Transparent && index == control.TransparentIndex) continue;
-
-                var paletteOffset = index * 3;
-                if (paletteOffset + 2 >= table.Length) continue;
-
-                var offset = (cy * canvasWidth + cx) * 4;
-                canvas[offset] = table[paletteOffset];
-                canvas[offset + 1] = table[paletteOffset + 1];
-                canvas[offset + 2] = table[paletteOffset + 2];
-                canvas[offset + 3] = 255;
+                for (var row = 0; row < height; row++)
+                {
+                    var source = row * width;
+                    var target = (top + row) * canvasWidth + left;
+                    for (var x = 0; x < width; x++)
+                    {
+                        var index = indices[source + x];
+                        if (index < colorCount) canvas32[target + x] = palette[index];
+                    }
+                }
             }
+            else
+            {
+                for (var row = 0; row < height; row++)
+                {
+                    var y = interlaced ? InterlacedRow(row, height) : row;
+                    var cy = top + y;
+                    if (cy < 0 || cy >= canvasHeight) continue;
+
+                    for (var x = 0; x < width; x++)
+                    {
+                        var cx = left + x;
+                        if (cx < 0 || cx >= canvasWidth) continue;
+
+                        var index = indices[row * width + x];
+                        if (control.Transparent && index == control.TransparentIndex) continue;
+                        if (index >= colorCount) continue;
+
+                        canvas32[cy * canvasWidth + cx] = palette[index];
+                    }
+                }
+            }
+        }
+        finally
+        {
+            ArrayPool<UInt32>.Shared.Return(palette);
         }
 
         // 画布直接交给最后一帧，单帧 GIF 因此省掉一次整幅拷贝
