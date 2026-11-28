@@ -12,9 +12,14 @@ namespace NewLife.Imaging.Codecs.Png;
 internal static class PngDecoder
 {
     /// <summary>解码 PNG 数据</summary>
-    public static ImageFrame Decode(ReadOnlySpan<Byte> data, PixelFormat? target = null, IProgress<ImageProgress> progress = null)
+    /// <param name="target">目标像素格式，为空时保持 PNG 自身格式</param>
+    /// <param name="progress">进度回调</param>
+    /// <param name="pool">内部暂存缓冲使用的数组池，为空时使用共享池</param>
+    public static ImageFrame Decode(ReadOnlySpan<Byte> data, PixelFormat? target = null, IProgress<ImageProgress> progress = null, ArrayPool<Byte> pool = null)
     {
         if (!PngShared.HasSignature(data)) throw new InvalidDataException("Not a PNG file.");
+
+        pool ??= ArrayPool<Byte>.Shared;
 
         var header = default(PngHeader);
         Byte[] palette = null;
@@ -55,16 +60,16 @@ internal static class PngDecoder
         var frame = CreateFrame(header, trns, target);
 
         // 像素流解压到池化缓冲，避免 MemoryStream 扩容与整块 ToArray
-        var raw = ArrayPool<Byte>.Shared.Rent(expected);
+        var raw = pool.Rent(expected);
         try
         {
             var written = PngShared.InflateZlib(idat.WrittenSpan, raw.AsSpan(0, expected));
 
-            DecodePixels(new ReadOnlySpan<Byte>(raw, 0, written), header, palette, trns, frame, progress);
+            DecodePixels(new ReadOnlySpan<Byte>(raw, 0, written), header, palette, trns, frame, progress, pool);
         }
         finally
         {
-            ArrayPool<Byte>.Shared.Return(raw);
+            pool.Return(raw);
         }
 
         return frame;
@@ -321,8 +326,10 @@ internal static class PngDecoder
         return (Int32)total;
     }
 
-    private static void DecodePixels(ReadOnlySpan<Byte> raw, PngHeader header, Byte[] palette, Byte[] trns, ImageFrame frame, IProgress<ImageProgress> progress)
+    private static void DecodePixels(ReadOnlySpan<Byte> raw, PngHeader header, Byte[] palette, Byte[] trns, ImageFrame frame, IProgress<ImageProgress> progress, ArrayPool<Byte> pool)
     {
+        pool ??= ArrayPool<Byte>.Shared;
+
         var channels = GetChannels(header.ColorType);
         var position = 0;
         var totalRows = 0;
@@ -335,8 +342,8 @@ internal static class PngDecoder
 
             var rowBytes = (pass.Width * channels * header.BitDepth + 7) / 8;
             var bpp = Math.Max(1, (channels * header.BitDepth + 7) / 8);
-            var prior = ArrayPool<Byte>.Shared.Rent(rowBytes);
-            var row = ArrayPool<Byte>.Shared.Rent(rowBytes);
+            var prior = pool.Rent(rowBytes);
+            var row = pool.Rent(rowBytes);
             try
             {
                 var rowSpan = row.AsSpan(0, rowBytes);
@@ -365,8 +372,8 @@ internal static class PngDecoder
             }
             finally
             {
-                ArrayPool<Byte>.Shared.Return(row);
-                ArrayPool<Byte>.Shared.Return(prior);
+                pool.Return(row);
+                pool.Return(prior);
             }
         }
     }

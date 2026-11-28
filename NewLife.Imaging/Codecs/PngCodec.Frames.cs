@@ -75,14 +75,14 @@ public sealed partial class PngCodec
         {
             if (PngAnimation.IsAnimation(data.Span))
             {
-                var animation = PngAnimation.Decode(data);
+                var animation = PngAnimation.Decode(data, options?.Pool);
                 _frames = animation.Frames;
                 _delays = [.. animation.Delays];
                 LoopCount = animation.LoopCount;
             }
             else
             {
-                _frames = [PngDecoder.Decode(data.Span)];
+                _frames = [PngDecoder.Decode(data.Span, null, null, options?.Pool)];
                 _delays = [];
                 LoopCount = null;
             }

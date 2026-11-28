@@ -146,7 +146,12 @@ public sealed class ImageDecodeOptions
     /// <summary>缩放分母；1 表示原始尺寸，输出尺寸为源尺寸除以该值</summary>
     public Int32 ScaleDenominator { get; init; } = 1;
 
-    /// <summary>像素缓冲池；为空表示普通分配</summary>
+    /// <summary>解码内部暂存缓冲使用的数组池；为空时使用 <see cref="ArrayPool{T}.Shared"/></summary>
+    /// <remarks>
+    /// 只作用于解码过程中的临时缓冲（当前由 PNG 解压与滤波动用的行缓冲使用），
+    /// 不影响输出 <see cref="ImageFrame"/> 的像素缓冲——输出帧始终由库分配托管数组，调用方无需归还。
+    /// 需要自行控制帧缓冲生命周期时使用 <see cref="ImageMemory.RentFrame"/> 与 <see cref="ImageFrameLease"/>。
+    /// </remarks>
     public ArrayPool<Byte> Pool { get; init; }
 
     /// <summary>进度回调</summary>

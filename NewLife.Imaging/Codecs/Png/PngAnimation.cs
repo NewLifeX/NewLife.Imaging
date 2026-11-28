@@ -50,10 +50,11 @@ internal static class PngAnimation
 
     /// <summary>解析 APNG 并合成每一帧</summary>
     /// <param name="data">PNG 数据</param>
+    /// <param name="pool">内部暂存缓冲使用的数组池，为空时使用共享池</param>
     /// <returns>动画数据</returns>
-    public static AnimationData Decode(ReadOnlyMemory<Byte> data)
+    public static AnimationData Decode(ReadOnlyMemory<Byte> data, ArrayPool<Byte> pool = null)
     {
-        var result = Parse(data.Span, true);
+        var result = Parse(data.Span, true, pool);
         if (result.Frames.Count == 0) throw new InvalidDataException("The APNG contains no frames.");
 
         return result;
@@ -206,7 +207,7 @@ internal static class PngAnimation
         writer.WriteBytes(buffer.WrittenSpan);
     }
 
-    private static AnimationData Parse(ReadOnlySpan<Byte> data, Boolean decodePixels)
+    private static AnimationData Parse(ReadOnlySpan<Byte> data, Boolean decodePixels, ArrayPool<Byte> pool = null)
     {
         if (!PngShared.HasSignature(data)) throw new InvalidDataException("The PNG signature is invalid.");
 
@@ -286,7 +287,7 @@ internal static class PngAnimation
             }
 
             if (ihdr == null) throw new InvalidDataException("The PNG IHDR chunk is missing.");
-            var frameImage = PngDecoder.Decode(BuildFramePng(ihdr, plte, trns, frame));
+            var frameImage = PngDecoder.Decode(BuildFramePng(ihdr, plte, trns, frame), null, null, pool);
             var source = ImageProcessor.Convert(frameImage, PixelFormat.Rgba32);
             var previous = frame.Dispose == 2 ? canvas.Clone() : null;
             Composite(canvas, source, frame.X, frame.Y, frame.Blend == 1);

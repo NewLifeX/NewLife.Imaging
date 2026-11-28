@@ -444,6 +444,60 @@ public class ImageCodecContractTests
     }
     #endregion
 
+    #region 内部缓冲池
+    [Fact]
+    [DisplayName("解码 PNG 复用调用方数组池并归还")]
+    public void PngDecodeUsesCallerPool()
+    {
+        var data = new PngCodec().Encode(TestImages.CreateGradient(17, 11));
+        var pool = new CountingPool();
+
+        var frame = new PngCodec().Decode(data, new ImageDecodeOptions { Pool = pool });
+
+        Assert.Equal(17, frame.Width);
+        Assert.True(pool.RentCount > 0);
+        Assert.Equal(pool.RentCount, pool.ReturnCount);
+    }
+
+    [Fact]
+    [DisplayName("解码 APNG 与 PNG 多帧读取器同样使用调用方数组池")]
+    public void ApngAndFrameReaderUseCallerPool()
+    {
+        var frames = new[]
+        {
+            TestImages.CreateGradient(8, 6, PixelFormat.Rgba32, 1),
+            TestImages.CreateGradient(8, 6, PixelFormat.Rgba32, 2),
+        };
+        var data = ImageCodecs.Encode(frames, "PNG");
+
+        var pool = new CountingPool();
+        ImageCodecs.Decode(data, new ImageDecodeOptions { Pool = pool });
+        Assert.True(pool.RentCount > 0);
+        Assert.Equal(pool.RentCount, pool.ReturnCount);
+
+        var readerPool = new CountingPool();
+        using var reader = ImageCodecs.OpenFrames(data, new ImageDecodeOptions { Pool = readerPool });
+        Assert.Equal(2, reader.FrameCount);
+        Assert.Equal(8, reader.DecodeFrame(1).Width);
+        Assert.True(readerPool.RentCount > 0);
+        Assert.Equal(readerPool.RentCount, readerPool.ReturnCount);
+    }
+    #endregion
+
+    private sealed class CountingPool : ArrayPool<Byte>
+    {
+        public Int32 RentCount;
+        public Int32 ReturnCount;
+
+        public override Byte[] Rent(Int32 minimumLength)
+        {
+            RentCount++;
+            return new Byte[minimumLength];
+        }
+
+        public override void Return(Byte[] array, Boolean clearArray = false) => ReturnCount++;
+    }
+
     private sealed class CaptureProgress : IProgress<ImageProgress>
     {
         public List<ImageProgress> Values { get; } = [];
