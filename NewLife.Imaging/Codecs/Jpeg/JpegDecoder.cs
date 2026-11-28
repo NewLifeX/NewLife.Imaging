@@ -9,8 +9,8 @@ namespace NewLife.Imaging.Codecs.Jpeg;
 
 /// <summary>JPEG 解码器</summary>
 /// <remarks>
-/// 支持 baseline 顺序 JPEG：灰度/YCbCr、4:4:4/4:2:2/4:2:0、标准/自定义 Huffman 表、重启间隔。
-/// 渐进式与扩展顺序暂不支持；CMYK/YCCK 已支持。
+/// 支持 baseline 顺序与渐进式 JPEG：灰度/YCbCr、4:4:4/4:2:2/4:2:0、标准/自定义 Huffman 表、重启间隔。
+/// 扩展顺序暂不支持；CMYK/YCCK 已支持。
 /// </remarks>
 internal static class JpegDecoder
 {
