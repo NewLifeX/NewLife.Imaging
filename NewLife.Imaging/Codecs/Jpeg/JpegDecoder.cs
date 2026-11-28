@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Runtime.CompilerServices;
 #if NET8_0_OR_GREATER
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 #endif
 using System.Runtime.InteropServices;
 using System.Text;
@@ -1309,15 +1310,48 @@ internal static class JpegDecoder
             var planeWidth = _component.PlaneWidth;
             var start = row * planeWidth;
             var last = planeWidth - 1;
-            var position = 0;
-            for (var k = 0; k < planeWidth; k++)
+
+            // 首列没有左邻，权重 64+192=256 正好还原原值
+            var first = plane[start];
+            dest[0] = (first * 64 + first * 192 + 128) >> 8;
+            if (dest.Length > 1 && planeWidth > 1) dest[1] = (first * 192 + plane[start + 1] * 64 + 128) >> 8;
+
+            var k = 1;
+            var limit = dest.Length - 15;
+#if NET8_0_OR_GREATER
+            if (Sse2.IsSupported)
+            {
+                // 8 个采样点一次算完：权重总和 256，16 位无符号运算不会溢出
+                var w64 = Vector128.Create((UInt16)64);
+                var w192 = Vector128.Create((UInt16)192);
+                var half = Vector128.Create((UInt16)128);
+                for (; k <= last - 8 && k * 2 < limit; k += 8)
+                {
+                    var cur = Vector128.Widen(Vector128.LoadUnsafe(ref plane[start + k])).Lower;
+                    var prev = Vector128.Widen(Vector128.LoadUnsafe(ref plane[start + k - 1])).Lower;
+                    var next = Vector128.Widen(Vector128.LoadUnsafe(ref plane[start + k + 1])).Lower;
+
+                    var even = Vector128.ShiftRightLogical(prev * w64 + cur * w192 + half, 8);
+                    var odd = Vector128.ShiftRightLogical(cur * w192 + next * w64 + half, 8);
+
+                    var (lo0, lo1) = Vector128.Widen(Sse2.UnpackLow(even, odd));
+                    var (hi0, hi1) = Vector128.Widen(Sse2.UnpackHigh(even, odd));
+                    var pos = k * 2;
+                    Vector128.StoreUnsafe(lo0.AsInt32(), ref dest[pos]);
+                    Vector128.StoreUnsafe(lo1.AsInt32(), ref dest[pos + 4]);
+                    Vector128.StoreUnsafe(hi0.AsInt32(), ref dest[pos + 8]);
+                    Vector128.StoreUnsafe(hi1.AsInt32(), ref dest[pos + 12]);
+                }
+            }
+#endif
+            for (; k < planeWidth; k++)
             {
                 var current = plane[start + k];
-                var previous = k > 0 ? plane[start + k - 1] : current;
+                var previous = plane[start + k - 1];
                 var next = k < last ? plane[start + k + 1] : current;
 
-                dest[position++] = (previous * 64 + current * 192 + 128) >> 8;
-                if (position < dest.Length) dest[position++] = (current * 192 + next * 64 + 128) >> 8;
+                dest[k * 2] = (previous * 64 + current * 192 + 128) >> 8;
+                if (k * 2 + 1 < dest.Length) dest[k * 2 + 1] = (current * 192 + next * 64 + 128) >> 8;
             }
         }
     }
