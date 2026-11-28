@@ -14,6 +14,7 @@ public sealed class XmpProfile
     private static readonly XNamespace _xmp = "http://ns.adobe.com/xap/1.0/";
     private static readonly XNamespace _photoshop = "http://ns.adobe.com/photoshop/1.0/";
     private static readonly XNamespace _xmpRights = "http://ns.adobe.com/xap/1.0/rights/";
+    private static readonly XNamespace _iptcCore = "http://iptc.org/std/Iptc4xmpCore/1.0/xmlns/";
     private static readonly XNamespace _xml = "http://www.w3.org/XML/1998/namespace";
 
     /// <summary>标题</summary>
@@ -67,6 +68,45 @@ public sealed class XmpProfile
     /// <summary>版权声明网址</summary>
     public String WebStatement { get; set; }
 
+    /// <summary>作者职务</summary>
+    public String AuthorsPosition { get; set; }
+
+    /// <summary>说明撰写人</summary>
+    public String CaptionWriter { get; set; }
+
+    /// <summary>分类</summary>
+    public String Category { get; set; }
+
+    /// <summary>省/州</summary>
+    public String State { get; set; }
+
+    /// <summary>国家代码（ISO 3166）</summary>
+    public String CountryCode { get; set; }
+
+    /// <summary>拍摄地点</summary>
+    public String Location { get; set; }
+
+    /// <summary>传输参考号</summary>
+    public String TransmissionReference { get; set; }
+
+    /// <summary>紧急程度，通常 1~8</summary>
+    public Int32? Urgency { get; set; }
+
+    /// <summary>知识产权类型</summary>
+    public String IntellectualGenre { get; set; }
+
+    /// <summary>版权所有者列表</summary>
+    public IList<String> Owners { get; } = new List<String>();
+
+    /// <summary>补充分类列表</summary>
+    public IList<String> SupplementalCategories { get; } = new List<String>();
+
+    /// <summary>主题代码列表</summary>
+    public IList<String> SubjectCodes { get; } = new List<String>();
+
+    /// <summary>场景代码列表</summary>
+    public IList<String> Scenes { get; } = new List<String>();
+
     /// <summary>解析 XMP XML</summary>
     /// <param name="data">XMP XML 字节</param>
     /// <returns>解析结果；XML 不合法时返回 null</returns>
@@ -93,9 +133,22 @@ public sealed class XmpProfile
                 CopyrightMarked = ParseBoolean(ReadSimple(document, "Marked")),
                 UsageTerms = ReadSimple(document, "UsageTerms"),
                 WebStatement = ReadSimple(document, "WebStatement"),
+                AuthorsPosition = ReadSimple(document, "AuthorsPosition"),
+                CaptionWriter = ReadSimple(document, "CaptionWriter"),
+                Category = ReadSimple(document, "Category"),
+                State = ReadSimple(document, "State"),
+                CountryCode = ReadSimple(document, "CountryCode"),
+                Location = ReadSimple(document, "Location"),
+                TransmissionReference = ReadSimple(document, "TransmissionReference"),
+                Urgency = ParseInt(ReadSimple(document, "Urgency")),
+                IntellectualGenre = ReadSimple(document, "IntellectualGenre"),
             };
             ReadBag(document, "creator", profile.Creators);
             ReadBag(document, "subject", profile.Keywords);
+            ReadBag(document, "Owner", profile.Owners);
+            ReadBag(document, "SupplementalCategories", profile.SupplementalCategories);
+            ReadBag(document, "SubjectCode", profile.SubjectCodes);
+            ReadBag(document, "Scene", profile.Scenes);
 
             return profile;
         }
@@ -127,6 +180,19 @@ public sealed class XmpProfile
         if (CopyrightMarked != null) description.Add(new XElement(_xmpRights + "Marked", CopyrightMarked.Value ? "True" : "False"));
         if (!String.IsNullOrEmpty(UsageTerms)) description.Add(new XElement(_xmpRights + "UsageTerms", UsageTerms));
         if (!String.IsNullOrEmpty(WebStatement)) description.Add(new XElement(_xmpRights + "WebStatement", WebStatement));
+        if (!String.IsNullOrEmpty(AuthorsPosition)) description.Add(new XElement(_photoshop + "AuthorsPosition", AuthorsPosition));
+        if (!String.IsNullOrEmpty(CaptionWriter)) description.Add(new XElement(_photoshop + "CaptionWriter", CaptionWriter));
+        if (!String.IsNullOrEmpty(Category)) description.Add(new XElement(_photoshop + "Category", Category));
+        if (!String.IsNullOrEmpty(State)) description.Add(new XElement(_photoshop + "State", State));
+        if (!String.IsNullOrEmpty(TransmissionReference)) description.Add(new XElement(_photoshop + "TransmissionReference", TransmissionReference));
+        if (Urgency != null) description.Add(new XElement(_photoshop + "Urgency", Urgency.Value));
+        if (!String.IsNullOrEmpty(CountryCode)) description.Add(new XElement(_iptcCore + "CountryCode", CountryCode));
+        if (!String.IsNullOrEmpty(Location)) description.Add(new XElement(_iptcCore + "Location", Location));
+        if (!String.IsNullOrEmpty(IntellectualGenre)) description.Add(new XElement(_iptcCore + "IntellectualGenre", IntellectualGenre));
+        if (Owners.Count > 0) description.Add(CreateRdfBag("Owner", _xmpRights, Owners));
+        if (SupplementalCategories.Count > 0) description.Add(CreateRdfBag("SupplementalCategories", _photoshop, SupplementalCategories));
+        if (SubjectCodes.Count > 0) description.Add(CreateRdfBag("SubjectCode", _iptcCore, SubjectCodes));
+        if (Scenes.Count > 0) description.Add(CreateRdfBag("Scene", _iptcCore, Scenes));
 
         var document = new XDocument(
             new XElement(_xmpMeta + "xmpmeta",
@@ -147,6 +213,11 @@ public sealed class XmpProfile
 
     private static XElement CreateBag(String name, IEnumerable<String> values) =>
         new(_dc + name,
+            new XElement(_rdf + "Bag",
+                values.Where(e => !String.IsNullOrEmpty(e)).Select(e => new XElement(_rdf + "li", e))));
+
+    private static XElement CreateRdfBag(String name, XNamespace space, IEnumerable<String> values) =>
+        new(space + name,
             new XElement(_rdf + "Bag",
                 values.Where(e => !String.IsNullOrEmpty(e)).Select(e => new XElement(_rdf + "li", e))));
 
