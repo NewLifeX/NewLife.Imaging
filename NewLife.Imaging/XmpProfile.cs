@@ -12,6 +12,8 @@ public sealed class XmpProfile
     private static readonly XNamespace _rdf = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
     private static readonly XNamespace _dc = "http://purl.org/dc/elements/1.1/";
     private static readonly XNamespace _xmp = "http://ns.adobe.com/xap/1.0/";
+    private static readonly XNamespace _photoshop = "http://ns.adobe.com/photoshop/1.0/";
+    private static readonly XNamespace _xmpRights = "http://ns.adobe.com/xap/1.0/rights/";
     private static readonly XNamespace _xml = "http://www.w3.org/XML/1998/namespace";
 
     /// <summary>标题</summary>
@@ -38,6 +40,33 @@ public sealed class XmpProfile
     /// <summary>修改时间</summary>
     public DateTime? ModifyDate { get; set; }
 
+    /// <summary>星级评分，通常 0~5</summary>
+    public Int32? Rating { get; set; }
+
+    /// <summary>标签</summary>
+    public String Label { get; set; }
+
+    /// <summary>标题摘要</summary>
+    public String Headline { get; set; }
+
+    /// <summary>使用说明</summary>
+    public String Instructions { get; set; }
+
+    /// <summary>城市</summary>
+    public String City { get; set; }
+
+    /// <summary>国家或地区</summary>
+    public String Country { get; set; }
+
+    /// <summary>版权状态，true 表示受版权保护</summary>
+    public Boolean? CopyrightMarked { get; set; }
+
+    /// <summary>使用条款</summary>
+    public String UsageTerms { get; set; }
+
+    /// <summary>版权声明网址</summary>
+    public String WebStatement { get; set; }
+
     /// <summary>解析 XMP XML</summary>
     /// <param name="data">XMP XML 字节</param>
     /// <returns>解析结果；XML 不合法时返回 null</returns>
@@ -55,6 +84,15 @@ public sealed class XmpProfile
                 CreatorTool = ReadSimple(document, "CreatorTool"),
                 CreateDate = ParseDate(ReadSimple(document, "CreateDate")),
                 ModifyDate = ParseDate(ReadSimple(document, "ModifyDate")),
+                Rating = ParseInt(ReadSimple(document, "Rating")),
+                Label = ReadSimple(document, "Label"),
+                Headline = ReadSimple(document, "Headline"),
+                Instructions = ReadSimple(document, "Instructions"),
+                City = ReadSimple(document, "City"),
+                Country = ReadSimple(document, "Country"),
+                CopyrightMarked = ParseBoolean(ReadSimple(document, "Marked")),
+                UsageTerms = ReadSimple(document, "UsageTerms"),
+                WebStatement = ReadSimple(document, "WebStatement"),
             };
             ReadBag(document, "creator", profile.Creators);
             ReadBag(document, "subject", profile.Keywords);
@@ -80,6 +118,15 @@ public sealed class XmpProfile
         if (!String.IsNullOrEmpty(CreatorTool)) description.Add(new XElement(_xmp + "CreatorTool", CreatorTool));
         if (CreateDate != null) description.Add(new XElement(_xmp + "CreateDate", FormatDate(CreateDate.Value)));
         if (ModifyDate != null) description.Add(new XElement(_xmp + "ModifyDate", FormatDate(ModifyDate.Value)));
+        if (Rating != null) description.Add(new XElement(_xmp + "Rating", Rating.Value));
+        if (!String.IsNullOrEmpty(Label)) description.Add(new XElement(_xmp + "Label", Label));
+        if (!String.IsNullOrEmpty(Headline)) description.Add(new XElement(_photoshop + "Headline", Headline));
+        if (!String.IsNullOrEmpty(Instructions)) description.Add(new XElement(_photoshop + "Instructions", Instructions));
+        if (!String.IsNullOrEmpty(City)) description.Add(new XElement(_photoshop + "City", City));
+        if (!String.IsNullOrEmpty(Country)) description.Add(new XElement(_photoshop + "Country", Country));
+        if (CopyrightMarked != null) description.Add(new XElement(_xmpRights + "Marked", CopyrightMarked.Value ? "True" : "False"));
+        if (!String.IsNullOrEmpty(UsageTerms)) description.Add(new XElement(_xmpRights + "UsageTerms", UsageTerms));
+        if (!String.IsNullOrEmpty(WebStatement)) description.Add(new XElement(_xmpRights + "WebStatement", WebStatement));
 
         var document = new XDocument(
             new XElement(_xmpMeta + "xmpmeta",
@@ -137,4 +184,8 @@ public sealed class XmpProfile
     }
 
     private static String FormatDate(DateTime value) => value.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture);
+
+    private static Int32? ParseInt(String value) => Int32.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var result) ? result : null;
+
+    private static Boolean? ParseBoolean(String value) => Boolean.TryParse(value, out var result) ? result : null;
 }
