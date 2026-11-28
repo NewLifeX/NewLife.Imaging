@@ -5,7 +5,7 @@ using NewLife.Imaging.Codecs.Png;
 namespace NewLife.Imaging.Codecs.Tiff;
 
 /// <summary>基线 TIFF 解码器</summary>
-/// <remarks>支持未压缩、单条带或多条带、8 位灰度/RGB/RGBA/CMYK/调色板与多页 IFD；不处理压缩与浮点。</remarks>
+/// <remarks>支持未压缩、单条带或多条带、8/16 位灰度/RGB/RGBA、8 位 CMYK、浮点灰度/RGB 与多页 IFD；不处理压缩。</remarks>
 internal static class TiffDecoder
 {
     private sealed class Ifd
@@ -183,10 +183,10 @@ internal static class TiffDecoder
         var wide = ifd.BitsPerSample == 16;
         var float32 = ifd.BitsPerSample == 32 && ifd.SampleFormat == 3;
         if (ifd.BitsPerSample == 32 && !float32) throw new NotSupportedException("32-bit integer TIFF is not supported.");
-        if (float32 && (ifd.Photometric != 2 || samples != 3)) throw new NotSupportedException("Only RGB float TIFF is supported.");
+        if (float32 && !(ifd.Photometric == 2 && samples == 3) && !(ifd.Photometric == 1 && samples == 1)) throw new NotSupportedException("Only gray or RGB float TIFF is supported.");
 
         var format = float32
-            ? PixelFormat.RgbFloat32
+            ? samples == 1 ? PixelFormat.GrayFloat32 : PixelFormat.RgbFloat32
             : ifd.Photometric switch
             {
                 1 when samples == 1 => wide ? PixelFormat.Gray16 : PixelFormat.Gray8,

@@ -5,7 +5,7 @@ namespace NewLife.Imaging.Processing;
 /// <summary>高位深、浮点与 CMYK 像素格式转换</summary>
 public static partial class ImageProcessor
 {
-    private static Boolean IsWide(PixelFormat format) => format is PixelFormat.Gray16 or PixelFormat.Rgb48 or PixelFormat.Rgba64 or PixelFormat.RgbFloat32 or PixelFormat.RgbaFloat32 or PixelFormat.Cmyk32;
+    private static Boolean IsWide(PixelFormat format) => format is PixelFormat.Gray16 or PixelFormat.Rgb48 or PixelFormat.Rgba64 or PixelFormat.RgbFloat32 or PixelFormat.RgbaFloat32 or PixelFormat.Cmyk32 or PixelFormat.GrayFloat32;
 
     private static ImageFrame ConvertWide(ImageFrame source, PixelFormat target)
     {
@@ -62,6 +62,11 @@ public static partial class ImageProcessor
                 g = Clamp01(MemoryMarshal.Read<Single>(row.Slice(offset + 4)));
                 b = Clamp01(MemoryMarshal.Read<Single>(row.Slice(offset + 8)));
                 a = Clamp01(MemoryMarshal.Read<Single>(row.Slice(offset + 12)));
+                break;
+
+            case PixelFormat.GrayFloat32:
+                r = g = b = Clamp01(MemoryMarshal.Read<Single>(row.Slice(offset)));
+                a = 1;
                 break;
 
             case PixelFormat.Cmyk32:
@@ -122,6 +127,10 @@ public static partial class ImageProcessor
                 WriteSingle(row, offset + 4, g);
                 WriteSingle(row, offset + 8, b);
                 WriteSingle(row, offset + 12, a);
+                break;
+
+            case PixelFormat.GrayFloat32:
+                WriteSingle(row, offset, r * 0.299f + g * 0.587f + b * 0.114f);
                 break;
 
             case PixelFormat.Cmyk32:

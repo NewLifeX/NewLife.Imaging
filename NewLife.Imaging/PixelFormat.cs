@@ -35,6 +35,9 @@ public enum PixelFormat
 
     /// <summary>32 位 CMYK，每像素 4 字节，顺序 C/M/Y/K</summary>
     Cmyk32 = 11,
+
+    /// <summary>32 位浮点灰度，每像素 4 字节，范围 0~1</summary>
+    GrayFloat32 = 12,
 }
 
 /// <summary>像素格式辅助方法</summary>
@@ -56,6 +59,7 @@ public static class PixelFormatHelper
         PixelFormat.RgbFloat32 => 12,
         PixelFormat.RgbaFloat32 => 16,
         PixelFormat.Cmyk32 => 4,
+        PixelFormat.GrayFloat32 => 4,
         _ => throw new ArgumentOutOfRangeException(nameof(format), format, "Unsupported pixel format"),
     };
 }

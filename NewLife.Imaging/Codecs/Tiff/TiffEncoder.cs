@@ -91,6 +91,11 @@ internal static class TiffEncoder
             var data = ReadRgbFloat(ImageProcessor.Convert(frame, PixelFormat.RgbFloat32));
             return Compress(frame.Width, frame.Height, 32, 3, data, options, 3);
         }
+        if (format == PixelFormat.GrayFloat32)
+        {
+            var data = frame.GetPixelSpan().ToArray();
+            return Compress(frame.Width, frame.Height, 32, 1, data, options, 3);
+        }
         if (format == PixelFormat.Cmyk32)
         {
             var data = frame.GetPixelSpan().ToArray();
