@@ -53,6 +53,43 @@ public class ApngTests
     }
 
     [Fact]
+    [DisplayName("APNG 写入支持帧偏移、混合与处置方式")]
+    public void EncodeFrameOffsets()
+    {
+        var codec = new PngCodec();
+        var buffer = new ArrayBufferWriter<Byte>();
+        using (var writer = codec.CreateWriter(buffer, new PngEncodeOptions { LoopCount = 2 }))
+        {
+            WriteFrame(writer, CreateFrame(8, 6, 10, 20, 30), null);
+            WriteFrame(writer, CreateFrame(4, 2, 200, 40, 50), new ImageFrameEncodeOptions { X = 2, Y = 1, Blend = false, Disposal = GifDisposalMethod.Keep });
+            WriteFrame(writer, CreateFrame(2, 2, 60, 70, 80), new ImageFrameEncodeOptions { X = 3, Y = 3 });
+            writer.Commit();
+        }
+
+        using var reader = codec.OpenFrames(buffer.WrittenSpan.ToArray());
+        Assert.Equal(3, reader.FrameCount);
+
+        var first = reader.DecodeFrame(0);
+        AssertPixel(first, 0, 0, 10, 20, 30, 255);
+
+        var second = reader.DecodeFrame(1);
+        AssertPixel(second, 2, 1, 200, 40, 50, 255);
+        AssertPixel(second, 1, 1, 10, 20, 30, 255);
+        AssertPixel(second, 6, 3, 10, 20, 30, 255);
+
+        var third = reader.DecodeFrame(2);
+        AssertPixel(third, 3, 3, 60, 70, 80, 255);
+        AssertPixel(third, 2, 1, 200, 40, 50, 255);
+    }
+
+    private static void WriteFrame(NewLife.Imaging.Codecs.IImageFrameWriter writer, ImageFrame frame, ImageFrameEncodeOptions options)
+    {
+        writer.BeginFrame(frame.Width, frame.Height, frame.Format, options);
+        writer.WriteRows(frame.GetPixelSpan(), frame.Height, frame.Stride);
+        writer.CommitFrame();
+    }
+
+    [Fact]
     [DisplayName("APNG 能读取外部编码器的动画")]
     public void DecodeExternalApng()
     {

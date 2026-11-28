@@ -166,6 +166,61 @@ public class WebPAnimationTests
         }
     }
 
+    [Fact]
+    [DisplayName("WebP 写入支持帧偏移、混合与处置方式")]
+    public void EncodeFrameOffsets()
+    {
+        var codec = new WebPCodec();
+        var buffer = new System.Buffers.ArrayBufferWriter<Byte>();
+        using (var writer = codec.CreateWriter(buffer, new WebpEncodeOptions { LoopCount = 2 }))
+        {
+            WriteFrame(writer, CreateFrame(8, 6, 10, 20, 30), null);
+            WriteFrame(writer, CreateFrame(4, 2, 200, 40, 50), new ImageFrameEncodeOptions { X = 2, Y = 2, Blend = false, Disposal = GifDisposalMethod.Keep });
+            WriteFrame(writer, CreateFrame(2, 2, 60, 70, 80), new ImageFrameEncodeOptions { X = 4, Y = 4 });
+            writer.Commit();
+        }
+
+        var data = buffer.WrittenSpan.ToArray();
+        using var reader = codec.OpenFrames(data);
+        Assert.Equal(3, reader.FrameCount);
+
+        var first = reader.DecodeFrame(0);
+        AssertPixel(first, 0, 0, 10, 20, 30, 255);
+
+        var second = reader.DecodeFrame(1);
+        AssertPixel(second, 2, 2, 200, 40, 50, 255);
+        AssertPixel(second, 1, 2, 10, 20, 30, 255);
+
+        var third = reader.DecodeFrame(2);
+        AssertPixel(third, 4, 4, 60, 70, 80, 255);
+        AssertPixel(third, 2, 2, 200, 40, 50, 255);
+
+        using var odd = codec.CreateWriter(new System.Buffers.ArrayBufferWriter<Byte>());
+        odd.BeginFrame(8, 6, PixelFormat.Rgba32, null);
+        odd.WriteRows(CreateFrame(8, 6, 0, 0, 0).GetPixelSpan(), 6, 8 * 4);
+        odd.CommitFrame();
+        odd.BeginFrame(2, 2, PixelFormat.Rgba32, new ImageFrameEncodeOptions { X = 3, Y = 2 });
+        odd.WriteRows(CreateFrame(2, 2, 1, 2, 3).GetPixelSpan(), 2, 2 * 4);
+        odd.CommitFrame();
+        Assert.Throws<ArgumentException>(() => odd.Commit());
+
+        using var previous = codec.CreateWriter(new System.Buffers.ArrayBufferWriter<Byte>());
+        previous.BeginFrame(8, 6, PixelFormat.Rgba32, null);
+        previous.WriteRows(CreateFrame(8, 6, 0, 0, 0).GetPixelSpan(), 6, 8 * 4);
+        previous.CommitFrame();
+        previous.BeginFrame(2, 2, PixelFormat.Rgba32, new ImageFrameEncodeOptions { X = 2, Y = 2, Disposal = GifDisposalMethod.Previous });
+        previous.WriteRows(CreateFrame(2, 2, 1, 2, 3).GetPixelSpan(), 2, 2 * 4);
+        previous.CommitFrame();
+        Assert.Throws<NotSupportedException>(() => previous.Commit());
+    }
+
+    private static void WriteFrame(NewLife.Imaging.Codecs.IImageFrameWriter writer, ImageFrame frame, ImageFrameEncodeOptions options)
+    {
+        writer.BeginFrame(frame.Width, frame.Height, frame.Format, options);
+        writer.WriteRows(frame.GetPixelSpan(), frame.Height, frame.Stride);
+        writer.CommitFrame();
+    }
+
     private static Byte[] WrapExtended(Byte[] still)
     {
         using var body = new MemoryStream();
