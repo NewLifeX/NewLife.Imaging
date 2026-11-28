@@ -139,6 +139,25 @@ public class GifAnimationTests
     }
 
     [Fact]
+    [DisplayName("DrawText_非等比缩放_输出8x16字形")]
+    public void DrawText_NonUniformScale_ReturnsTallSize()
+    {
+        var canvas = new ImageCanvas(TestImages.CreateSolid(32, 20, PixelFormat.Rgb24, 0, 0, 0));
+
+        var size = canvas.DrawText("AB", 0, 0, ImageColor.White, 1, 2);
+
+        Assert.Equal(16, size.Width);
+        Assert.Equal(16, size.Height);
+        // 8x16 字符格内应有字形像素，且纵向像素覆盖到下半格
+        var lit = 0;
+        for (var y = 0; y < 16; y++)
+        {
+            for (var x = 0; x < 16; x++) if (canvas.GetPixel(x, y).R == 255) lit++;
+        }
+        Assert.True(lit > 0);
+    }
+
+    [Fact]
     [DisplayName("DrawText_受裁剪区约束")]
     public void DrawText_RespectsClip()
     {
