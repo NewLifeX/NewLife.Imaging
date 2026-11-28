@@ -19,9 +19,9 @@ internal static class JpegDecoder
     private static readonly Byte[] _photoshopPrefix = Encoding.ASCII.GetBytes("Photoshop 3.0\0");
 
     /// <summary>解码 JPEG 数据</summary>
-    public static ImageFrame Decode(ReadOnlyMemory<Byte> data) => Decode(data.Span);
+    public static ImageFrame Decode(ReadOnlyMemory<Byte> data, IProgress<ImageProgress> progress = null) => Decode(data.Span, progress);
 
-    private static ImageFrame Decode(ReadOnlySpan<Byte> data)
+    private static ImageFrame Decode(ReadOnlySpan<Byte> data, IProgress<ImageProgress> progress)
     {
         if (data.Length < 2 || data[0] != 0xFF || data[1] != 0xD8) throw new InvalidDataException("Not a JPEG file.");
 
@@ -79,9 +79,9 @@ internal static class JpegDecoder
                     var entropyStart = position + length;
                     var entropyEnd = FindNextMarker(data, entropyStart);
                     if (state.Progressive)
-                        DecodeProgressiveScan(state, data, entropyStart, entropyEnd, scan);
+                        DecodeProgressiveScan(state, data, entropyStart, entropyEnd, scan, progress);
                     else
-                        DecodeScan(state, data, entropyStart, entropyEnd, scan);
+                        DecodeScan(state, data, entropyStart, entropyEnd, scan, progress);
                     position = entropyEnd;
                     continue;
                 }
@@ -556,7 +556,7 @@ internal static class JpegDecoder
         return data.Length;
     }
 
-    private static void DecodeScan(JpegState state, ReadOnlySpan<Byte> data, Int32 start, Int32 end, JpegScanComponent[] scan)
+    private static void DecodeScan(JpegState state, ReadOnlySpan<Byte> data, Int32 start, Int32 end, JpegScanComponent[] scan, IProgress<ImageProgress> progress)
     {
         foreach (var component in state.Components) component.DcPrediction = 0;
 
@@ -579,6 +579,7 @@ internal static class JpegDecoder
                         restartCounter = 0;
                     }
                 }
+                progress?.Report(new ImageProgress(blockY + 1, component.BlocksHigh, "decode"));
             }
         }
         else
@@ -611,6 +612,7 @@ internal static class JpegDecoder
                         restartCounter = 0;
                     }
                 }
+                progress?.Report(new ImageProgress(mcuY + 1, mcusY, "decode"));
             }
         }
     }
@@ -620,7 +622,7 @@ internal static class JpegDecoder
         foreach (var component in state.Components) component.DcPrediction = 0;
     }
 
-    private static void DecodeProgressiveScan(JpegState state, ReadOnlySpan<Byte> data, Int32 start, Int32 end, JpegScanComponent[] scan)
+    private static void DecodeProgressiveScan(JpegState state, ReadOnlySpan<Byte> data, Int32 start, Int32 end, JpegScanComponent[] scan, IProgress<ImageProgress> progress)
     {
         foreach (var component in state.Components) component.DcPrediction = 0;
 
@@ -645,6 +647,7 @@ internal static class JpegDecoder
                         restartCounter = 0;
                     }
                 }
+                progress?.Report(new ImageProgress(blockY + 1, component.BlocksHigh, "decode"));
             }
         }
         else
@@ -677,6 +680,7 @@ internal static class JpegDecoder
                         restartCounter = 0;
                     }
                 }
+                progress?.Report(new ImageProgress(mcuY + 1, mcusY, "decode"));
             }
         }
     }

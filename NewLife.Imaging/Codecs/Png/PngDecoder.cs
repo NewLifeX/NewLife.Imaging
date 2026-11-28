@@ -12,7 +12,7 @@ namespace NewLife.Imaging.Codecs.Png;
 internal static class PngDecoder
 {
     /// <summary>解码 PNG 数据</summary>
-    public static ImageFrame Decode(ReadOnlySpan<Byte> data, PixelFormat? target = null)
+    public static ImageFrame Decode(ReadOnlySpan<Byte> data, PixelFormat? target = null, IProgress<ImageProgress> progress = null)
     {
         if (!PngShared.HasSignature(data)) throw new InvalidDataException("Not a PNG file.");
 
@@ -60,7 +60,7 @@ internal static class PngDecoder
         {
             var written = PngShared.InflateZlib(idat.WrittenSpan, raw.AsSpan(0, expected));
 
-            DecodePixels(new ReadOnlySpan<Byte>(raw, 0, written), header, palette, trns, frame);
+            DecodePixels(new ReadOnlySpan<Byte>(raw, 0, written), header, palette, trns, frame, progress);
         }
         finally
         {
@@ -321,10 +321,13 @@ internal static class PngDecoder
         return (Int32)total;
     }
 
-    private static void DecodePixels(ReadOnlySpan<Byte> raw, PngHeader header, Byte[] palette, Byte[] trns, ImageFrame frame)
+    private static void DecodePixels(ReadOnlySpan<Byte> raw, PngHeader header, Byte[] palette, Byte[] trns, ImageFrame frame, IProgress<ImageProgress> progress)
     {
         var channels = GetChannels(header.ColorType);
         var position = 0;
+        var totalRows = 0;
+        foreach (var item in GetPasses(header)) if (item.Width > 0 && item.Height > 0) totalRows += item.Height;
+        var doneRows = 0;
 
         foreach (var pass in GetPasses(header))
         {
@@ -356,6 +359,8 @@ internal static class PngDecoder
                     var temp = rowSpan;
                     rowSpan = priorSpan;
                     priorSpan = temp;
+
+                    progress?.Report(new ImageProgress(++doneRows, totalRows, "decode"));
                 }
             }
             finally
