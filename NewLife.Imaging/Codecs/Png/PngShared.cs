@@ -156,8 +156,13 @@ internal static class PngShared
         return total;
     }
 
-    private static void ValidateZlibHeader(ReadOnlySpan<Byte> data)
-    {
+    /// <summary>解压原始 deflate 数据流（不含 zlib 头，也不做 Adler-32 校验）</summary>
+    /// <param name="data">原始 deflate 数据</param>
+    /// <param name="dest">解压目标缓冲区</param>
+    /// <returns>实际解压字节数</returns>
+    public static Int32 InflateRaw(ReadOnlySpan<Byte> data, Span<Byte> dest) => new ZlibInflate().Run(data, dest, true);
+
+    private static void ValidateZlibHeader(ReadOnlySpan<Byte> data)    {
         var cmf = data[0];
         var flg = data[1];
         if ((cmf & 0x0F) != 8) throw new InvalidDataException("Unsupported PNG compression method.");

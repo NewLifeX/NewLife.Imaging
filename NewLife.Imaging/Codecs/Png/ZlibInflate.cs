@@ -50,23 +50,31 @@ internal ref struct ZlibInflate
     private Int32 _bitCount;
     private Boolean _final;
 
-    /// <summary>解压 zlib 数据流（含 2 字节头，不含末尾 Adler-32）</summary>
-    /// <param name="source">zlib 数据，尾部校验由调用方去掉</param>
+    /// <summary>解压 deflate 数据流</summary>
+    /// <param name="source">deflate 数据；<paramref name="rawDeflate"/> 为 false 时含 2 字节 zlib 头，尾部校验由调用方去掉</param>
     /// <param name="dest">解压目标缓冲区</param>
+    /// <param name="rawDeflate">是否为不含 zlib 头的原始 deflate 流</param>
     /// <returns>实际解压字节数</returns>
-    public Int32 Run(ReadOnlySpan<Byte> source, Span<Byte> dest)
+    public Int32 Run(ReadOnlySpan<Byte> source, Span<Byte> dest, Boolean rawDeflate = false)
     {
-        if (source.Length < 2) throw new InvalidDataException("The PNG zlib stream is truncated.");
+        var start = 0;
+        if (!rawDeflate)
+        {
+            if (source.Length < 2) throw new InvalidDataException("The PNG zlib stream is truncated.");
 
-        var cmf = source[0];
-        var flg = source[1];
-        if ((cmf & 0x0F) != 8) throw new InvalidDataException("Unsupported PNG compression method.");
-        if (((cmf << 8) | flg) % 31 != 0) throw new InvalidDataException("Invalid PNG zlib header.");
-        if ((flg & 0x20) != 0) throw new InvalidDataException("PNG zlib preset dictionaries are not supported.");
+            var cmf = source[0];
+            var flg = source[1];
+            if ((cmf & 0x0F) != 8) throw new InvalidDataException("Unsupported PNG compression method.");
+            if (((cmf << 8) | flg) % 31 != 0) throw new InvalidDataException("Invalid PNG zlib header.");
+            if ((flg & 0x20) != 0) throw new InvalidDataException("PNG zlib preset dictionaries are not supported.");
+            start = 2;
+        }
+        else if (source.Length < 1)
+            throw new InvalidDataException("The deflate stream is truncated.");
 
         _source = source;
         _dest = dest;
-        _position = 2;
+        _position = start;
         _written = 0;
         _bitBuffer = 0;
         _bitCount = 0;
@@ -85,7 +93,7 @@ internal ref struct ZlibInflate
                     StoredBlock();
                     break;
                 case 1:
-                    BuildFixedTables(literal, distance);
+                    BuildFixedTables(out literal, out distance);
                     InflateBlock(literal, distance);
                     break;
                 case 2:
@@ -294,19 +302,7 @@ internal ref struct ZlibInflate
     #endregion
 
     #region 建表
-    private void BuildFixedTables(Huffman literal, Huffman distance)
-    {
-        Span<Byte> lengths = stackalloc Byte[288];
-        for (var i = 0; i < 144; i++) lengths[i] = 8;
-        for (var i = 144; i < 256; i++) lengths[i] = 9;
-        for (var i = 256; i < 280; i++) lengths[i] = 7;
-        for (var i = 280; i < 288; i++) lengths[i] = 8;
-
-        literal.Build(lengths, 288);
-
-        lengths.Slice(0, 30).Fill(5);
-        distance.Build(lengths.Slice(0, 30), 30);
-    }
+    private static void BuildFixedTables(out Huffman literal, out Huffman distance) => Huffman.GetFixedTables(out literal, out distance);
 
     private void BuildDynamicTables(Huffman literal, Huffman distance, Huffman codeLength)
     {
@@ -391,6 +387,38 @@ internal ref struct ZlibInflate
             30 => _cache30 ??= new Huffman(30),
             _ => _cache19 ??= new Huffman(19),
         };
+
+        [ThreadStatic]
+        private static Huffman _fixedLiteral;
+        [ThreadStatic]
+        private static Huffman _fixedDistance;
+
+        /// <summary>固定 Huffman 表在所有块之间完全相同，按线程建一次即可，省掉每个块的整表清零</summary>
+        /// <param name="literal">字面量/长度表</param>
+        /// <param name="distance">距离表</param>
+        public static void GetFixedTables(out Huffman literal, out Huffman distance)
+        {
+            if (_fixedLiteral == null)
+            {
+                Span<Byte> lengths = stackalloc Byte[288];
+                for (var i = 0; i < 144; i++) lengths[i] = 8;
+                for (var i = 144; i < 256; i++) lengths[i] = 9;
+                for (var i = 256; i < 280; i++) lengths[i] = 7;
+                for (var i = 280; i < 288; i++) lengths[i] = 8;
+
+                var table = new Huffman(288);
+                table.Build(lengths, 288);
+                _fixedLiteral = table;
+
+                lengths.Slice(0, 30).Fill(5);
+                var dist = new Huffman(30);
+                dist.Build(lengths.Slice(0, 30), 30);
+                _fixedDistance = dist;
+            }
+
+            literal = _fixedLiteral;
+            distance = _fixedDistance;
+        }
 
         public void Build(ReadOnlySpan<Byte> lengths, Int32 count)
         {

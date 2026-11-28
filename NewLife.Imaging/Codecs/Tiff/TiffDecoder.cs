@@ -204,6 +204,7 @@ internal static class TiffDecoder
 
         var frame = new ImageFrame(ifd.Width, ifd.Height, format);
         var pixels = frame.GetPixelSpan();
+        var rowBytes = ifd.Width * (ifd.BitsPerSample / 8 * samples);
         var written = 0;
 
         for (var i = 0; i < ifd.StripOffsets.Length; i++)
@@ -212,10 +213,39 @@ internal static class TiffDecoder
             var length = i < ifd.StripByteCounts.Length ? ifd.StripByteCounts[i] : 0;
             if (offset < 0 || length < 0 || offset + length > data.Length) throw new InvalidDataException("The TIFF strip is truncated.");
 
-            var strip = DecompressStrip(data.Slice(offset, length), ifd.Compression);
-            var count = Math.Min(strip.Length, pixels.Length - written);
-            strip.AsSpan(0, count).CopyTo(pixels.Slice(written));
-            written += count;
+            var strip = data.Slice(offset, length);
+            var remaining = pixels.Length - written;
+            var expected = Math.Min((Int64)rowBytes * ifd.RowsPerStrip, remaining);
+
+            // 无压缩与 zlib 压缩可直接写入目标帧，省掉整条带的中间副本
+            if (ifd.Compression == 1)
+            {
+                var count = (Int32)Math.Min(length, remaining);
+                strip.Slice(0, count).CopyTo(pixels.Slice(written));
+                written += count;
+                continue;
+            }
+            if (ifd.Compression is 8 or 32946 && expected > 0)
+            {
+                var count = 0;
+                try
+                {
+                    var target = pixels.Slice(written, (Int32)expected);
+                    // Adobe Deflate 带 zlib 头，Deflate 多为原始 deflate，按头字节区分，都走自研解压器
+                    count = IsZlibStream(strip) ? PngShared.InflateZlib(strip, target) : PngShared.InflateRaw(strip, target);
+                }
+                catch (InvalidDataException) { }
+                if (count > 0)
+                {
+                    written += count;
+                    continue;
+                }
+            }
+
+            var block = DecompressStrip(strip, ifd.Compression);
+            var size = Math.Min(block.Length, remaining);
+            block.AsSpan(0, size).CopyTo(pixels.Slice(written));
+            written += size;
         }
 
         if (written < pixels.Length) throw new InvalidDataException("The TIFF pixel data is truncated.");
@@ -235,6 +265,14 @@ internal static class TiffDecoder
         if (indexed) return ApplyColorMap(frame, ifd.ColorMap);
 
         return frame;
+    }
+
+    private static Boolean IsZlibStream(ReadOnlySpan<Byte> data)
+    {
+        if (data.Length < 6) return false;
+
+        var cmf = data[0];
+        return (cmf & 0x0F) == 8 && ((cmf << 8) | data[1]) % 31 == 0;
     }
 
     private static Byte[] DecompressStrip(ReadOnlySpan<Byte> data, Int32 compression) => compression switch
