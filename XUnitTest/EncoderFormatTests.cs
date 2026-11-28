@@ -288,6 +288,57 @@ public class EncoderFormatTests
     }
 
     [Fact]
+    [DisplayName("GIF 编码选项可限制调色板颜色数")]
+    public void GifOptionsLimitColorCount()
+    {
+        var frame = TestImages.CreateGradient(32, 24);
+        var codec = new GifCodec();
+
+        var limited = codec.Encode(frame, new GifEncodeOptions { Colors = 8, Quality = 90 });
+        var full = codec.Encode(frame, new GifEncodeOptions { Quality = 90 });
+
+        Assert.InRange(1 << ((limited[10] & 7) + 1), 2, 8);
+        Assert.Equal(256, 1 << ((full[10] & 7) + 1));
+        Assert.Equal(32, codec.Decode(limited).Width);
+    }
+
+    [Fact]
+    [DisplayName("GIF 编码选项可启用抖动")]
+    public void GifOptionsEnableDither()
+    {
+        var frame = TestImages.CreateGradient(32, 24);
+        var codec = new GifCodec();
+
+        var plain = codec.Encode(frame, new GifEncodeOptions { Colors = 4 });
+        var dithered = codec.Encode(frame, new GifEncodeOptions { Colors = 4, Dither = true });
+
+        Assert.NotEqual(plain, dithered);
+        Assert.Equal(32, codec.Decode(dithered).Width);
+        Assert.Equal(24, codec.Decode(dithered).Height);
+    }
+
+    [Fact]
+    [DisplayName("GIF 动画编码同样遵守颜色数与抖动选项")]
+    public void GifAnimationHonoursColorOptions()
+    {
+        var frames = new[]
+        {
+            TestImages.CreateGradient(16, 12, PixelFormat.Rgba32, 1),
+            TestImages.CreateGradient(16, 12, PixelFormat.Rgba32, 2),
+        };
+        var plain = ImageCodecs.Encode(frames, "GIF");
+        var options = new GifEncodeOptions { Colors = 6, Dither = true };
+        var customized = ImageCodecs.Encode(frames, "GIF", options);
+
+        Assert.NotEqual(plain, customized);
+        Assert.InRange(1 << ((customized[10] & 7) + 1), 2, 8);
+
+        using var reader = ImageCodecs.OpenFrames(customized);
+        Assert.Equal(2, reader.FrameCount);
+        Assert.Equal(16, reader.DecodeFrame(1).Width);
+    }
+
+    [Fact]
     [DisplayName("GIF 编码选项可输出隔行帧")]
     public void GifOptionsSelectInterlaced()
     {

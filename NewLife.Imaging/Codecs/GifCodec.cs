@@ -1,5 +1,7 @@
 using System.Buffers;
+
 using NewLife.Imaging.Codecs.Gif;
+using NewLife.Imaging.Processing;
 
 namespace NewLife.Imaging.Codecs;
 
@@ -95,16 +97,18 @@ public sealed partial class GifCodec : ImageCodec
         var width = frame.Width;
         var height = frame.Height;
         var pixelCount = width * height;
-        var quality = options?.Quality ?? 90;
+        var maxColors = GetMaxColors(options);
+
+        // 抖动是可选的前置处理：先做一次误差扩散量化，再交给调色板统计，避免渐变色带
+        var dithered = options is GifEncodeOptions { Dither: true } ? ImageProcessor.Quantize(frame, maxColors, true) : null;
+        var source = dithered ?? frame;
 
         var pool = ArrayPool<Byte>.Shared;
         var indices = pool.Rent(pixelCount);
         var row = pool.Rent(width * 3);
         try
         {
-            // 质量 1~100 映射到 4~256 色，90 及以上保持 256 色（与旧行为一致）
-            var maxColors = quality >= 90 ? 256 : Math.Max(4, quality * 256 / 100);
-            var (palette, colorCount) = Quantize(frame, row, indices, pixelCount, maxColors);
+            var (palette, colorCount) = Quantize(source, row, indices, pixelCount, maxColors);
 
             WriteHeader(writer, width, height, palette, colorCount);
             WriteFrame(writer, new ReadOnlySpan<Byte>(indices, 0, pixelCount), width, height, colorCount, options is GifEncodeOptions gif && gif.Interlaced);
@@ -115,6 +119,16 @@ public sealed partial class GifCodec : ImageCodec
             pool.Return(row);
             pool.Return(indices);
         }
+    }
+
+    /// <summary>计算调色板颜色上限：显式 Colors 优先，否则由质量映射</summary>
+    private static Int32 GetMaxColors(ImageEncodeOptions options)
+    {
+        if (options is GifEncodeOptions { Colors: > 0 } explicitColors) return Math.Min(explicitColors.Colors, 256);
+
+        // 质量 1~100 映射到 4~256 色，90 及以上保持 256 色（与旧行为一致）
+        var quality = options?.Quality ?? 90;
+        return quality >= 90 ? 256 : Math.Max(4, quality * 256 / 100);
     }
 
     private static Int32 EstimateCapacity(ImageFrame frame)

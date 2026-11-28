@@ -1,5 +1,7 @@
 using System.Buffers;
 
+using NewLife.Imaging.Processing;
+
 namespace NewLife.Imaging.Codecs;
 
 /// <summary>GIF 动画编码</summary>
@@ -49,7 +51,7 @@ public sealed partial class GifCodec
     /// <param name="loopCount">循环次数</param>
     /// <param name="writer">目标写入器</param>
     /// <param name="interlaced">是否输出隔行帧</param>
-    internal void WriteAnimation(IReadOnlyList<ImageFrame> frames, IReadOnlyList<Int32> delays, Int32 loopCount, IBufferWriter<Byte> writer, Boolean interlaced = false)
+    internal void WriteAnimation(IReadOnlyList<ImageFrame> frames, IReadOnlyList<Int32> delays, Int32 loopCount, IBufferWriter<Byte> writer, Boolean interlaced = false, Int32 maxColors = 256, Boolean dither = false)
     {
         if (frames == null) throw new ArgumentNullException(nameof(frames));
         if (delays == null) throw new ArgumentNullException(nameof(delays));
@@ -80,8 +82,8 @@ public sealed partial class GifCodec
         {
             for (var i = 0; i < frames.Count; i++)
             {
-                var frame = frames[i];
-                var (palette, colorCount) = Quantize(frame, row, indices, pixelCount);
+                var frame = dither ? ImageProcessor.Quantize(frames[i], maxColors, true) : frames[i];
+                var (palette, colorCount) = Quantize(frame, row, indices, pixelCount, maxColors);
                 WriteControlExtension(writer, Math.Max(0, delays[i] / 10));
                 WriteFrameWithPalette(writer, new ReadOnlySpan<Byte>(indices, 0, pixelCount), width, height, colorCount, palette, interlaced);
             }
