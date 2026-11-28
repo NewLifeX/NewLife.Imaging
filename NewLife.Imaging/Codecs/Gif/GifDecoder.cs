@@ -1,0 +1,531 @@
+namespace NewLife.Imaging.Codecs.Gif;
+
+/// <summary>GIF 解码器</summary>
+/// <remarks>
+/// 支持 GIF87a/89a：全局/局部调色板、LZW、透明色、隔行与动画帧。
+/// 动画帧按处置方式合成到逻辑画布，返回每一帧的完整画面。
+/// </remarks>
+internal static class GifDecoder
+{
+    /// <summary>解码 GIF 的第一帧</summary>
+    public static ImageFrame Decode(ReadOnlyMemory<Byte> data) => Decode(data.Span);
+
+    private static ImageFrame Decode(ReadOnlySpan<Byte> data)
+    {
+        var frames = DecodeFrames(data);
+        if (frames.Count == 0) throw new InvalidDataException("The GIF contains no frames.");
+
+        return frames[0];
+    }
+
+    /// <summary>解码 GIF 的所有帧</summary>
+    public static List<ImageFrame> DecodeFrames(ReadOnlyMemory<Byte> data) => DecodeFrames(data.Span);
+
+    private static List<ImageFrame> DecodeFrames(ReadOnlySpan<Byte> data)
+    {
+        if (!IsGif(data)) throw new InvalidDataException("Not a GIF file.");
+
+        var width = ReadLE16(data, 6);
+        var height = ReadLE16(data, 8);
+        if (width <= 0 || height <= 0) throw new InvalidDataException("The GIF dimensions are invalid.");
+        if ((Int64)width * height * 4 > Int32.MaxValue) throw new InvalidDataException("The GIF image is too large.");
+
+        var packed = data[10];
+        var globalTable = (packed & 0x80) != 0 ? ReadColorTable(data, 13, 1 << ((packed & 7) + 1)) : null;
+        var position = 13 + (globalTable?.Length ?? 0);
+
+        var canvas = new Byte[width * height * 4];
+        var frames = new List<ImageFrame>();
+        var control = new GifControl();
+        var lastDisposal = 0;
+        var lastLeft = 0;
+        var lastTop = 0;
+        var lastWidth = 0;
+        var lastHeight = 0;
+        Byte[] savedCanvas = null;
+
+        while (position < data.Length)
+        {
+            var block = data[position++];
+            if (block == 0x3B) break;
+
+            if (block == 0x21)
+            {
+                ReadExtension(data, ref position, control);
+                continue;
+            }
+
+            if (block != 0x2C)
+            {
+                position--;
+                break;
+            }
+
+            // 应用上一帧的处置方式
+            if (frames.Count > 0)
+            {
+                if (lastDisposal == 2)
+                {
+                    ClearRect(canvas, width, lastLeft, lastTop, lastWidth, lastHeight);
+                }
+                else if (lastDisposal == 3 && savedCanvas != null)
+                {
+                    Buffer.BlockCopy(savedCanvas, 0, canvas, 0, canvas.Length);
+                }
+            }
+
+            // 处置方式 3 需要保存当前帧绘制前的画布，供下一帧恢复
+            var before = control.Disposal == 3 ? (Byte[])canvas.Clone() : null;
+
+            var frame = DecodeImage(data, ref position, globalTable, control, width, height, canvas);
+            frames.Add(frame);
+
+            lastDisposal = control.Disposal;
+            lastLeft = control.Left;
+            lastTop = control.Top;
+            lastWidth = control.Width;
+            lastHeight = control.Height;
+            savedCanvas = before;
+            control = new GifControl();
+        }
+
+        return frames;
+    }
+
+    /// <summary>读取 GIF 动画元数据：帧数、各帧延时与循环次数</summary>
+    /// <param name="span">GIF 数据</param>
+    /// <param name="metadata">解析结果</param>
+    /// <returns>解析成功时返回 true</returns>
+    /// <remarks>只走块结构，不解码像素，因此可以快速判断动画属性。</remarks>
+    public static Boolean TryReadMetadata(ReadOnlySpan<Byte> span, out ImageMetadata metadata)
+    {
+        metadata = null;
+        if (span.Length < 13 || !IsGif(span)) return false;
+
+        var packed = span[10];
+        var position = 13 + ((packed & 0x80) != 0 ? 3 * (1 << ((packed & 7) + 1)) : 0);
+
+        var delays = new List<Int32>();
+        var loopCount = 0;
+        var delay = 0;
+
+        while (position < span.Length)
+        {
+            var block = span[position++];
+            if (block == 0x3B) break;
+
+            if (block == 0x21)
+            {
+                if (position >= span.Length) break;
+
+                var label = span[position++];
+                if (label == 0xF9)
+                {
+                    if (position >= span.Length) break;
+
+                    var size = span[position];
+                    if (size >= 4 && position + 3 < span.Length) delay = ReadLE16(span, position + 2);
+                    position += size + 1;
+                    if (position < span.Length && span[position] == 0) position++;
+                    continue;
+                }
+
+                if (label == 0xFF && position + 12 <= span.Length && span[position] == 11)
+                {
+                    // NETSCAPE2.0 应用扩展携带循环次数
+                    var ident = span.Slice(position + 1, 11);
+                    if (ident[0] == 'N' && ident[1] == 'E' && ident[2] == 'T' && ident[3] == 'S')
+                    {
+                        var sub = position + 12;
+                        if (sub + 5 <= span.Length && span[sub] == 3 && span[sub + 1] == 1) loopCount = ReadLE16(span, sub + 2);
+                    }
+                }
+
+                SkipSubBlocks(span, ref position);
+                continue;
+            }
+
+            if (block != 0x2C) break;
+            if (position + 9 > span.Length) break;
+
+            var localPacked = span[position + 8];
+            position += 9 + ((localPacked & 0x80) != 0 ? 3 * (1 << ((localPacked & 7) + 1)) : 0);
+            if (position < span.Length) position++;
+            SkipSubBlocks(span, ref position);
+
+            delays.Add(delay * 10);    // GIF 延时单位是 1/100 秒，统一换算成毫秒
+            delay = 0;
+        }
+
+        if (delays.Count == 0) return false;
+
+        metadata = new ImageMetadata
+        {
+            FrameCount = delays.Count,
+            FrameDelays = delays.ToArray(),
+            LoopCount = loopCount,
+        };
+
+        return true;
+    }
+
+    /// <summary>读取 GIF 文件头信息</summary>
+    public static Boolean TryReadInfo(ReadOnlySpan<Byte> span, out ImageFileInfo info)
+    {
+        info = null;
+        if (span.Length < 13 || !IsGif(span)) return false;
+
+        var data = span.ToArray();
+        var width = ReadLE16(data, 6);
+        var height = ReadLE16(data, 8);
+        if (width <= 0 || height <= 0) return false;
+
+        var packed = data[10];
+        var bitDepth = (packed & 7) + 1;
+        var globalTableSize = (packed & 0x80) != 0 ? 1 << bitDepth : 0;
+        var position = 13 + globalTableSize * 3;
+        var frameCount = 0;
+
+        while (position < data.Length)
+        {
+            var block = data[position++];
+            if (block == 0x3B) break;
+
+            if (block == 0x21)
+            {
+                SkipExtension(data, ref position);
+                continue;
+            }
+
+            if (block != 0x2C) break;
+
+            frameCount++;
+            if (position + 9 > data.Length) break;
+
+            var imagePacked = data[position + 8];
+            var localTableSize = (imagePacked & 0x80) != 0 ? 1 << ((imagePacked & 7) + 1) : 0;
+            position += 9 + localTableSize * 3;
+            if (position >= data.Length) break;
+            position++; // LZW minimum code size
+            SkipSubBlocks(data, ref position);
+        }
+
+        info = new ImageFileInfo(width, height, "GIF", frameCount < 1 ? 1 : frameCount, bitDepth, 1);
+        return true;
+    }
+
+    private static Boolean IsGif(ReadOnlySpan<Byte> data) =>
+        data.Length >= 6 && data[0] == 'G' && data[1] == 'I' && data[2] == 'F' && data[3] == '8' &&
+        (data[4] == '7' || data[4] == '9') && data[5] == 'a';
+
+    private static Int32 ReadLE16(ReadOnlySpan<Byte> data, Int32 offset) => data[offset] | data[offset + 1] << 8;
+
+    private static Byte[] ReadColorTable(ReadOnlySpan<Byte> data, Int32 offset, Int32 count)
+    {
+        var table = new Byte[count * 3];
+        if (offset + table.Length > data.Length) throw new InvalidDataException("The GIF color table is truncated.");
+
+        data.Slice(offset, table.Length).CopyTo(table);
+        return table;
+    }
+
+    private static void ReadExtension(ReadOnlySpan<Byte> data, ref Int32 position, GifControl control)
+    {
+        if (position >= data.Length) return;
+
+        var label = data[position++];
+        if (label == 0xF9)
+        {
+            if (position >= data.Length) return;
+            var size = data[position++];
+            if (size < 4 || position + size > data.Length) return;
+
+            var packed = data[position];
+            control.Disposal = (packed >> 2) & 7;
+            control.Transparent = (packed & 1) != 0;
+            control.Delay = ReadLE16(data, position + 1);
+            control.TransparentIndex = data[position + 3];
+            control.Left = 0;
+            control.Top = 0;
+            control.Width = 0;
+            control.Height = 0;
+            position += size;
+
+            if (position < data.Length && data[position] == 0) position++;
+            return;
+        }
+
+        SkipSubBlocks(data, ref position);
+    }
+
+    private static void SkipExtension(ReadOnlySpan<Byte> data, ref Int32 position)
+    {
+        if (position >= data.Length) return;
+
+        var label = data[position++];
+        if (label == 0xF9)
+        {
+            if (position >= data.Length) return;
+            var size = data[position++];
+            position += size;
+            if (position < data.Length && data[position] == 0) position++;
+            return;
+        }
+
+        SkipSubBlocks(data, ref position);
+    }
+
+    private static void SkipSubBlocks(ReadOnlySpan<Byte> data, ref Int32 position)
+    {
+        while (position < data.Length)
+        {
+            var size = data[position++];
+            if (size == 0) return;
+
+            position += size;
+        }
+    }
+
+    private static Byte[] ReadSubBlocks(ReadOnlySpan<Byte> data, ref Int32 position)
+    {
+        using var output = new MemoryStream();
+        while (position < data.Length)
+        {
+            var size = data[position++];
+            if (size == 0) break;
+            if (position + size > data.Length) throw new InvalidDataException("The GIF data block is truncated.");
+
+            StreamCompat.Write(output, data.Slice(position, size));
+            position += size;
+        }
+
+        return output.ToArray();
+    }
+
+    private static ImageFrame DecodeImage(ReadOnlySpan<Byte> data, ref Int32 position, Byte[] globalTable, GifControl control, Int32 canvasWidth, Int32 canvasHeight, Byte[] canvas)
+    {
+        if (position + 9 > data.Length) throw new InvalidDataException("The GIF image descriptor is truncated.");
+
+        var left = ReadLE16(data, position);
+        var top = ReadLE16(data, position + 2);
+        var width = ReadLE16(data, position + 4);
+        var height = ReadLE16(data, position + 6);
+        var packed = data[position + 8];
+        position += 9;
+
+        if (width <= 0 || height <= 0) throw new InvalidDataException("The GIF frame dimensions are invalid.");
+
+        Byte[] table = null;
+        if ((packed & 0x80) != 0)
+        {
+            var count = 1 << ((packed & 7) + 1);
+            table = ReadColorTable(data, position, count);
+            position += count * 3;
+        }
+        table ??= globalTable ?? throw new InvalidDataException("The GIF color table is missing.");
+
+        if (position >= data.Length) throw new InvalidDataException("The GIF image data is truncated.");
+        var minCodeSize = data[position++];
+        var compressed = ReadSubBlocks(data, ref position);
+        var indices = DecodeLzw(compressed, minCodeSize, width * height);
+        var interlaced = (packed & 0x40) != 0;
+
+        control.Left = left;
+        control.Top = top;
+        control.Width = width;
+        control.Height = height;
+
+        for (var row = 0; row < height; row++)
+        {
+            var y = interlaced ? InterlacedRow(row, height) : row;
+            var cy = top + y;
+            if (cy < 0 || cy >= canvasHeight) continue;
+
+            for (var x = 0; x < width; x++)
+            {
+                var cx = left + x;
+                if (cx < 0 || cx >= canvasWidth) continue;
+
+                var index = indices[row * width + x];
+                if (control.Transparent && index == control.TransparentIndex) continue;
+
+                var paletteOffset = index * 3;
+                if (paletteOffset + 2 >= table.Length) continue;
+
+                var offset = (cy * canvasWidth + cx) * 4;
+                canvas[offset] = table[paletteOffset];
+                canvas[offset + 1] = table[paletteOffset + 1];
+                canvas[offset + 2] = table[paletteOffset + 2];
+                canvas[offset + 3] = 255;
+            }
+        }
+
+        return new ImageFrame(canvasWidth, canvasHeight, PixelFormat.Rgba32, canvasWidth * 4, (Byte[])canvas.Clone());
+    }
+
+    private static Int32 InterlacedRow(Int32 row, Int32 height)
+    {
+        var pass = 0;
+        var start = 0;
+        var step = 8;
+        while (true)
+        {
+            var count = (height - start + step - 1) / step;
+            if (row < count) return start + row * step;
+
+            row -= count;
+            pass++;
+            if (pass == 1) { start = 4; step = 8; }
+            else if (pass == 2) { start = 2; step = 4; }
+            else if (pass == 3) { start = 1; step = 2; }
+            else return height - 1;
+        }
+    }
+
+    private static void ClearRect(Byte[] canvas, Int32 canvasWidth, Int32 left, Int32 top, Int32 width, Int32 height)
+    {
+        var canvasHeight = canvas.Length / (canvasWidth * 4);
+        var right = Math.Min(left + width, canvasWidth);
+        var bottom = Math.Min(top + height, canvasHeight);
+        if (left < 0) left = 0;
+        if (top < 0) top = 0;
+
+        for (var y = top; y < bottom; y++)
+        {
+            var offset = (y * canvasWidth + left) * 4;
+            Array.Clear(canvas, offset, (right - left) * 4);
+        }
+    }
+
+    private static Byte[] DecodeLzw(Byte[] data, Int32 minCodeSize, Int32 pixelCount)
+    {
+        if (minCodeSize < 2 || minCodeSize > 8) throw new InvalidDataException("Invalid GIF LZW minimum code size.");
+
+        var clearCode = 1 << minCodeSize;
+        var endCode = clearCode + 1;
+        var prefix = new Int32[4096];
+        var suffix = new Byte[4096];
+        var first = new Byte[4096];
+        var stack = new Byte[4096];
+        var output = new Byte[pixelCount];
+        var outputPosition = 0;
+
+        for (var i = 0; i < clearCode; i++)
+        {
+            prefix[i] = -1;
+            suffix[i] = (Byte)i;
+            first[i] = (Byte)i;
+        }
+
+        var next = endCode + 1;
+        var codeSize = minCodeSize + 1;
+        var oldCode = -1;
+        var bitBuffer = 0;
+        var bitCount = 0;
+        var position = 0;
+
+        Int32 ReadCode()
+        {
+            while (bitCount < codeSize)
+            {
+                if (position >= data.Length) return endCode;
+
+                bitBuffer |= data[position++] << bitCount;
+                bitCount += 8;
+            }
+
+            var code = bitBuffer & ((1 << codeSize) - 1);
+            bitBuffer >>= codeSize;
+            bitCount -= codeSize;
+            return code;
+        }
+
+        void WriteSequence(Int32 code)
+        {
+            var count = 0;
+            while (code >= 0)
+            {
+                stack[count++] = suffix[code];
+                code = prefix[code];
+            }
+
+            while (count > 0 && outputPosition < output.Length)
+            {
+                output[outputPosition++] = stack[--count];
+            }
+        }
+
+        while (true)
+        {
+            var code = ReadCode();
+            if (code == endCode) break;
+
+            if (code == clearCode)
+            {
+                next = endCode + 1;
+                codeSize = minCodeSize + 1;
+                oldCode = -1;
+                continue;
+            }
+
+            if (oldCode < 0)
+            {
+                if (code >= clearCode) throw new InvalidDataException("Invalid GIF LZW code.");
+                if (outputPosition < output.Length) output[outputPosition++] = suffix[code];
+                oldCode = code;
+                continue;
+            }
+
+            if (code < next)
+            {
+                WriteSequence(code);
+                if (next < 4096)
+                {
+                    prefix[next] = oldCode;
+                    suffix[next] = first[code];
+                    first[next] = first[oldCode];
+                    next++;
+                    if (next == 1 << codeSize && codeSize < 12) codeSize++;
+                }
+            }
+            else if (code == next)
+            {
+                WriteSequence(oldCode);
+                if (outputPosition < output.Length) output[outputPosition++] = first[oldCode];
+
+                if (next < 4096)
+                {
+                    prefix[next] = oldCode;
+                    suffix[next] = first[oldCode];
+                    first[next] = first[oldCode];
+                    next++;
+                    if (next == 1 << codeSize && codeSize < 12) codeSize++;
+                }
+            }
+            else
+            {
+                throw new InvalidDataException("Invalid GIF LZW code.");
+            }
+
+            oldCode = code;
+        }
+
+        if (outputPosition < output.Length) throw new InvalidDataException("The GIF pixel data ended early.");
+
+        return output;
+    }
+
+    private sealed class GifControl
+    {
+        public Int32 Disposal;
+        public Boolean Transparent;
+        public Int32 TransparentIndex;
+        public Int32 Delay;
+        public Int32 Left;
+        public Int32 Top;
+        public Int32 Width;
+        public Int32 Height;
+    }
+}
+
+
