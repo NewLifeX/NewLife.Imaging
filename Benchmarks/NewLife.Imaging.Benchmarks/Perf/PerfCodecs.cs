@@ -141,6 +141,8 @@ public static class PerfInputs
 public sealed class NewLifeCodec : IPerfCodec
 {
     private NlFrame _frame;
+    // 复用输出缓冲，模拟池化输出；足够放下 1024×1024 RGBA 等语料
+    private readonly Byte[] _output = new Byte[8 * 1024 * 1024];
 
     /// <summary>名称</summary>
     public String Name => "NewLife";
@@ -152,7 +154,7 @@ public sealed class NewLifeCodec : IPerfCodec
     public Boolean CanEncode(PerfFormat format) => format != PerfFormat.WebpLossy;
 
     /// <summary>解码</summary>
-    public Object Decode(Byte[] data) => ImageCodecs.Decode(data, NlPixelFormat.Rgba32);
+    public Object Decode(Byte[] data) => ImageCodecs.Decode(data, new ImageDecodeOptions { Format = NlPixelFormat.Rgba32, OutputBuffer = _output });
 
     /// <summary>解码为 RGBA32</summary>
     public Byte[] DecodeToRgba(Byte[] data) => CopyRows(ImageCodecs.Decode(data, NlPixelFormat.Rgba32));
