@@ -7,9 +7,9 @@ namespace NewLife.Imaging.Codecs;
 /// <summary>PNG 编解码器</summary>
 /// <remarks>
 /// 纯托管实现：解码支持 1/2/4/8/16 位、灰度/RGB/调色板/Alpha、tRNS 与 Adam7；
-/// 编码输出 8 位灰度、真彩色或带 Alpha 的非隔行 PNG，逐行选择最优滤波。
+/// 编码输出 8 位灰度、真彩色或带 Alpha 的非隔行 PNG，逐行选择最优滤波；APNG 支持多帧读写。
 /// </remarks>
-public sealed class PngCodec : ImageCodec
+public sealed partial class PngCodec : ImageCodec, IImageFrameDecoder, IImageFrameEncoder
 {
     #region 属性
     /// <summary>编解码器名称</summary>
@@ -19,7 +19,7 @@ public sealed class PngCodec : ImageCodec
     public override IReadOnlyList<String> Extensions { get; } = ["png"];
 
     /// <summary>能力标志</summary>
-    public override ImageCodecCapabilities Capabilities => ImageCodecCapabilities.Decode | ImageCodecCapabilities.Encode | ImageCodecCapabilities.Info | ImageCodecCapabilities.Metadata | ImageCodecCapabilities.DecodeToBuffer;
+    public override ImageCodecCapabilities Capabilities => ImageCodecCapabilities.Decode | ImageCodecCapabilities.Encode | ImageCodecCapabilities.Info | ImageCodecCapabilities.Metadata | ImageCodecCapabilities.DecodeToBuffer | ImageCodecCapabilities.Frames;
     #endregion
 
     #region 解码
@@ -48,19 +48,38 @@ public sealed class PngCodec : ImageCodec
     /// <param name="data">PNG 数据</param>
     /// <param name="options">解码选项</param>
     /// <returns>解码得到的图像帧</returns>
-    public override ImageFrame Decode(ReadOnlyMemory<Byte> data, ImageDecodeOptions options = null) => ApplyOptions(PngDecoder.Decode(data.Span, options?.Format), options);
+    public override ImageFrame Decode(ReadOnlyMemory<Byte> data, ImageDecodeOptions options = null)
+    {
+        if (PngAnimation.IsAnimation(data.Span))
+        {
+            var animation = PngAnimation.Decode(data);
+            return ApplyOptions(animation.Frames[0], options);
+        }
+
+        return ApplyOptions(PngDecoder.Decode(data.Span, options?.Format), options);
+    }
 
     /// <summary>读取 PNG 文件头信息</summary>
     /// <param name="data">PNG 数据</param>
     /// <param name="info">解析得到的文件头信息</param>
     /// <returns>解析成功时返回 true</returns>
-    public override Boolean TryReadInfo(ReadOnlySpan<Byte> data, out ImageFileInfo info) => PngDecoder.TryReadInfo(data, out info);
+    public override Boolean TryReadInfo(ReadOnlySpan<Byte> data, out ImageFileInfo info)
+    {
+        if (PngAnimation.IsAnimation(data)) return PngAnimation.TryReadInfo(data, out info);
+
+        return PngDecoder.TryReadInfo(data, out info);
+    }
 
     /// <summary>读取 PNG 元数据</summary>
     /// <param name="data">PNG 数据</param>
     /// <param name="metadata">解析得到的元数据</param>
     /// <returns>解析成功时返回 true</returns>
-    public override Boolean TryReadMetadata(ReadOnlySpan<Byte> data, out ImageMetadata metadata) => PngDecoder.TryReadMetadata(data, out metadata);
+    public override Boolean TryReadMetadata(ReadOnlySpan<Byte> data, out ImageMetadata metadata)
+    {
+        if (PngAnimation.IsAnimation(data)) return PngAnimation.TryReadMetadata(data, out metadata);
+
+        return PngDecoder.TryReadMetadata(data, out metadata);
+    }
     #endregion
 
     #region 编码

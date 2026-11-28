@@ -174,6 +174,9 @@ public sealed class PngEncodeOptions : ImageEncodeOptions
 {
     /// <summary>压缩级别，0 到 9</summary>
     public Int32 CompressionLevel { get; init; } = 6;
+
+    /// <summary>APNG 循环次数，0 表示无限循环</summary>
+    public Int32 LoopCount { get; init; }
 }
 
 /// <summary>JPEG 编码选项</summary>
