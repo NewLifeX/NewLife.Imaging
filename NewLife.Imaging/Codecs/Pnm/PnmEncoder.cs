@@ -1,6 +1,8 @@
 using System.Buffers;
 using System.Text;
 
+using NewLife.Imaging.Processing;
+
 namespace NewLife.Imaging.Codecs.Pnm;
 
 /// <summary>Netpbm 编码器</summary>
@@ -37,19 +39,22 @@ internal static class PnmEncoder
 
         WriteHeader(writer, "P6", width, height);
 
-        var pool = ArrayPool<Byte>.Shared;
-        var row = pool.Rent(width * 3);
-        try
+        var rowBytes = width * 3;
+        var format = frame.Format;
+        for (var y = 0; y < height; y++)
         {
-            for (var y = 0; y < height; y++)
-            {
-                ImageFrameRgb.ReadRow(frame, y, row);
-                writer.WriteBytes(row.AsSpan(0, width * 3));
-            }
-        }
-        finally
-        {
-            pool.Return(row);
+            var span = writer.GetSpan(rowBytes);
+            var source = frame.GetRowSpan(y);
+            if (format == PixelFormat.Rgb24)
+                source.CopyTo(span);
+            else if (format == PixelFormat.Rgba32)
+                ImageProcessor.NarrowToThreeChannels(source, span, false);
+            else if (format == PixelFormat.Bgra32)
+                ImageProcessor.NarrowToThreeChannels(source, span, true);
+            else
+                ImageFrameRgb.ReadRow(frame, y, span);
+
+            writer.Advance(rowBytes);
         }
     }
 
