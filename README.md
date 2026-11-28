@@ -48,7 +48,7 @@ Targets `net45`, `netstandard2.0`, `netstandard2.1`, `net8.0` and `net10.0`.
 
 ## Features
 
-The library ships the pixel model, the codec contract, pixel processing, drawing primitives and pure managed codecs. JPEG, PNG, GIF, BMP, ICO, QOI and PNM encode and decode in the main package; TIFF and WebP decoding are planned for v1.1. Metadata covers EXIF orientation/DPI, PNG text chunks, JPEG comments and raw ICC profiles.
+The library ships the pixel model, the codec contract, pixel processing, drawing primitives and pure managed codecs. JPEG, PNG, GIF, BMP, ICO, QOI, PNM and TIFF (baseline, Deflate/LZW/PackBits, 8/16/32-bit float) encode and decode in the main package; WebP supports VP8L lossless encode/decode and VP8L animation; JPEG supports CMYK encode/decode. GIF, ICO, TIFF and WebP support multi-frame read/write. Metadata covers raw EXIF/XMP/IPTC/ICC blocks plus EXIF/IPTC/XMP common-tag models, orientation, DPI, PNG text chunks and JPEG comments.
 
 <details>
 <summary><b>Image Codecs</b></summary>
@@ -56,11 +56,11 @@ The library ships the pixel model, the codec contract, pixel processing, drawing
 | Capability | What it gives you |
 | --- | --- |
 | Image frame model | One flat buffer, one pixel format and one stride convention shared by every NewLife library |
-| Pixel formats | Gray8, Rgb24, Bgr24, Rgba32 and Bgra32 with explicit byte layout |
-| Codec contract | `IImageCodec` plus a thread-safe `ImageCodecs` registry for extension and magic-byte lookup |
-| JPEG, PNG, GIF, BMP, ICO, QOI, PNM | Pure managed encoding and decoding |
-| WebP, TIFF | Pure managed encoding implemented; decoding planned for v1.1 |
-| Format sniffing | Magic-byte detection through `FindByData` for all supported formats |
+| Pixel formats | 8-bit Gray/RGB/BGR/RGBA/BGRA, 16-bit Gray/RGB/RGBA, float RGB/RGBA and CMYK32 with explicit byte layout |
+| Codec contract | `IImageDecoder` / `IImageEncoder` with `ImageCodecCapabilities`, plus a thread-safe `ImageCodecs` registry for extension and magic-byte lookup |
+| JPEG, PNG, GIF, BMP, ICO, QOI, PNM, TIFF | Pure managed encoding and decoding; JPEG CMYK, TIFF 8/16/32-bit float and Deflate/LZW/PackBits; GIF/ICO/TIFF support multiple frames |
+| WebP | Pure managed VP8L lossless encoding, full VP8L decoding and VP8L animation; VP8 lossy planned for v1.1 |
+| Format sniffing | Magic-byte detection through `FindByData` for all decodable formats |
 
 </details>
 
@@ -104,7 +104,7 @@ Implemented today: canvas clearing and filling, Bresenham lines, rectangles, 8x8
 
 | Capability | What it gives you |
 | --- | --- |
-| EXIF | Read and write camera, time, exposure and GPS tags |
+| EXIF | Read and write common camera, time, exposure and GPS tags; raw blocks for other tags |
 | ICC profiles | Read profile descriptions and embed raw profile data on encode |
 | DPI and physical size | Horizontal and vertical resolution with units |
 | Orientation | Read EXIF orientation and rotate pixels automatically |

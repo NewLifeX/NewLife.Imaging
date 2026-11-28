@@ -57,7 +57,7 @@ File.WriteAllBytes("captcha.png", captcha.ToPng());
 | --- | --- |
 | 이미지 프레임 모델 | 모든 NewLife 라이브러리가 공유하는 단일 평면 버퍼, 픽셀 형식, 스트라이드 규칙 |
 | 픽셀 형식 | Gray8, Rgb24, Bgr24, Rgba32, Bgra32와 명시적 바이트 레이아웃 |
-| 코덱 계약 | `IImageCodec`과 스레드 안전한 `ImageCodecs` 레지스트리로 확장자 및 매직 바이트 조회 |
+| 코덱 계약 | `IImageDecoder` / `IImageEncoder`과 스레드 안전한 `ImageCodecs` 레지스트리로 확장자 및 매직 바이트 조회 |
 | JPEG, PNG, GIF, BMP, ICO, QOI, PNM | 순수 관리형 인코딩 및 디코딩 |
 | WebP, TIFF | 순수 관리형 인코딩 구현; TIFF는 비압축 기준 |
 | 형식 판별 | `FindByData`로 여섯 가지 형식의 매직 바이트 판별 |

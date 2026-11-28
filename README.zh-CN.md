@@ -48,7 +48,7 @@ File.WriteAllBytes("captcha.png", captcha.ToPng());
 
 ## 主要功能
 
-已落地像素模型、编解码契约、像素处理、绘制原语与纯托管编解码器。JPEG、PNG、GIF、BMP、ICO、QOI、PNM 在主包内完成编码与解码；TIFF 与 WebP 解码计划在 v1.1 提供。元数据覆盖 EXIF 方向/DPI、PNG 文本块、JPEG 注释与 ICC 原始配置。
+已落地像素模型、编解码契约、像素处理、绘制原语与纯托管编解码器。JPEG、PNG、GIF、BMP、ICO、QOI、PNM 与 TIFF（baseline、Deflate/LZW/PackBits、8/16/32 位浮点）在主包内完成编码与解码；WebP 提供 VP8L 无损编解码与 VP8L 动画，JPEG 支持 CMYK 编解码。GIF、ICO、TIFF 与 WebP 支持多帧读写；元数据覆盖 EXIF/XMP/IPTC/ICC 原始块，EXIF/IPTC/XMP 常用标签模型，以及方向、DPI、PNG 文本块与 JPEG 注释。
 
 <details>
 <summary><b>图像编解码</b></summary>
@@ -56,11 +56,11 @@ File.WriteAllBytes("captcha.png", captcha.ToPng());
 | 能力 | 带来的价值 |
 | --- | --- |
 | 图像帧模型 | 一条扁平缓冲区、一种像素格式、一套行跨度约定，所有 NewLife 库共用 |
-| 像素格式 | Gray8、Rgb24、Bgr24、Rgba32、Bgra32，字节布局明确 |
-| 编解码契约 | `IImageCodec` 与线程安全的 `ImageCodecs` 注册表，支持扩展名与魔数查找 |
-| JPEG、PNG、GIF、BMP、ICO、QOI、PNM | 纯托管编码与解码 |
-| WebP、TIFF | 纯托管编码已实现；解码计划在 v1.1 提供 |
-| 格式识别 | 通过 `FindByData` 对全部支持格式做魔数识别 |
+| 像素格式 | 8 位 Gray/RGB/BGR/RGBA/BGRA、16 位 Gray/RGB/RGBA、浮点 RGB/RGBA 与 CMYK32 |
+| 编解码契约 | `IImageDecoder` / `IImageEncoder` 与 `ImageCodecCapabilities`，线程安全的 `ImageCodecs` 注册表 |
+| JPEG、PNG、GIF、BMP、ICO、QOI、PNM、TIFF | 纯托管编码与解码；GIF/ICO/TIFF 支持多帧 |
+| WebP | 纯托管 VP8L 无损编码、完整 VP8L 解码与 VP8L 动画；VP8 有损计划在 v1.1 提供 |
+| 格式识别 | 通过 `FindByData` 对全部可解码格式做魔数识别 |
 
 </details>
 
@@ -104,7 +104,7 @@ File.WriteAllBytes("captcha.png", captcha.ToPng());
 
 | 能力 | 带来的价值 |
 | --- | --- |
-| EXIF | 读写相机、时间、曝光与 GPS 标签 |
+| EXIF | 读写常用相机、时间、曝光与 GPS 标签，其余标签按原始块写入 |
 | ICC 配置文件 | 读取配置描述，编码时可嵌入原始配置数据 |
 | DPI 与物理尺寸 | 带单位的水平与垂直分辨率 |
 | 方向 | 读取 EXIF 方向并自动旋正像素 |

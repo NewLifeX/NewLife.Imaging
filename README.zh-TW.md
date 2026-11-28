@@ -57,7 +57,7 @@ File.WriteAllBytes("captcha.png", captcha.ToPng());
 | --- | --- |
 | 影像影格模型 | 單一扁平緩衝區、一種像素格式、一套行距約定，所有 NewLife 程式庫共用 |
 | 像素格式 | Gray8、Rgb24、Bgr24、Rgba32、Bgra32，位元組配置明確 |
-| 編解碼契約 | `IImageCodec` 與執行緒安全的 `ImageCodecs` 登錄表，支援副檔名與魔術數字查找 |
+| 編解碼契約 | `IImageDecoder` / `IImageEncoder` 與執行緒安全的 `ImageCodecs` 登錄表，支援副檔名與魔術數字查找 |
 | JPEG、PNG、GIF、BMP、ICO、QOI、PNM | 純受控編碼與解碼 |
 | WebP、TIFF | 純受控編碼已實作；TIFF 為基準無壓縮 |
 | 格式識別 | 透過 `FindByData` 對全部支援格式做魔術數字識別 |

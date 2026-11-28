@@ -57,7 +57,7 @@ A biblioteca fornece o modelo de píxeis, o contrato de codec, o processamento d
 | --- | --- |
 | Modelo de quadro | Um buffer plano, um formato de pixel e uma convenção de stride partilhados por todas as bibliotecas NewLife |
 | Formatos de pixel | Gray8, Rgb24, Bgr24, Rgba32 e Bgra32 com layout de bytes explícito |
-| Contrato de codec | `IImageCodec` e um registro `ImageCodecs` thread-safe para pesquisa por extensão e número mágico |
+| Contrato de codec | `IImageDecoder` / `IImageEncoder` e um registro `ImageCodecs` thread-safe para pesquisa por extensão e número mágico |
 | JPEG, PNG, GIF, BMP, ICO, QOI, PNM | Codificação e descodificação totalmente gerenciadas |
 | WebP, TIFF | Codificação totalmente gerenciada implementada; TIFF é a base sem compressão |
 | Deteção de formato | Deteção por número mágico via `FindByData` para os seis formatos |

@@ -57,7 +57,7 @@ La biblioteca incluye el modelo de píxeles, el contrato de códecs, el procesam
 | --- | --- |
 | Modelo de fotograma | Un búfer plano, un formato de píxel y una convención de zancada compartidos por todas las bibliotecas NewLife |
 | Formatos de píxel | Gray8, Rgb24, Bgr24, Rgba32 y Bgra32 con diseño de bytes explícito |
-| Contrato de códec | `IImageCodec` y un registro `ImageCodecs` seguro para subprocesos con búsqueda por extensión y número mágico |
+| Contrato de códec | `IImageDecoder` / `IImageEncoder` y un registro `ImageCodecs` seguro para subprocesos con búsqueda por extensión y número mágico |
 | JPEG, PNG, GIF, BMP, ICO, QOI, PNM | Codificación y decodificación totalmente administradas |
 | WebP, TIFF | Codificación totalmente administrada implementada; TIFF es la base sin compresión |
 | Detección de formato | Detección por número mágico con `FindByData` para los seis formatos |

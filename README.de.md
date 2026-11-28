@@ -57,7 +57,7 @@ Die Bibliothek enthält das Pixelmodell, den Codec-Vertrag, die Pixelverarbeitun
 | --- | --- |
 | Bildrahmenmodell | Ein flacher Puffer, ein Pixelformat und eine Stride-Konvention für alle NewLife-Bibliotheken |
 | Pixelformate | Gray8, Rgb24, Bgr24, Rgba32 und Bgra32 mit explizitem Byte-Layout |
-| Codec-Vertrag | `IImageCodec` und eine threadsichere `ImageCodecs`-Registrierung für Erweiterungs- und Magic-Byte-Suche |
+| Codec-Vertrag | `IImageDecoder` / `IImageEncoder` und eine threadsichere `ImageCodecs`-Registrierung für Erweiterungs- und Magic-Byte-Suche |
 | JPEG, PNG, GIF, BMP, ICO, QOI, PNM | Reine Managed-Kodierung und -Dekodierung |
 | WebP, TIFF | Reine Managed-Kodierung implementiert; TIFF als unkomprimierte Basis |
 | Formaterkennung | Magic-Byte-Erkennung über `FindByData` für alle sechs Formate |

@@ -57,7 +57,7 @@ La bibliothèque fournit le modèle de pixels, le contrat de codec, le traitemen
 | --- | --- |
 | Modèle de trame | Un tampon plat, un format de pixel et une convention de pas partagés par toutes les bibliothèques NewLife |
 | Formats de pixels | Gray8, Rgb24, Bgr24, Rgba32 et Bgra32 avec une disposition d'octets explicite |
-| Contrat de codec | `IImageCodec` et un registre `ImageCodecs` thread-safe pour la recherche par extension et par nombre magique |
+| Contrat de codec | `IImageDecoder` / `IImageEncoder` et un registre `ImageCodecs` thread-safe pour la recherche par extension et par nombre magique |
 | JPEG, PNG, GIF, BMP, ICO, QOI, PNM | Encodage et décodage entièrement managés |
 | WebP, TIFF | Encodage entièrement managé implémenté ; TIFF est la base non compressée |
 | Détection de format | Détection par nombre magique via `FindByData` pour tous les formats pris en charge |

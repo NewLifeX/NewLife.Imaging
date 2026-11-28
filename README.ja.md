@@ -57,7 +57,7 @@ File.WriteAllBytes("captcha.png", captcha.ToPng());
 | --- | --- |
 | 画像フレームモデル | すべての NewLife ライブラリで共有する単一のフラットバッファー、ピクセル形式、ストライド規約 |
 | ピクセル形式 | Gray8、Rgb24、Bgr24、Rgba32、Bgra32 と明示的なバイト配置 |
-| コーデック契約 | `IImageCodec` とスレッドセーフな `ImageCodecs` レジストリ。拡張子とマジックバイトで検索 |
+| コーデック契約 | `IImageDecoder` / `IImageEncoder` とスレッドセーフな `ImageCodecs` レジストリ。拡張子とマジックバイトで検索 |
 | JPEG、PNG、GIF、BMP、ICO、QOI、PNM | 純マネージド エンコードとデコード |
 | WebP、TIFF | 純マネージド エンコードを実装済み。TIFF は無圧縮のベースライン |
 | 形式判別 | `FindByData` による 6 形式のマジックバイト判別 |
