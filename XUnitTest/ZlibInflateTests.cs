@@ -141,4 +141,28 @@ public class ZlibInflateTests
         var dest = new Byte[32];
         Assert.Throws<InvalidDataException>(() => PngShared.InflateZlib(payload, dest));
     }
+
+    [Fact]
+    [DisplayName("ZlibInflate_自带实现_zlib与裸deflate均与原始数据一致")]
+    public void ZlibInflate_Custom_RoundTrips()
+    {
+        // netstandard/net45 目标不使用 ZLibStream，这里直接覆盖自带实现的两条入口
+        var data = new Byte[150_000];
+        new Random(4321).NextBytes(data.AsSpan(0, 50_000));
+        Array.Copy(data, 0, data, 50_000, 50_000);
+        for (var i = 100_000; i < data.Length; i++) data[i] = (Byte)(i * 7);
+
+        var zlib = Compress(data);
+
+        var withHeader = new Byte[data.Length];
+        var written = new ZlibInflate().Run(zlib.AsSpan(0, zlib.Length - 4), withHeader);
+        Assert.Equal(data.Length, written);
+        Assert.Equal(data, withHeader);
+
+        var rawDeflate = zlib.AsSpan(2, zlib.Length - 6);
+        var raw = new Byte[data.Length];
+        var rawWritten = new ZlibInflate().Run(rawDeflate, raw, true);
+        Assert.Equal(data.Length, rawWritten);
+        Assert.Equal(data, raw);
+    }
 }

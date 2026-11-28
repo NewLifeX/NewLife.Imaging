@@ -42,7 +42,8 @@ internal static class PngEncoder
         var raw = pool.Rent(rowBytes);
         var prior = pool.Rent(rowBytes);
         var filtered = pool.Rent(rowBytes + 1);
-        var block = pool.Rent(65536);
+        // 块缓冲要能容纳一整行（含滤波字节），超宽图不至于越界
+        var block = pool.Rent(Math.Max(65536, rowBytes + 1));
         using var compressed = new CodecBufferWriter((Int32)Math.Min(Int32.MaxValue - 64L, (Int64)rowBytes * height / 4 + 1024));
         try
         {
@@ -54,11 +55,8 @@ internal static class PngEncoder
             var blockLength = 0;
             using (var deflate = new DeflateStream(new BufferWriterStream(compressed), compressionLevel, true))
             {
-                void WriteRow(Int32 length)
+                void Emit(Int32 length)
                 {
-                    var filter = SelectFilter(new ReadOnlySpan<Byte>(raw, 0, length), new ReadOnlySpan<Byte>(prior, 0, length), channels * sampleBytes, new Span<Byte>(filtered, 1, length));
-                    filtered[0] = (Byte)filter;
-
                     if (blockLength + length + 1 > block.Length)
                     {
                         deflate.Write(block, 0, blockLength);
@@ -69,6 +67,16 @@ internal static class PngEncoder
                     new ReadOnlySpan<Byte>(filtered, 0, length + 1).CopyTo(new Span<Byte>(block, blockLength, length + 1));
                     blockLength += length + 1;
                 }
+
+                void FilterRow(ReadOnlySpan<Byte> source, ReadOnlySpan<Byte> above, Int32 length)
+                {
+                    var filter = SelectFilter(source, above, channels * sampleBytes, new Span<Byte>(filtered, 1, length));
+                    filtered[0] = (Byte)filter;
+                    Emit(length);
+                }
+
+                void WriteRow(Int32 length) =>
+                    FilterRow(new ReadOnlySpan<Byte>(raw, 0, length), new ReadOnlySpan<Byte>(prior, 0, length), length);
 
                 if (interlaced)
                 {
@@ -86,6 +94,24 @@ internal static class PngEncoder
                             WriteRow(passRowBytes);
                             Buffer.BlockCopy(raw, 0, prior, 0, passRowBytes);
                         }
+                    }
+                }
+                else if (sampleBytes == 1 && frame.Format is PixelFormat.Gray8 or PixelFormat.Rgb24 or PixelFormat.Rgba32)
+                {
+                    // 行本身就是 PNG 需要的字节序（无通道交换），直接按帧行滤波，省掉整幅原始行与上一行复制
+                    var zero = pool.Rent(rowBytes);
+                    zero.AsSpan(0, rowBytes).Clear();
+                    try
+                    {
+                        for (var y = 0; y < height; y++)
+                        {
+                            ReadOnlySpan<Byte> above = y > 0 ? frame.GetRowSpan(y - 1) : new ReadOnlySpan<Byte>(zero, 0, rowBytes);
+                            FilterRow(frame.GetRowSpan(y), above, rowBytes);
+                        }
+                    }
+                    finally
+                    {
+                        pool.Return(zero);
                     }
                 }
                 else
@@ -334,140 +360,8 @@ internal static class PngEncoder
         }
     }
 
-    private static Int32 SelectFilter(ReadOnlySpan<Byte> row, ReadOnlySpan<Byte> prior, Int32 bpp, Span<Byte> destination)
-    {
-        var bestFilter = 0;
-        var bestScore = ScoreNone(row);
-
-        var score = ScoreSub(row, bpp);
-        if (score < bestScore)
-        {
-            bestScore = score;
-            bestFilter = 1;
-        }
-
-        score = ScoreUp(row, prior);
-        if (score < bestScore)
-        {
-            bestScore = score;
-            bestFilter = 2;
-        }
-
-        score = ScoreAverage(row, prior, bpp);
-        if (score < bestScore)
-        {
-            bestScore = score;
-            bestFilter = 3;
-        }
-
-        score = ScorePaeth(row, prior, bpp);
-        if (score < bestScore) bestFilter = 4;
-
-        ApplyFilter(bestFilter, row, prior, bpp, destination);
-
-        return bestFilter;
-    }
-
-    /// <summary>滤波后字节的绝对值和（PNG 的滤波选择依据）</summary>
-    private static Int64 ScoreByte(Byte value) => value < 128 ? value : 256 - value;
-
-    private static Int64 ScoreNone(ReadOnlySpan<Byte> row)
-    {
-        var score = 0L;
-        for (var i = 0; i < row.Length; i++) score += ScoreByte(row[i]);
-
-        return score;
-    }
-
-    private static Int64 ScoreSub(ReadOnlySpan<Byte> row, Int32 bpp)
-    {
-        var score = 0L;
-        var i = 0;
-        for (; i < bpp && i < row.Length; i++) score += ScoreByte(row[i]);
-        for (; i < row.Length; i++) score += ScoreByte((Byte)(row[i] - row[i - bpp]));
-
-        return score;
-    }
-
-    private static Int64 ScoreUp(ReadOnlySpan<Byte> row, ReadOnlySpan<Byte> prior)
-    {
-        var score = 0L;
-        for (var i = 0; i < row.Length; i++) score += ScoreByte((Byte)(row[i] - prior[i]));
-
-        return score;
-    }
-
-    private static Int64 ScoreAverage(ReadOnlySpan<Byte> row, ReadOnlySpan<Byte> prior, Int32 bpp)
-    {
-        var score = 0L;
-        for (var i = 0; i < row.Length; i++)
-        {
-            var left = i >= bpp ? row[i - bpp] : 0;
-            score += ScoreByte((Byte)(row[i] - ((left + prior[i]) >> 1)));
-        }
-
-        return score;
-    }
-
-    private static Int64 ScorePaeth(ReadOnlySpan<Byte> row, ReadOnlySpan<Byte> prior, Int32 bpp)
-    {
-        var score = 0L;
-        for (var i = 0; i < row.Length; i++)
-        {
-            var left = i >= bpp ? row[i - bpp] : 0;
-            var up = prior[i];
-            var upLeft = i >= bpp ? prior[i - bpp] : 0;
-            score += ScoreByte((Byte)(row[i] - PngShared.Paeth(left, up, upLeft)));
-        }
-
-        return score;
-    }
-
-    private static void ApplyFilter(Int32 filter, ReadOnlySpan<Byte> row, ReadOnlySpan<Byte> prior, Int32 bpp, Span<Byte> output)
-    {
-        switch (filter)
-        {
-            case 0:
-                row.CopyTo(output);
-                break;
-
-            case 1:
-                for (var i = 0; i < row.Length; i++)
-                {
-                    var left = i >= bpp ? row[i - bpp] : 0;
-                    output[i] = (Byte)(row[i] - left);
-                }
-                break;
-
-            case 2:
-                for (var i = 0; i < row.Length; i++)
-                {
-                    output[i] = (Byte)(row[i] - prior[i]);
-                }
-                break;
-
-            case 3:
-                for (var i = 0; i < row.Length; i++)
-                {
-                    var left = i >= bpp ? row[i - bpp] : 0;
-                    output[i] = (Byte)(row[i] - ((left + prior[i]) >> 1));
-                }
-                break;
-
-            case 4:
-                for (var i = 0; i < row.Length; i++)
-                {
-                    var left = i >= bpp ? row[i - bpp] : 0;
-                    var up = prior[i];
-                    var upLeft = i >= bpp ? prior[i - bpp] : 0;
-                    output[i] = (Byte)(row[i] - PngShared.Paeth(left, up, upLeft));
-                }
-                break;
-
-            default:
-                throw new ArgumentOutOfRangeException(nameof(filter));
-        }
-    }
+    private static Int32 SelectFilter(ReadOnlySpan<Byte> row, ReadOnlySpan<Byte> prior, Int32 bpp, Span<Byte> destination) =>
+        PngFilterEncoder.SelectFilter(row, prior, bpp, destination);
 
     private static void WriteBE32(Span<Byte> buffer, Int32 offset, Int32 value)
     {

@@ -1,9 +1,4 @@
 using System.Buffers;
-#if NET8_0_OR_GREATER
-using System.Runtime.CompilerServices;
-using System.Runtime.Intrinsics;
-#endif
-using System.Runtime.InteropServices;
 using System.Text;
 
 namespace NewLife.Imaging.Codecs.Png;
@@ -388,10 +383,9 @@ internal static class PngDecoder
                     var filter = raw[position++];
                     if (position + rowBytes > raw.Length) throw new InvalidDataException("The PNG pixel stream is truncated.");
 
-                    raw.Slice(position, rowBytes).CopyTo(rowSpan);
+                    PngUnfilter.UnfilterInto(filter, raw.Slice(position, rowBytes), rowSpan, priorSpan, bpp);
                     position += rowBytes;
 
-                    Unfilter(filter, rowSpan, priorSpan, bpp);
                     WriteRow(frame, header, palette, trns, rowSpan, pass, py);
 
                     var temp = rowSpan;
@@ -434,11 +428,11 @@ internal static class PngDecoder
             {
                 var filter = raw[position++];
                 var row = frame.GetRowSpan(y);
-                raw.Slice(position, rowBytes).CopyTo(row);
+                var above = y > 0 ? frame.GetRowSpan(y - 1) : new ReadOnlySpan<Byte>(first, 0, rowBytes);
+
+                PngUnfilter.UnfilterInto(filter, raw.Slice(position, rowBytes), row, above, channels);
                 position += rowBytes;
 
-                var above = y > 0 ? frame.GetRowSpan(y - 1) : new ReadOnlySpan<Byte>(first, 0, rowBytes);
-                Unfilter(filter, row, above, channels);
                 progress?.Report(new ImageProgress(y + 1, height, "decode"));
             }
         }
@@ -448,137 +442,6 @@ internal static class PngDecoder
         }
 
         return true;
-    }
-
-    private static void Unfilter(Int32 filter, Span<Byte> row, ReadOnlySpan<Byte> prior, Int32 bpp)
-    {
-        switch (filter)
-        {
-            case 0:
-                break;
-
-            case 1:
-            {
-                // 前 bpp 字节的左侧视为 0，单独处理后主循环不再逐字节判断
-                var start = Math.Min(bpp, row.Length);
-                for (var i = start; i < row.Length; i++) row[i] += row[i - bpp];
-                break;
-            }
-
-            case 2:
-                AddPrior(row, prior);
-                break;
-
-            case 3:
-            {
-                var start = Math.Min(bpp, row.Length);
-                for (var i = 0; i < start; i++) row[i] += (Byte)(prior[i] >> 1);
-                for (var i = start; i < row.Length; i++) row[i] += (Byte)((row[i - bpp] + prior[i]) >> 1);
-                break;
-            }
-
-            case 4:
-            {
-#if NET8_0_OR_GREATER
-                if (TryUnfilterPaethVector(row, prior, bpp)) break;
-#endif
-                var start = Math.Min(bpp, row.Length);
-                for (var i = 0; i < start; i++) row[i] += prior[i];
-                for (var i = start; i < row.Length; i++)
-                {
-                    row[i] += PngShared.Paeth(row[i - bpp], prior[i], prior[i - bpp]);
-                }
-                break;
-            }
-
-            default:
-                throw new InvalidDataException($"Unsupported PNG filter type {filter}.");
-        }
-    }
-
-#if NET8_0_OR_GREATER
-    /// <summary>Paeth 反滤波逐像素向量化：同一像素的 3~4 个通道并行计算</summary>
-    private static unsafe Boolean TryUnfilterPaethVector(Span<Byte> row, ReadOnlySpan<Byte> prior, Int32 bpp)
-    {
-        if (bpp is not (3 or 4) || !Vector128.IsHardwareAccelerated) return false;
-
-        var length = row.Length;
-        if (length < 16) return false;
-
-        var head = Math.Min(bpp, length);
-        for (var i = 0; i < head; i++) row[i] += prior[i];
-
-        var mask = Vector128.Create((Int16)0xFF);
-        Span<Byte> tmp = stackalloc Byte[16];
-        var limit = length - 8;
-        var i0 = bpp;
-        for (; i0 <= limit; i0 += bpp)
-        {
-            var a = LoadByteQuad(row, i0 - bpp);
-            var b = LoadByteQuad(prior, i0);
-            var c = LoadByteQuad(prior, i0 - bpp);
-            var d = LoadByteQuad(row, i0);
-
-            var p = a + b - c;
-            var pa = Vector128.Abs(p - a);
-            var pb = Vector128.Abs(p - b);
-            var pc = Vector128.Abs(p - c);
-            var smallest = Vector128.Min(pa, Vector128.Min(pb, pc));
-            var nearest = Vector128.ConditionalSelect(Vector128.Equals(pa, smallest), a,
-                Vector128.ConditionalSelect(Vector128.Equals(pb, smallest), b, c));
-            var value = Vector128.BitwiseAnd(d + nearest, mask);
-
-            // PNG 滤波按 256 取模；值已掩到 0~255，无符号 Narrow 精确截断
-            Vector128.Narrow(value.AsUInt16(), Vector128<UInt16>.Zero).CopyTo(tmp);
-            if (bpp == 4)
-                Unsafe.WriteUnaligned(ref row[i0], Unsafe.ReadUnaligned<UInt32>(ref tmp[0]));
-            else
-            {
-                row[i0] = tmp[0];
-                row[i0 + 1] = tmp[1];
-                row[i0 + 2] = tmp[2];
-            }
-        }
-
-        for (; i0 < length; i0++) row[i0] += PngShared.Paeth(row[i0 - bpp], prior[i0], prior[i0 - bpp]);
-
-        return true;
-    }
-
-    /// <summary>把连续 8 个字节装进 8 个 Int16 通道（每字节一个通道）</summary>
-    private static Vector128<Int16> LoadByteQuad(ReadOnlySpan<Byte> data, Int32 offset)
-    {
-        var value = Unsafe.ReadUnaligned<UInt64>(ref MemoryMarshal.GetReference(data.Slice(offset)));
-        var bytes = Vector128.Create(value, 0UL).AsByte();
-        var words = Vector128.Widen(bytes).Lower;
-
-        return words.AsInt16();
-    }
-#endif
-
-    /// <summary>Up 滤波逐字节相加，按 8 字节做无进位拆分的并行加法</summary>
-    private static void AddPrior(Span<Byte> row, ReadOnlySpan<Byte> prior)
-    {
-        const UInt64 Low = 0x7F7F7F7F7F7F7F7FUL;
-        const UInt64 High = 0x8080808080808080UL;
-
-        var count = row.Length & ~7;
-        var i = 0;
-        if (count > 0)
-        {
-            var target = MemoryMarshal.Cast<Byte, UInt64>(row.Slice(0, count));
-            var source = MemoryMarshal.Cast<Byte, UInt64>(prior.Slice(0, count));
-            for (var k = 0; k < target.Length; k++)
-            {
-                var left = target[k];
-                var right = source[k];
-                target[k] = ((left & Low) + (right & Low)) ^ ((left ^ right) & High);
-            }
-
-            i = count;
-        }
-
-        for (; i < row.Length; i++) row[i] += prior[i];
     }
 
     private static void WriteRow(ImageFrame frame, PngHeader header, Byte[] palette, Byte[] trns, ReadOnlySpan<Byte> row, PngPass pass, Int32 py)

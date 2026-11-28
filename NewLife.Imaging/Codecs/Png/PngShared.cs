@@ -146,7 +146,22 @@ internal static class PngShared
     public static Int32 InflateZlib(ReadOnlySpan<Byte> data, Span<Byte> dest)
     {
         if (data.Length < 6) throw new InvalidDataException("The PNG zlib stream is truncated.");
+        ValidateZlibHeader(data);
 
+#if NET8_0_OR_GREATER
+        // 输入跨度可能来自任意缓冲区，复制一次到池化数组后交给 ZLibStream，成本约几十微秒
+        var buffer = ArrayPool<Byte>.Shared.Rent(data.Length);
+        try
+        {
+            data.CopyTo(buffer);
+
+            return InflateZlibCore(new ReadOnlyMemory<Byte>(buffer, 0, data.Length), dest);
+        }
+        finally
+        {
+            ArrayPool<Byte>.Shared.Return(buffer);
+        }
+#else
         var total = new ZlibInflate().Run(data.Slice(0, data.Length - 4), dest);
         if (total < dest.Length) throw new InvalidDataException("The PNG pixel stream is shorter than expected.");
 
@@ -154,15 +169,114 @@ internal static class PngShared
         if (Adler32(dest.Slice(0, total)) != expectedAdler) throw new InvalidDataException("The PNG zlib checksum does not match.");
 
         return total;
+#endif
     }
 
     /// <summary>解压原始 deflate 数据流（不含 zlib 头，也不做 Adler-32 校验）</summary>
     /// <param name="data">原始 deflate 数据</param>
     /// <param name="dest">解压目标缓冲区</param>
     /// <returns>实际解压字节数</returns>
-    public static Int32 InflateRaw(ReadOnlySpan<Byte> data, Span<Byte> dest) => new ZlibInflate().Run(data, dest, true);
+    public static Int32 InflateRaw(ReadOnlySpan<Byte> data, Span<Byte> dest)
+    {
+#if NET8_0_OR_GREATER
+        var buffer = ArrayPool<Byte>.Shared.Rent(data.Length);
+        try
+        {
+            data.CopyTo(buffer);
 
-    private static void ValidateZlibHeader(ReadOnlySpan<Byte> data)    {
+            return InflateRawCore(new ReadOnlyMemory<Byte>(buffer, 0, data.Length), dest);
+        }
+        finally
+        {
+            ArrayPool<Byte>.Shared.Return(buffer);
+        }
+#else
+        return new ZlibInflate().Run(data, dest, true);
+#endif
+    }
+
+#if NET8_0_OR_GREATER
+    // .NET 8+ 的 ZLibStream 内部是原生 zlib-ng，实测比托管 inflate 快约一倍，且顺带校验 Adler-32
+    private static Int32 InflateZlibCore(ReadOnlyMemory<Byte> data, Span<Byte> dest)
+    {
+        try
+        {
+            using var input = new ReadOnlySpanStream(data);
+            using var zlib = new ZLibStream(input, CompressionMode.Decompress);
+
+            zlib.ReadExactly(dest);
+            if (zlib.ReadByte() >= 0) throw new InvalidDataException("The PNG pixel stream is longer than expected.");
+        }
+        catch (EndOfStreamException ex)
+        {
+            throw new InvalidDataException("The PNG pixel stream is shorter than expected.", ex);
+        }
+
+        return dest.Length;
+    }
+
+    private static Int32 InflateRawCore(ReadOnlyMemory<Byte> data, Span<Byte> dest)
+    {
+        try
+        {
+            using var input = new ReadOnlySpanStream(data);
+            using var deflate = new DeflateStream(input, CompressionMode.Decompress, true);
+
+            deflate.ReadExactly(dest);
+            if (deflate.ReadByte() >= 0) throw new InvalidDataException("The deflate stream is longer than expected.");
+        }
+        catch (EndOfStreamException ex)
+        {
+            throw new InvalidDataException("The deflate stream is shorter than expected.", ex);
+        }
+
+        return dest.Length;
+    }
+
+    /// <summary>只读内存的流包装，避免为解压再复制一份压缩数据</summary>
+    private sealed class ReadOnlySpanStream(ReadOnlyMemory<Byte> data) : Stream
+    {
+        private Int32 _position;
+
+        public override Boolean CanRead => true;
+
+        public override Boolean CanSeek => false;
+
+        public override Boolean CanWrite => false;
+
+        public override Int64 Length => data.Length;
+
+        public override Int64 Position
+        {
+            get => _position;
+            set => throw new NotSupportedException();
+        }
+
+        public override Int32 Read(Span<Byte> buffer)
+        {
+            var count = Math.Min(buffer.Length, data.Length - _position);
+            if (count <= 0) return 0;
+
+            data.Span.Slice(_position, count).CopyTo(buffer);
+            _position += count;
+
+            return count;
+        }
+
+        public override Int32 Read(Byte[] buffer, Int32 offset, Int32 count) => Read(buffer.AsSpan(offset, count));
+
+        public override void Flush() { }
+
+        public override Int64 Seek(Int64 offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(Int64 value) => throw new NotSupportedException();
+
+        public override void Write(Byte[] buffer, Int32 offset, Int32 count) => throw new NotSupportedException();
+    }
+#endif
+
+    private static void ValidateZlibHeader(ReadOnlySpan<Byte> data)
+    {
         var cmf = data[0];
         var flg = data[1];
         if ((cmf & 0x0F) != 8) throw new InvalidDataException("Unsupported PNG compression method.");
