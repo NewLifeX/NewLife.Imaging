@@ -837,15 +837,15 @@ internal static class WebPDecoder
 
         private static void AddComponentSelect(Byte[] pixels, Int32 p, Int32 left, Int32 top, Int32 topLeft)
         {
+            // 规范按 4 个通道的 |left-tl| - |top-tl| 之和决定，不是逐通道各投一票
+            var score = 0;
             for (var i = 0; i < 4; i++)
             {
-                var l = pixels[left + i];
-                var t = pixels[top + i];
-                var c = pixels[topLeft + i];
-                var leftScore = Math.Abs(c - t);
-                var topScore = Math.Abs(c - l);
-                pixels[p + i] = (Byte)(pixels[p + i] + (leftScore < topScore ? l : t));
+                score += Math.Abs(pixels[left + i] - pixels[topLeft + i]) - Math.Abs(pixels[top + i] - pixels[topLeft + i]);
             }
+
+            var source = score <= 0 ? top : left;
+            for (var i = 0; i < 4; i++) pixels[p + i] = (Byte)(pixels[p + i] + pixels[source + i]);
         }
 
         private static void AddComponentClampFull(Byte[] pixels, Int32 p, Int32 left, Int32 top, Int32 topLeft)

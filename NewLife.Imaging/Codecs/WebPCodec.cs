@@ -445,31 +445,15 @@ public sealed partial class WebPCodec : ImageCodec, IImageFrameDecoder, IImageFr
         var position = 0;
         while (position < pixelCount)
         {
-            var bestLength = 0;
-            var bestDistance = 0;
-            var remaining = pixelCount - position;
-            if (remaining >= MinMatch)
+            var bestLength = FindMatch(green, redGreen, blueGreen, alpha, position, pixelCount, probes, head, chain, out var bestDistance);
+            if (bestLength >= MinMatch && position + 1 < pixelCount)
             {
-                var hash = Hash4(green[position], redGreen[position], blueGreen[position], alpha[position]);
-                var candidate = head[hash];
-                for (var probe = 0; probe < probes && candidate >= 0; probe++)
+                // 惰性匹配：下一个位置有更长的匹配时，先发字面量把位置让给更长的匹配
+                var nextLength = FindMatch(green, redGreen, blueGreen, alpha, position + 1, pixelCount, probes, head, chain, out _);
+                if (nextLength > bestLength)
                 {
-                    var length = 0;
-                    var limit = Math.Min(remaining, Math.Min(pixelCount - candidate, MaxMatchLength));
-                    while (length < limit &&
-                           green[candidate + length] == green[position + length] &&
-                           redGreen[candidate + length] == redGreen[position + length] &&
-                           blueGreen[candidate + length] == blueGreen[position + length] &&
-                           alpha[candidate + length] == alpha[position + length]) length++;
-
-                    if (length > bestLength)
-                    {
-                        bestLength = length;
-                        bestDistance = position - candidate;
-                        if (length == remaining) break;
-                    }
-
-                    candidate = chain[candidate];
+                    bestLength = 0;
+                    bestDistance = 0;
                 }
             }
 
@@ -500,6 +484,39 @@ public sealed partial class WebPCodec : ImageCodec, IImageFrameDecoder, IImageFr
                 position++;
             }
         }
+    }
+
+    /// <summary>在哈希链上找当前位置的最佳匹配</summary>
+    private static Int32 FindMatch(ReadOnlySpan<Byte> green, ReadOnlySpan<Byte> redGreen, ReadOnlySpan<Byte> blueGreen, ReadOnlySpan<Byte> alpha, Int32 position, Int32 pixelCount, Int32 probes, Int32[] head, Int32[] chain, out Int32 distance)
+    {
+        distance = 0;
+        if (pixelCount - position < MinMatch) return 0;
+
+        var bestLength = 0;
+        var hash = Hash4(green[position], redGreen[position], blueGreen[position], alpha[position]);
+        var candidate = head[hash];
+        var remaining = pixelCount - position;
+        for (var probe = 0; probe < probes && candidate >= 0; probe++)
+        {
+            var length = 0;
+            var limit = Math.Min(remaining, Math.Min(pixelCount - candidate, MaxMatchLength));
+            while (length < limit &&
+                   green[candidate + length] == green[position + length] &&
+                   redGreen[candidate + length] == redGreen[position + length] &&
+                   blueGreen[candidate + length] == blueGreen[position + length] &&
+                   alpha[candidate + length] == alpha[position + length]) length++;
+
+            if (length > bestLength)
+            {
+                bestLength = length;
+                distance = position - candidate;
+                if (length == remaining || length == MaxMatchLength) break;
+            }
+
+            candidate = chain[candidate];
+        }
+
+        return bestLength;
     }
 
     private static void Insert(ReadOnlySpan<Byte> green, ReadOnlySpan<Byte> redGreen, ReadOnlySpan<Byte> blueGreen, ReadOnlySpan<Byte> alpha, Int32 position, Int32[] head, Int32[] chain)
@@ -541,8 +558,12 @@ public sealed partial class WebPCodec : ImageCodec, IImageFrameDecoder, IImageFr
         var resBlue = new Byte[pixelCount];
         var resAlpha = new Byte[pixelCount];
 
-        // 候选模式：0 不透明黑、1 左、2 上、3 右上、4 左上（都取直接邻居，无需平均值运算）
-        var candidateCount = effort >= 4 ? 5 : 3;
+        // 候选模式按性价比排序：先试便宜且常用的，投入程度越高启用越多
+        ReadOnlySpan<Int32> candidates = effort >= 7
+            ? [12, 11, 7, 13, 5, 1, 2, 10, 6, 8, 9, 3, 4, 0]
+            : effort >= 4
+                ? [12, 11, 7, 1, 2]
+                : [1, 2, 12];
 
         // 逐块挑选模式；首行与首列由规范固定为左/上差分，不参与选择
         for (var tileY = 0; tileY < tilesHigh; tileY++)
@@ -551,7 +572,7 @@ public sealed partial class WebPCodec : ImageCodec, IImageFrameDecoder, IImageFr
             {
                 var bestCost = Int64.MaxValue;
                 var bestMode = 1;
-                for (var c = 0; c < candidateCount; c++)
+                for (var c = 0; c < candidates.Length; c++)
                 {
                     var cost = 0L;
                     var yEnd = Math.Min(height, (tileY + 1) << PredictorBits);
@@ -560,14 +581,14 @@ public sealed partial class WebPCodec : ImageCodec, IImageFrameDecoder, IImageFr
                     {
                         for (var x = Math.Max(1, tileX << PredictorBits); x < xEnd; x++)
                         {
-                            cost += PredictCost(green, redGreen, blueGreen, alpha, y * width + x, width, c);
+                            cost += PredictCost(green, redGreen, blueGreen, alpha, y * width + x, width, candidates[c]);
                         }
                     }
 
                     if (cost >= bestCost) continue;
 
                     bestCost = cost;
-                    bestMode = c;
+                    bestMode = candidates[c];
                 }
 
                 modes[tileY * tilesWide + tileX] = (Byte)bestMode;
@@ -639,32 +660,83 @@ public sealed partial class WebPCodec : ImageCodec, IImageFrameDecoder, IImageFr
     /// <summary>按预测模式取出预测值</summary>
     private static void Predict(ReadOnlySpan<Byte> green, ReadOnlySpan<Byte> redGreen, ReadOnlySpan<Byte> blueGreen, ReadOnlySpan<Byte> alpha, Int32 position, Int32 width, Int32 mode, out Byte g, out Byte r, out Byte b, out Byte a)
     {
-        switch (mode)
+        if (mode == 0)
         {
-            case 0:
-                g = 0;
-                r = 0;
-                b = 0;
-                a = 255;
-                return;
-            case 1:
-                position -= 1;
-                break;
-            case 2:
-                position -= width;
-                break;
-            case 3:
-                position = position - width + 1;
-                break;
-            default:
-                position = position - width - 1;
-                break;
+            g = 0;
+            r = 0;
+            b = 0;
+            a = 255;
+            return;
         }
 
-        g = green[position];
-        r = redGreen[position];
-        b = blueGreen[position];
-        a = alpha[position];
+        var left = position - 1;
+        var top = position - width;
+        var topLeft = top - 1;
+        var topRight = top + 1;
+
+        // 1~4 只取单个邻居
+        if (mode <= 4)
+        {
+            var index = mode switch
+            {
+                1 => left,
+                2 => top,
+                3 => topRight,
+                _ => topLeft,
+            };
+            g = green[index];
+            r = redGreen[index];
+            b = blueGreen[index];
+            a = alpha[index];
+            return;
+        }
+
+        // 11 号模式要按四通道合计投票，单独处理
+        if (mode == 11)
+        {
+            var score = Math.Abs(green[left] - green[topLeft]) - Math.Abs(green[top] - green[topLeft]) +
+                        (Math.Abs(redGreen[left] - redGreen[topLeft]) - Math.Abs(redGreen[top] - redGreen[topLeft])) +
+                        (Math.Abs(blueGreen[left] - blueGreen[topLeft]) - Math.Abs(blueGreen[top] - blueGreen[topLeft])) +
+                        (Math.Abs(alpha[left] - alpha[topLeft]) - Math.Abs(alpha[top] - alpha[topLeft]));
+            var source = score <= 0 ? top : left;
+            g = green[source];
+            r = redGreen[source];
+            b = blueGreen[source];
+            a = alpha[source];
+            return;
+        }
+
+        g = PredictChannel(mode, green[left], green[top], green[topLeft], green[topRight]);
+        r = PredictChannel(mode, redGreen[left], redGreen[top], redGreen[topLeft], redGreen[topRight]);
+        b = PredictChannel(mode, blueGreen[left], blueGreen[top], blueGreen[topLeft], blueGreen[topRight]);
+        a = PredictChannel(mode, alpha[left], alpha[top], alpha[topLeft], alpha[topRight]);
+    }
+
+    /// <summary>单通道的 5~13 号预测模式，逐位对齐解码端 AddComponent* 的整数运算</summary>
+    private static Byte PredictChannel(Int32 mode, Byte l, Byte t, Byte tl, Byte tr)
+    {
+        switch (mode)
+        {
+            case 5:
+                return (Byte)((((l + tr) >> 1) + t) >> 1);
+            case 6:
+                return (Byte)((l + tl) >> 1);
+            case 7:
+                return (Byte)((l + t) >> 1);
+            case 8:
+                return (Byte)((tl + t) >> 1);
+            case 9:
+                return (Byte)((t + tr) >> 1);
+            case 10:
+                return (Byte)((((l + tl) >> 1) + ((t + tr) >> 1)) >> 1);
+            case 12:
+                var full = l + t - tl;
+                return (Byte)(full < 0 ? 0 : full > 255 ? 255 : full);
+            default:
+                var average = (l + t) >> 1;
+                var half = average + ((average - tl) / 2);
+                return (Byte)(half < 0 ? 0 : half > 255 ? 255 : half);
+        }
     }
 
     private static Int64 PredictCost(ReadOnlySpan<Byte> green, ReadOnlySpan<Byte> redGreen, ReadOnlySpan<Byte> blueGreen, ReadOnlySpan<Byte> alpha, Int32 position, Int32 width, Int32 mode)

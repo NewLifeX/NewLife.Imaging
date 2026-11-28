@@ -336,6 +336,35 @@ public class CrossCompatibilityTests
     }
 
     [Fact]
+    [DisplayName("C1-我编你解_ImageSharp 解码我方 WebP 无损逐像素一致")]
+    public void C1_ImageSharpDecodesOurLosslessWebp()
+    {
+        // 平滑渐变 + 噪声，覆盖预测变换的多种模式（含 11 号 Select 的四通道合计投票）
+        var gradient = new ImageFrame(96, 64, PixelFormat.Rgba32);
+        var span = gradient.GetPixelSpan();
+        var random = new Random(17);
+        for (var y = 0; y < 64; y++)
+        {
+            for (var x = 0; x < 96; x++)
+            {
+                var i = (y * 96 + x) * 4;
+                var n = random.Next(-4, 5);
+                span[i] = (Byte)Math.Clamp(140 + x + n, 0, 255);
+                span[i + 1] = (Byte)Math.Clamp(120 + y * 2 + n, 0, 255);
+                span[i + 2] = (Byte)Math.Clamp(130 + (x + y) / 2 + n, 0, 255);
+                span[i + 3] = 255;
+            }
+        }
+
+        var data = new WebPCodec().Encode(gradient, new WebpEncodeOptions { Effort = 9 });
+        using var baseline = Image.Load<Rgba32>(data);
+
+        Assert.Equal(gradient.Width, baseline.Width);
+        Assert.Equal(gradient.Height, baseline.Height);
+        AssertPixelsClose(TestImages.ToRgba32(gradient), baseline, 0);
+    }
+
+    [Fact]
     [DisplayName("C2-你编我解_我方解码 ImageSharp 无损 WebP 逐像素一致")]
     public void C2_WeDecodeImageSharpWebpLossless()
     {
