@@ -48,7 +48,7 @@ Targets `net45`, `netstandard2.0`, `netstandard2.1`, `net8.0` and `net10.0`.
 
 ## Features
 
-The library ships the pixel model, the codec contract, pixel processing, drawing primitives and pure managed codecs. JPEG, PNG, GIF, BMP, ICO, QOI, PNM and TIFF (baseline, Deflate/LZW/PackBits, 8/16/32-bit float) encode and decode in the main package; WebP supports VP8L lossless encode/decode and VP8L animation; JPEG supports CMYK encode/decode. GIF, ICO, TIFF and WebP support multi-frame read/write. Metadata covers raw EXIF/XMP/IPTC/ICC blocks plus EXIF/IPTC/XMP common-tag models, orientation, DPI, PNG text chunks and JPEG comments.
+The library ships the pixel model, the codec contract, pixel processing, drawing primitives and pure managed codecs. JPEG, PNG, GIF, BMP, ICO, QOI, PNM and TIFF (baseline, Deflate/LZW/PackBits, 8/16/32-bit float) encode and decode in the main package; WebP supports VP8L lossless encode/decode and VP8L animation; JPEG supports CMYK encode/decode. GIF, ICO, TIFF, WebP and APNG support multi-frame read/write. Metadata covers raw EXIF/XMP/IPTC/ICC blocks plus EXIF/IPTC/XMP common-tag models, orientation, DPI, PNG text chunks and JPEG comments.
 
 <details>
 <summary><b>Image Codecs</b></summary>
@@ -58,7 +58,7 @@ The library ships the pixel model, the codec contract, pixel processing, drawing
 | Image frame model | One flat buffer, one pixel format and one stride convention shared by every NewLife library |
 | Pixel formats | 8-bit Gray/RGB/BGR/RGBA/BGRA, 16-bit Gray/RGB/RGBA, float RGB/RGBA and CMYK32 with explicit byte layout |
 | Codec contract | `IImageDecoder` / `IImageEncoder` with `ImageCodecCapabilities`, plus a thread-safe `ImageCodecs` registry for extension and magic-byte lookup |
-| JPEG, PNG, GIF, BMP, ICO, QOI, PNM, TIFF | Pure managed encoding and decoding; JPEG CMYK, TIFF 8/16/32-bit float and Deflate/LZW/PackBits; GIF/ICO/TIFF support multiple frames |
+| JPEG, PNG, GIF, BMP, ICO, QOI, PNM, TIFF | Pure managed encoding and decoding; JPEG CMYK, TIFF 8/16/32-bit float and Deflate/LZW/PackBits; GIF/ICO/TIFF/APNG support multiple frames |
 | WebP | Pure managed VP8L lossless encoding, full VP8L decoding and VP8L animation; VP8 lossy planned for v1.1 |
 | Format sniffing | Magic-byte detection through `FindByData` for all decodable formats |
 

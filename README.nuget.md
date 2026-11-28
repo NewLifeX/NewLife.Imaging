@@ -60,7 +60,7 @@ The library ships the pixel model, the codec contract, pixel processing, drawing
 | Image frame model | One flat buffer, one pixel format and one stride convention shared by every NewLife library |
 | Pixel formats | 8-bit Gray/RGB/BGR/RGBA/BGRA, 16-bit Gray/RGB/RGBA, float RGB/RGBA and CMYK32 |
 | Codec contract | `IImageDecoder` / `IImageEncoder` with `ImageCodecCapabilities`, plus a thread-safe `ImageCodecs` registry |
-| JPEG, PNG, GIF, BMP, ICO, QOI, PNM, TIFF | Pure managed encoding and decoding; JPEG CMYK, TIFF 8/16/32-bit float and Deflate/LZW/PackBits; GIF/ICO/TIFF support multiple frames |
+| JPEG, PNG, GIF, BMP, ICO, QOI, PNM, TIFF | Pure managed encoding and decoding; JPEG CMYK, TIFF 8/16/32-bit float and Deflate/LZW/PackBits; GIF/ICO/TIFF/APNG support multiple frames |
 | WebP | Pure managed VP8L lossless encoding, full VP8L decoding and VP8L animation; VP8 lossy planned for v1.1 |
 | Format sniffing | Magic-byte detection through `FindByData` for all decodable formats |
 
