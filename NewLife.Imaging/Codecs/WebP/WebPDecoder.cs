@@ -1,3 +1,6 @@
+using System.Buffers;
+using System.Runtime.CompilerServices;
+
 namespace NewLife.Imaging.Codecs.WebP;
 
 /// <summary>VP8L 无损解码器</summary>
@@ -453,17 +456,23 @@ internal static class WebPDecoder
             var position = 0;
             var x = 0;
             var y = 0;
+            var group = groups[0];
+            var lastMetaIndex = -1;
 
             while (position < count)
             {
-                var group = groups[0];
                 if (huffmanBits != 0)
                 {
+                    // 熵图索引在每个 1<<bits 方块内不变，只在跨块时重算
                     var metaIndex = 4 * ((y >> huffmanBits) * metaWidth + (x >> huffmanBits));
-                    if (metaIndex + 1 >= meta.Length) throw new InvalidDataException("The VP8L Huffman image is truncated.");
-                    var groupIndex = meta[metaIndex] << 8 | meta[metaIndex + 1];
-                    if (groupIndex >= groups.Length) throw new InvalidDataException("The VP8L Huffman group index is invalid.");
-                    group = groups[groupIndex];
+                    if (metaIndex != lastMetaIndex)
+                    {
+                        if (metaIndex + 1 >= meta.Length) throw new InvalidDataException("The VP8L Huffman image is truncated.");
+                        var groupIndex = meta[metaIndex] << 8 | meta[metaIndex + 1];
+                        if (groupIndex >= groups.Length) throw new InvalidDataException("The VP8L Huffman group index is invalid.");
+                        group = groups[groupIndex];
+                        lastMetaIndex = metaIndex;
+                    }
                 }
 
                 var green = group.Green.ReadSymbol(_reader);
@@ -473,11 +482,10 @@ internal static class WebPDecoder
                     var blue = group.Blue.ReadSymbol(_reader);
                     var alpha = group.Alpha.ReadSymbol(_reader);
                     var offset = position * 4;
-                    pixels[offset] = (Byte)red;
-                    pixels[offset + 1] = (Byte)green;
-                    pixels[offset + 2] = (Byte)blue;
-                    pixels[offset + 3] = (Byte)alpha;
-                    InsertCache(cache, cacheShift, red, green, blue, alpha);
+                    // 一次 32 位写入代替四次字节写入，色缓存直接复用打包值
+                    var packed = (UInt32)(red | green << 8 | blue << 16 | alpha << 24);
+                    Unsafe.WriteUnaligned(ref pixels[offset], packed);
+                    InsertCache(cache, cacheShift, packed);
                     position++;
                     if (++x == width)
                     {
@@ -497,11 +505,9 @@ internal static class WebPDecoder
                     {
                         var src = (position - distance + i) * 4;
                         var dst = (position + i) * 4;
-                        pixels[dst] = pixels[src];
-                        pixels[dst + 1] = pixels[src + 1];
-                        pixels[dst + 2] = pixels[src + 2];
-                        pixels[dst + 3] = pixels[src + 3];
-                        InsertCache(cache, cacheShift, pixels[dst], pixels[dst + 1], pixels[dst + 2], pixels[dst + 3]);
+                        var packed = Unsafe.ReadUnaligned<UInt32>(ref pixels[src]);
+                        Unsafe.WriteUnaligned(ref pixels[dst], packed);
+                        InsertCache(cache, cacheShift, packed);
                     }
                     position += length;
                     x += length;
@@ -517,11 +523,9 @@ internal static class WebPDecoder
                     if (cache == null || index >= cache.Length) throw new InvalidDataException("The VP8L color cache index is invalid.");
                     var argb = cache[index];
                     var offset = position * 4;
-                    pixels[offset] = (Byte)(argb >> 16);
-                    pixels[offset + 1] = (Byte)(argb >> 8);
-                    pixels[offset + 2] = (Byte)argb;
-                    pixels[offset + 3] = (Byte)(argb >> 24);
-                    InsertCache(cache, cacheShift, pixels[offset], pixels[offset + 1], pixels[offset + 2], pixels[offset + 3]);
+                    var packed = SwapRedBlue(argb);
+                    Unsafe.WriteUnaligned(ref pixels[offset], packed);
+                    InsertCache(cache, cacheShift, packed);
                     position++;
                     if (++x == width)
                     {
@@ -884,13 +888,22 @@ internal static class WebPDecoder
             }
         }
 
-        private static void InsertCache(UInt32[] cache, Int32 shift, Int32 red, Int32 green, Int32 blue, Int32 alpha)
+        /// <summary>按“R,G,B,A 内存序”的打包像素插入色缓存</summary>
+        /// <param name="cache">色缓存表</param>
+        /// <param name="shift">哈希右移位数</param>
+        /// <param name="packed">内存序打包像素</param>
+        private static void InsertCache(UInt32[] cache, Int32 shift, UInt32 packed)
         {
             if (cache == null) return;
 
-            var argb = (UInt32)(alpha << 24 | red << 16 | green << 8 | blue);
+            var argb = SwapRedBlue(packed);
             cache[(argb * ColorCacheHashMul) >> shift] = argb;
         }
+
+        /// <summary>互换首尾字节：内存序 R,G,B,A 与取值 ARGB 之间转换（自身即为逆运算）</summary>
+        /// <param name="value">待转换的打包像素</param>
+        /// <returns>转换结果</returns>
+        private static UInt32 SwapRedBlue(UInt32 value) => (value & 0xFF00FF00) | ((value & 0xFF) << 16) | ((value >> 16) & 0xFF);
 
         private static Int32 SubSample(Int32 size, Int32 bits) => bits == 0 ? size : (size + (1 << bits) - 1) >> bits;
     }
@@ -943,6 +956,7 @@ internal static class WebPDecoder
         private readonly Int32[] _table;
         private readonly Int32 _bits;
         private readonly Int32 _symbol;
+        private readonly UInt64 _mask;
         private HuffmanTree(Int32 symbol)
         {
             _symbol = symbol;
@@ -953,6 +967,7 @@ internal static class WebPDecoder
         {
             _table = table;
             _bits = bits;
+            _mask = (1UL << bits) - 1;
         }
 
         public static HuffmanTree Single(Int32 symbol) => new(symbol);
@@ -1007,15 +1022,7 @@ internal static class WebPDecoder
             return new HuffmanTree(table, maxLength);
         }
 
-        public Int32 ReadSymbol(BitReader reader)
-        {
-            if (_bits == 0) return _symbol;
-            var entry = _table[reader.PeekBits(_bits)];
-            if (entry < 0) throw new InvalidDataException("The VP8L Huffman code is invalid.");
-            reader.Skip(entry & 0x1f);
-
-            return entry >> 5;
-        }
+        public Int32 ReadSymbol(BitReader reader) => _bits == 0 ? _symbol : reader.ReadSymbol(_table, _mask, _bits);
 
         private static Int32 ReverseBits(Int32 value, Int32 bits)
         {
@@ -1061,6 +1068,24 @@ internal static class WebPDecoder
             Fill(count, false);
 
             return (Int32)(_buffer & ((1UL << count) - 1));
+        }
+
+        /// <summary>按 Huffman 快表取一个符号：一次取位、一次查表、一次移位，省掉 peek 与 skip 之间的重复填充</summary>
+        /// <param name="table">快表，条目为 符号&lt;&lt;5 | 码长</param>
+        /// <param name="mask">快表位宽对应的掩码</param>
+        /// <param name="bits">快表位宽</param>
+        /// <returns>解出的符号</returns>
+        public Int32 ReadSymbol(Int32[] table, UInt64 mask, Int32 bits)
+        {
+            Fill(bits, false);
+            var entry = table[(Int32)(_buffer & mask)];
+            if (entry < 0) throw new InvalidDataException("The VP8L Huffman code is invalid.");
+
+            var length = entry & 0x1f;
+            _buffer >>= length;
+            _count -= length;
+
+            return entry >> 5;
         }
 
         public void Skip(Int32 count)
