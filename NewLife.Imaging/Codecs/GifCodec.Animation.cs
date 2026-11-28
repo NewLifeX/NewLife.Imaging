@@ -48,7 +48,8 @@ public sealed partial class GifCodec
     /// <param name="delays">每帧延时（毫秒）</param>
     /// <param name="loopCount">循环次数</param>
     /// <param name="writer">目标写入器</param>
-    internal void WriteAnimation(IReadOnlyList<ImageFrame> frames, IReadOnlyList<Int32> delays, Int32 loopCount, IBufferWriter<Byte> writer)
+    /// <param name="interlaced">是否输出隔行帧</param>
+    internal void WriteAnimation(IReadOnlyList<ImageFrame> frames, IReadOnlyList<Int32> delays, Int32 loopCount, IBufferWriter<Byte> writer, Boolean interlaced = false)
     {
         if (frames == null) throw new ArgumentNullException(nameof(frames));
         if (delays == null) throw new ArgumentNullException(nameof(delays));
@@ -82,7 +83,7 @@ public sealed partial class GifCodec
                 var frame = frames[i];
                 var (palette, colorCount) = Quantize(frame, row, indices, pixelCount);
                 WriteControlExtension(writer, Math.Max(0, delays[i] / 10));
-                WriteFrameWithPalette(writer, new ReadOnlySpan<Byte>(indices, 0, pixelCount), width, height, colorCount, palette);
+                WriteFrameWithPalette(writer, new ReadOnlySpan<Byte>(indices, 0, pixelCount), width, height, colorCount, palette, interlaced);
             }
         }
         finally
@@ -144,7 +145,7 @@ public sealed partial class GifCodec
     }
 
     /// <summary>写入带局部调色板的图像帧</summary>
-    private static void WriteFrameWithPalette(IBufferWriter<Byte> writer, ReadOnlySpan<Byte> indices, Int32 width, Int32 height, Int32 colorCount, Byte[] palette)
+    private static void WriteFrameWithPalette(IBufferWriter<Byte> writer, ReadOnlySpan<Byte> indices, Int32 width, Int32 height, Int32 colorCount, Byte[] palette, Boolean interlaced)
     {
         var bits = 1;
         while ((1 << bits) < colorCount) bits++;
@@ -157,11 +158,11 @@ public sealed partial class GifCodec
         span[6] = (Byte)((width >> 8) & 0xFF);
         span[7] = (Byte)(height & 0xFF);
         span[8] = (Byte)((height >> 8) & 0xFF);
-        span[9] = (Byte)(0x80 | (bits - 1));   // 有局部调色板
+        span[9] = (Byte)(0x80 | (interlaced ? 0x40 : 0) | (bits - 1));   // 局部调色板 + 可选隔行
         palette.AsSpan().CopyTo(span[10..]);
         writer.Advance(10 + palette.Length);
 
-        LzwEncode(writer, indices, colorCount);
+        WriteLzw(writer, indices, width, height, colorCount, interlaced);
     }
     #endregion
 }

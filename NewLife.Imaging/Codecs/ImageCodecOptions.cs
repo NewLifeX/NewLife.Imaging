@@ -226,6 +226,9 @@ public sealed class GifEncodeOptions : ImageEncodeOptions
 
     /// <summary>循环次数，0 表示无限循环</summary>
     public Int32 LoopCount { get; init; }
+
+    /// <summary>是否输出隔行 GIF</summary>
+    public Boolean Interlaced { get; init; }
 }
 
 /// <summary>WebP 编码选项</summary>

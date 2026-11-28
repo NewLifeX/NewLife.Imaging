@@ -215,7 +215,7 @@ public sealed partial class GifCodec : IImageFrameDecoder, IImageFrameEncoder
             if (_frames.Count == 0) throw new InvalidOperationException("At least one frame is required.");
 
             var loopCount = _options is GifEncodeOptions gif ? gif.LoopCount : 0;
-            _codec.WriteAnimation(_frames, _delays, loopCount, _writer);
+            _codec.WriteAnimation(_frames, _delays, loopCount, _writer, _options is GifEncodeOptions animated && animated.Interlaced);
             _committed = true;
         }
 

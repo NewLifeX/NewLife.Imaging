@@ -107,7 +107,7 @@ public sealed partial class GifCodec : ImageCodec
             var (palette, colorCount) = Quantize(frame, row, indices, pixelCount, maxColors);
 
             WriteHeader(writer, width, height, palette, colorCount);
-            WriteFrame(writer, new ReadOnlySpan<Byte>(indices, 0, pixelCount), width, height, colorCount);
+            WriteFrame(writer, new ReadOnlySpan<Byte>(indices, 0, pixelCount), width, height, colorCount, options is GifEncodeOptions gif && gif.Interlaced);
             writer.WriteByteValue(0x3B); // 文件结束符
         }
         finally
@@ -148,7 +148,7 @@ public sealed partial class GifCodec : ImageCodec
         writer.Advance(13 + palette.Length);
     }
 
-    private static void WriteFrame(IBufferWriter<Byte> writer, ReadOnlySpan<Byte> indices, Int32 width, Int32 height, Int32 colorCount)
+    private static void WriteFrame(IBufferWriter<Byte> writer, ReadOnlySpan<Byte> indices, Int32 width, Int32 height, Int32 colorCount, Boolean interlaced)
     {
         var span = writer.GetSpan(10);
         span[0] = 0x2C; // 图像描述符
@@ -158,10 +158,34 @@ public sealed partial class GifCodec : ImageCodec
         span[6] = (Byte)((width >> 8) & 0xFF);
         span[7] = (Byte)(height & 0xFF);
         span[8] = (Byte)((height >> 8) & 0xFF);
-        span[9] = 0;    // 无局部调色板
+        span[9] = interlaced ? (Byte)0x40 : (Byte)0;    // 隔行标志，无局部调色板
         writer.Advance(10);
 
-        LzwEncode(writer, indices, colorCount);
+        WriteLzw(writer, indices, width, height, colorCount, interlaced);
+    }
+
+    private static void WriteLzw(IBufferWriter<Byte> writer, ReadOnlySpan<Byte> indices, Int32 width, Int32 height, Int32 colorCount, Boolean interlaced)
+    {
+        if (!interlaced)
+        {
+            LzwEncode(writer, indices, colorCount);
+            return;
+        }
+
+        var ordered = new Byte[indices.Length];
+        var offset = 0;
+        ReadOnlySpan<Int32> starts = [0, 4, 2, 1];
+        ReadOnlySpan<Int32> steps = [8, 8, 4, 2];
+        for (var pass = 0; pass < starts.Length; pass++)
+        {
+            for (var y = starts[pass]; y < height; y += steps[pass])
+            {
+                indices.Slice(y * width, width).CopyTo(ordered.AsSpan(offset, width));
+                offset += width;
+            }
+        }
+
+        LzwEncode(writer, ordered, colorCount);
     }
     #endregion
 
