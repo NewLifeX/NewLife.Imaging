@@ -160,7 +160,7 @@ public sealed partial class WebPCodec : ImageCodec, IImageFrameDecoder, IImageFr
                 redGreen.AsSpan(0, pixelCount),
                 blueGreen.AsSpan(0, pixelCount),
                 alpha.AsSpan(0, pixelCount),
-                width, height, writer, options?.Metadata);
+                width, height, writer, ImageEncoder.ApplyPreservePolicy(options?.Metadata, options));
         }
         finally
         {

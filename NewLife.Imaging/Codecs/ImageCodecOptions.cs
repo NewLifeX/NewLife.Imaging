@@ -164,8 +164,12 @@ public class ImageEncodeOptions
     /// <summary>编码质量，取值 0 到 100</summary>
     public Int32 Quality { get; init; } = 90;
 
-    /// <summary>是否保留元数据</summary>
-    public Boolean PreserveMetadata { get; init; }
+    /// <summary>是否保留 EXIF/XMP/IPTC/ICC 原始块；为 false 时只写方向、DPI、注释与文本块等结构化字段</summary>
+    /// <remarks>
+    /// 原始块是解码时按字节透传的第三方数据，体积大且可能含隐私信息（相机型号、GPS、编辑历史）。
+    /// 发布到公网前可置为 false 剥离这些块；<see cref="Metadata"/> 中的结构化字段仍然写入。
+    /// </remarks>
+    public Boolean PreserveMetadata { get; init; } = true;
 
     /// <summary>元数据</summary>
     public ImageMetadata Metadata { get; init; }

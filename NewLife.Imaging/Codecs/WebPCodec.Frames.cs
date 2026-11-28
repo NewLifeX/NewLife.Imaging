@@ -224,7 +224,7 @@ public sealed partial class WebPCodec
             if (_frames.Count == 0) throw new InvalidOperationException("At least one frame is required.");
 
             var loopCount = _options is WebpEncodeOptions webp ? webp.LoopCount : 0;
-            WebPAnimation.Encode(_codec, _frames, _delays, loopCount, _writer, _frameOptions, _options?.Metadata);
+            WebPAnimation.Encode(_codec, _frames, _delays, loopCount, _writer, _frameOptions, ImageEncoder.ApplyPreservePolicy(_options?.Metadata, _options));
             _committed = true;
         }
 

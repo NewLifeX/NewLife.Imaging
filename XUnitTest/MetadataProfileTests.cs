@@ -227,6 +227,70 @@ public class MetadataProfileTests
         Assert.Equal(["011"], parsed.Scenes);
     }
 
+    [Fact]
+    [DisplayName("PreserveMetadata 为 false 时剥离 EXIF/XMP/IPTC/ICC 原始块")]
+    public void PreserveMetadataFalseStripsRawBlocks()
+    {
+        var metadata = new ImageMetadata
+        {
+            DpiX = 150,
+            DpiY = 150,
+            Comment = "keep me",
+            Exif = CreateExif(),
+            Xmp = Encoding.UTF8.GetBytes("<xmp/>"),
+            Iptc = CreateIptc(),
+            IccProfile = [1, 2, 3, 4],
+        };
+        metadata.Text["Author"] = "NewLife";
+
+        var frame = TestImages.CreateGradient(12, 8);
+        var stripped = new ImageEncodeOptions { PreserveMetadata = false, Metadata = metadata };
+
+        // PNG：DPI 保留，原始块全部消失
+        var pngData = new PngCodec().Encode(frame, stripped);
+        Assert.True(new PngCodec().TryReadMetadata(pngData, out var pngRead));
+        Assert.Null(pngRead.Exif);
+        Assert.Null(pngRead.Xmp);
+        Assert.Null(pngRead.IccProfile);
+        Assert.Equal(150, pngRead.DpiX, 1);
+
+        // JPEG：同样只保留结构化字段
+        var jpegData = new JpegCodec().Encode(frame, stripped);
+        Assert.True(new JpegCodec().TryReadMetadata(jpegData, out var jpegRead));
+        Assert.Null(jpegRead.Exif);
+        Assert.Null(jpegRead.Xmp);
+        Assert.Null(jpegRead.Iptc);
+        Assert.Equal("keep me", jpegRead.Comment);
+        Assert.Equal(150, jpegRead.DpiX, 1);
+
+        // WebP：VP8X 不带 EXIF/XMP/ICCP 标记
+        var webpData = new WebPCodec().Encode(frame, stripped);
+        Assert.True(new WebPCodec().TryReadMetadata(webpData, out var webpRead));
+        Assert.Null(webpRead.Exif);
+        Assert.Null(webpRead.Xmp);
+        Assert.Null(webpRead.IccProfile);
+
+        // TIFF：XMP/IPTC 标签不写入
+        var tiffData = new TiffCodec().Encode(frame, stripped);
+        Assert.True(new TiffCodec().TryReadMetadata(tiffData, out var tiffRead));
+        Assert.Null(tiffRead.Xmp);
+        Assert.Null(tiffRead.Iptc);
+        Assert.Equal(150, tiffRead.DpiX, 1);
+    }
+
+    [Fact]
+    [DisplayName("默认保留元数据原始块")]
+    public void PreserveMetadataDefaultsToTrue()
+    {
+        var metadata = new ImageMetadata { Exif = CreateExif(), Xmp = Encoding.UTF8.GetBytes("<xmp/>") };
+        var frame = TestImages.CreateGradient(9, 7);
+
+        var data = new JpegCodec().Encode(frame, new ImageEncodeOptions { Metadata = metadata });
+        Assert.True(new JpegCodec().TryReadMetadata(data, out var read));
+        Assert.NotNull(read.Exif);
+        Assert.NotNull(read.Xmp);
+    }
+
     private static Byte[] CreateExif()
     {
         var data = new Byte[114];

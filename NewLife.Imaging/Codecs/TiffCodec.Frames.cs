@@ -140,7 +140,17 @@ public sealed partial class TiffCodec : IImageFrameDecoder, IImageFrameEncoder
 
         public TiffFrameWriter(IBufferWriter<Byte> writer, ImageEncodeOptions options)
         {
+            // 同单帧编码：通用选项里的元数据/质量也要保留
             _options = options as TiffEncodeOptions;
+            if (_options == null && options != null)
+            {
+                _options = new TiffEncodeOptions
+                {
+                    Quality = options.Quality,
+                    Metadata = options.Metadata,
+                    PreserveMetadata = options.PreserveMetadata,
+                };
+            }
             _writer = writer ?? throw new ArgumentNullException(nameof(writer));
         }
 

@@ -24,7 +24,7 @@ internal static class TiffEncoder
         WriteUInt16(stream, 42);
         WriteUInt32(stream, 8);
 
-        var metadata = options?.Metadata;
+        var metadata = ImageEncoder.ApplyPreservePolicy(options?.Metadata, options);
         for (var i = 0; i < pages.Count; i++)
         {
             var page = pages[i];

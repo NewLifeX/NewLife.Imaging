@@ -231,6 +231,29 @@ public abstract class ImageEncoder : IImageEncoder
     #endregion
 
     #region 辅助
+    /// <summary>按 <see cref="ImageEncodeOptions.PreserveMetadata"/> 裁剪元数据</summary>
+    /// <param name="metadata">待写入的元数据</param>
+    /// <param name="options">编码选项</param>
+    /// <returns>允许写入的元数据；需要剥离原始块时返回只保留结构化字段的副本</returns>
+    internal static ImageMetadata ApplyPreservePolicy(ImageMetadata metadata, ImageEncodeOptions options)
+    {
+        if (metadata == null || options == null || options.PreserveMetadata) return metadata;
+
+        var result = new ImageMetadata
+        {
+            Orientation = metadata.Orientation,
+            DpiX = metadata.DpiX,
+            DpiY = metadata.DpiY,
+            Comment = metadata.Comment,
+            FrameCount = metadata.FrameCount,
+            FrameDelays = metadata.FrameDelays,
+            LoopCount = metadata.LoopCount,
+        };
+        foreach (var item in metadata.Text) result.Text[item.Key] = item.Value;
+
+        return result;
+    }
+
     /// <summary>把编码结果写入流</summary>
     /// <param name="encoder">编码器</param>
     /// <param name="frame">图像帧</param>

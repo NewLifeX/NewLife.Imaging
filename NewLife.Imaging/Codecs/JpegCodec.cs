@@ -74,6 +74,6 @@ public sealed class JpegCodec : ImageCodec
     /// <param name="writer">目标写入器</param>
     /// <param name="options">编码选项</param>
     public override void Encode(ImageFrame frame, IBufferWriter<Byte> writer, ImageEncodeOptions options = null) =>
-        JpegEncoder.Encode(frame, writer, options?.Quality ?? 85, options?.Metadata, options is JpegEncodeOptions jpeg && jpeg.Progressive, options is JpegEncodeOptions jpegOptions ? jpegOptions.Subsampling : null);
+        JpegEncoder.Encode(frame, writer, options?.Quality ?? 85, ImageEncoder.ApplyPreservePolicy(options?.Metadata, options), options is JpegEncodeOptions jpeg && jpeg.Progressive, options is JpegEncodeOptions jpegOptions ? jpegOptions.Subsampling : null);
     #endregion
 }

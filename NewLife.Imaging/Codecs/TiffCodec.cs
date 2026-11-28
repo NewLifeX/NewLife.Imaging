@@ -96,7 +96,19 @@ public sealed partial class TiffCodec : ImageCodec
         if (frame == null) throw new ArgumentNullException(nameof(frame));
         if (writer == null) throw new ArgumentNullException(nameof(writer));
 
-        TiffEncoder.Encode([frame], writer, options as TiffEncodeOptions);
+        // 通用选项（只设置了元数据/质量）也要写进 TIFF，不能因为不是 TiffEncodeOptions 就整块丢掉
+        var tiffOptions = options as TiffEncodeOptions;
+        if (tiffOptions == null && options != null)
+        {
+            tiffOptions = new TiffEncodeOptions
+            {
+                Quality = options.Quality,
+                Metadata = options.Metadata,
+                PreserveMetadata = options.PreserveMetadata,
+            };
+        }
+
+        TiffEncoder.Encode([frame], writer, tiffOptions);
     }
 
     private static Int32 GetTotalSize(Int32 width, Int32 height) => Math.Min(Int32.MaxValue - 64, width * height * 4 + 4096);
