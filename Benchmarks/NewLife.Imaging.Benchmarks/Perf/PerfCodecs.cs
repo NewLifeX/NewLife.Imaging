@@ -12,6 +12,7 @@ using SixLabors.ImageSharp.Formats.Tiff;
 using SixLabors.ImageSharp.Formats.Tiff.Constants;
 using SixLabors.ImageSharp.Formats.Webp;
 using SixLabors.ImageSharp.PixelFormats;
+using ImageMagick;
 using SkiaSharp;
 
 using NlPixelFormat = NewLife.Imaging.PixelFormat;
@@ -401,6 +402,64 @@ public sealed class SkiaCodec : IPerfCodec
         };
         using var data = _image.Encode(encoded, quality);
         return data.ToArray();
+    }
+
+    /// <summary>释放</summary>
+    public void Release()
+    {
+        _image?.Dispose();
+        _image = null;
+    }
+}
+
+/// <summary>Magick.NET 15.1.1 适配器（原生 ImageMagick，C/C++）</summary>
+public sealed class MagickCodec : IPerfCodec
+{
+    private MagickImage _image;
+
+    /// <summary>名称</summary>
+    public String Name => "Magick";
+
+    /// <summary>是否支持解码</summary>
+    public Boolean CanDecode(PerfFormat format) => true;
+
+    /// <summary>是否支持编码</summary>
+    public Boolean CanEncode(PerfFormat format) => true;
+
+    /// <summary>解码（计时用）</summary>
+    public Object Decode(Byte[] data) => new MagickImage(data);
+
+    /// <summary>解码为 RGBA32</summary>
+    public Byte[] DecodeToRgba(Byte[] data)
+    {
+        using var image = new MagickImage(data);
+
+        return image.ToByteArray(MagickFormat.Rgba);
+    }
+
+    /// <summary>准备编码源对象</summary>
+    public void Prepare(PerfImage image) =>
+        _image = new MagickImage(image.Rgba, new PixelReadSettings((UInt32)image.Width, (UInt32)image.Height, StorageType.Char, PixelMapping.RGBA));
+
+    /// <summary>编码</summary>
+    public Byte[] Encode(PerfFormat format)
+    {
+        _image.Format = format switch
+        {
+            PerfFormat.Png => MagickFormat.Png,
+            PerfFormat.Jpeg => MagickFormat.Jpeg,
+            PerfFormat.Gif => MagickFormat.Gif,
+            PerfFormat.Bmp => MagickFormat.Bmp3,
+            PerfFormat.WebpLossless or PerfFormat.WebpLossy => MagickFormat.WebP,
+            PerfFormat.Tiff => MagickFormat.Tiff,
+            PerfFormat.Qoi => MagickFormat.Qoi,
+            PerfFormat.Pnm => MagickFormat.Pnm,
+            _ => throw new NotSupportedException(format.ToString()),
+        };
+        _image.Quality = 90;
+        _image.Settings.SetDefine(MagickFormat.WebP, "lossless", format == PerfFormat.WebpLossless);
+
+        return _image.ToByteArray();
     }
 
     /// <summary>释放</summary>

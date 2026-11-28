@@ -373,6 +373,7 @@ public static class PerfCompare
             new SdcbCodec(),
             new SkiaCodec(),
             new StbCodec(),
+            new MagickCodec(),
         };
 
         if (String.IsNullOrEmpty(value)) return all;
