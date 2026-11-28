@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- 本地 Debug（VS 测试资源管理器默认）只跑 net10.0，避免同一批测试在两个 TFM 上重复执行；Release 保留 net8.0 兼容验证 -->
+    <TargetFrameworks Condition="'$(Configuration)' == 'Debug'">net10.0</TargetFrameworks>
+    <TargetFrameworks Condition="'$(Configuration)' != 'Debug'">net8.0;net10.0</TargetFrameworks>
+    <OutputPath>..\Bin\UnitTest</OutputPath>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <!-- 与主包共用 newlife.snk，才能通过 InternalsVisibleTo 访问 internal 成员 -->
+    <SignAssembly>True</SignAssembly>
+    <AssemblyOriginatorKeyFile>..\Doc\newlife.snk</AssemblyOriginatorKeyFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.11.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="4.0.1">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <!-- 交叉兼容测试对照实现；仅测试使用，不进入主包。4.x 构建期需要 license key，与基准保持一致使用 3.1.12 -->
+    <PackageReference Include="SixLabors.ImageSharp" Version="3.1.12" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\NewLife.Imaging\NewLife.Imaging.csproj" />
+  </ItemGroup>
+
+</Project>
