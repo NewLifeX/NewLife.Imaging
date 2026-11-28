@@ -306,10 +306,11 @@ internal static class JpegEncoder
                 if (hasNext) ImageFrameRgb.ReadRow(frame, y + 1, row2);
 
                 var offset = y * width;
+                // 亮度权重之和为 65536，结果必然落在 0~255，无需钳制
                 for (var x = 0; x < width; x++)
                 {
                     var i = x * 3;
-                    yPlane[offset + x] = Clamp((19595 * row[i] + 38470 * row[i + 1] + 7471 * row[i + 2] + 32768) >> 16);
+                    yPlane[offset + x] = (Byte)((19595 * row[i] + 38470 * row[i + 1] + 7471 * row[i + 2] + 32768) >> 16);
                 }
 
                 if (hasNext)
@@ -318,7 +319,7 @@ internal static class JpegEncoder
                     for (var x = 0; x < width; x++)
                     {
                         var i = x * 3;
-                        yPlane[offset2 + x] = Clamp((19595 * row2[i] + 38470 * row2[i + 1] + 7471 * row2[i + 2] + 32768) >> 16);
+                        yPlane[offset2 + x] = (Byte)((19595 * row2[i] + 38470 * row2[i + 1] + 7471 * row2[i + 2] + 32768) >> 16);
                     }
                 }
 
