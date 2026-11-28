@@ -4,7 +4,7 @@ using System.Text;
 namespace NewLife.Imaging.Codecs.Jpeg;
 
 /// <summary>JPEG 编码器</summary>
-/// <remarks>输出 baseline 顺序 JPEG：灰度、YCbCr 4:2:0/4:4:4 或 CMYK，标准 Huffman 表，质量 1~100。</remarks>
+/// <remarks>输出 baseline 或渐进式 JPEG：灰度、YCbCr 4:2:0/4:4:4 或 CMYK，标准 Huffman 表，质量 1~100。</remarks>
 internal static class JpegEncoder
 {
     private static readonly JpegHuffmanEncoder _dcLuminance = new(JpegShared.LuminanceDcBits, JpegShared.LuminanceDcValues);
@@ -27,7 +27,7 @@ internal static class JpegEncoder
     }
 
     /// <summary>编码图像帧写入目标缓冲</summary>
-    public static void Encode(ImageFrame frame, IBufferWriter<Byte> output, Int32 quality, ImageMetadata metadata = null)
+    public static void Encode(ImageFrame frame, IBufferWriter<Byte> output, Int32 quality, ImageMetadata metadata = null, Boolean progressive = false)
     {
         if (frame == null) throw new ArgumentNullException(nameof(frame));
         if (output == null) throw new ArgumentNullException(nameof(output));
@@ -37,7 +37,7 @@ internal static class JpegEncoder
         var height = frame.Height;
         if (frame.Format == PixelFormat.Cmyk32)
         {
-            EncodeCmyk(frame, output, quality, metadata);
+            EncodeCmyk(frame, output, quality, metadata, progressive);
             return;
         }
 
@@ -102,6 +102,12 @@ internal static class JpegEncoder
             WriteDqt(output, quantLuminance, 0);
             if (!gray) WriteDqt(output, quantChrominance, 1);
 
+            if (progressive)
+            {
+                EncodeProgressiveColor(output, width, height, gray, use420, yPlane, cb, cr, chromaWidth, chromaHeight, quantLuminance, quantChrominance);
+                return;
+            }
+
             WriteSof0(output, width, height, gray, use420);
             WriteDht(output, gray);
             WriteSos(output, gray);
@@ -150,7 +156,7 @@ internal static class JpegEncoder
         }
     }
 
-    private static void EncodeCmyk(ImageFrame frame, IBufferWriter<Byte> output, Int32 quality, ImageMetadata metadata)
+    private static void EncodeCmyk(ImageFrame frame, IBufferWriter<Byte> output, Int32 quality, ImageMetadata metadata, Boolean progressive)
     {
         var width = frame.Width;
         var height = frame.Height;
@@ -180,6 +186,12 @@ internal static class JpegEncoder
             WriteApp14Cmyk(output);
             WriteMetadata(output, metadata);
             WriteDqt(output, quantLuminance, 0);
+            if (progressive)
+            {
+                EncodeProgressiveCmyk(output, width, height, cPlane, mPlane, yPlane, kPlane, quantLuminance);
+                return;
+            }
+
             WriteSof0Cmyk(output, width, height);
             WriteDht(output, true);
             WriteSosCmyk(output);
@@ -278,6 +290,259 @@ internal static class JpegEncoder
                 var sum = source[y0 * width + x0] + source[y0 * width + x1] + source[y1 * width + x0] + source[y1 * width + x1];
                 target[y * targetWidth + x] = (Byte)((sum + 2) / 4);
             }
+        }
+    }
+
+    private sealed class ProgressiveComponent
+    {
+        public Int32 Id;
+        public Int32 H;
+        public Int32 V;
+        public Int32 BlocksWide;
+        public Int32 BlocksHigh;
+        public Int32 CoefficientsWide;
+        public Int32 CoefficientsHigh;
+        public Int32[] Coefficients;
+        public Int32 DcTableId;
+        public Int32 AcTableId;
+    }
+
+    private static void EncodeProgressiveColor(IBufferWriter<Byte> output, Int32 width, Int32 height, Boolean gray, Boolean use420, Byte[] yPlane, Byte[] cbPlane, Byte[] crPlane, Int32 chromaWidth, Int32 chromaHeight, Int32[] quantLuminance, Int32[] quantChrominance)
+    {
+        var maxH = use420 ? 2 : 1;
+        var maxV = use420 ? 2 : 1;
+        var mcusX = (width + maxH * 8 - 1) / (maxH * 8);
+        var mcusY = (height + maxV * 8 - 1) / (maxV * 8);
+        var components = new List<ProgressiveComponent>
+        {
+            BuildComponent(yPlane, width, height, quantLuminance, 1, maxH, maxV, 0, 0, mcusX * maxH, mcusY * maxV),
+        };
+        if (!gray)
+        {
+            components.Add(BuildComponent(cbPlane, chromaWidth, chromaHeight, quantChrominance, 2, 1, 1, 1, 1, mcusX, mcusY));
+            components.Add(BuildComponent(crPlane, chromaWidth, chromaHeight, quantChrominance, 3, 1, 1, 1, 1, mcusX, mcusY));
+        }
+
+        WriteSof2(output, width, height, gray, use420);
+        WriteDht(output, gray);
+        WriteProgressiveScans(output, components, mcusX, mcusY, maxH, maxV);
+        output.WriteByteValue(0xFF);
+        output.WriteByteValue(0xD9);
+    }
+
+    private static void EncodeProgressiveCmyk(IBufferWriter<Byte> output, Int32 width, Int32 height, Byte[] cPlane, Byte[] mPlane, Byte[] yPlane, Byte[] kPlane, Int32[] quant)
+    {
+        var mcusX = (width + 7) / 8;
+        var mcusY = (height + 7) / 8;
+        var components = new List<ProgressiveComponent>
+        {
+            BuildComponent(cPlane, width, height, quant, 1, 1, 1, 0, 0, mcusX, mcusY),
+            BuildComponent(mPlane, width, height, quant, 2, 1, 1, 0, 0, mcusX, mcusY),
+            BuildComponent(yPlane, width, height, quant, 3, 1, 1, 0, 0, mcusX, mcusY),
+            BuildComponent(kPlane, width, height, quant, 4, 1, 1, 0, 0, mcusX, mcusY),
+        };
+
+        WriteSof2Cmyk(output, width, height);
+        WriteDht(output, true);
+        WriteProgressiveScans(output, components, mcusX, mcusY, 1, 1);
+        output.WriteByteValue(0xFF);
+        output.WriteByteValue(0xD9);
+    }
+
+    private static ProgressiveComponent BuildComponent(Byte[] plane, Int32 width, Int32 height, Int32[] quant, Int32 id, Int32 h, Int32 v, Int32 dcTable, Int32 acTable, Int32 coefficientsWide, Int32 coefficientsHigh)
+    {
+        var blocksWide = (width + 7) / 8;
+        var blocksHigh = (height + 7) / 8;
+        var result = new ProgressiveComponent
+        {
+            Id = id,
+            H = h,
+            V = v,
+            BlocksWide = blocksWide,
+            BlocksHigh = blocksHigh,
+            CoefficientsWide = coefficientsWide,
+            CoefficientsHigh = coefficientsHigh,
+            Coefficients = new Int32[coefficientsWide * coefficientsHigh * 64],
+            DcTableId = dcTable,
+            AcTableId = acTable,
+        };
+
+        Span<Int32> block = stackalloc Int32[64];
+        for (var blockY = 0; blockY < blocksHigh; blockY++)
+        {
+            for (var blockX = 0; blockX < blocksWide; blockX++)
+            {
+                for (var y = 0; y < 8; y++)
+                {
+                    var sy = Math.Min(blockY * 8 + y, height - 1);
+                    for (var x = 0; x < 8; x++)
+                    {
+                        var sx = Math.Min(blockX * 8 + x, width - 1);
+                        block[y * 8 + x] = plane[sy * width + sx] - 128;
+                    }
+                }
+
+                JpegDct.Forward(block);
+                var offset = (blockY * coefficientsWide + blockX) * 64;
+                for (var i = 0; i < 64; i++)
+                {
+                    var value = block[i];
+                    var q = quant[i] << 3;
+                    result.Coefficients[offset + i] = (value + (value >= 0 ? q / 2 : -q / 2)) / q;
+                }
+            }
+        }
+
+        return result;
+    }
+
+    private static void WriteProgressiveScans(IBufferWriter<Byte> output, List<ProgressiveComponent> components, Int32 mcusX, Int32 mcusY, Int32 maxH, Int32 maxV)
+    {
+        WriteDcScanHeader(output, components);
+        var writer = new JpegBitWriter(output);
+        var previous = new Int32[components.Count];
+        for (var mcuY = 0; mcuY < mcusY; mcuY++)
+        {
+            for (var mcuX = 0; mcuX < mcusX; mcuX++)
+            {
+                for (var i = 0; i < components.Count; i++)
+                {
+                    var component = components[i];
+                    for (var v = 0; v < component.V; v++)
+                    {
+                        for (var h = 0; h < component.H; h++)
+                        {
+                            var blockX = mcuX * component.H + h;
+                            var blockY = mcuY * component.V + v;
+                            var offset = (blockY * component.CoefficientsWide + blockX) * 64;
+                            WriteDcCoefficient(writer, component.Coefficients[offset], component.DcTableId == 0 ? _dcLuminance : _dcChrominance, ref previous[i]);
+                        }
+                    }
+                }
+            }
+        }
+        writer.Flush();
+
+        foreach (var component in components)
+        {
+            WriteAcScanHeader(output, component);
+            writer = new JpegBitWriter(output);
+            for (var blockY = 0; blockY < component.BlocksHigh; blockY++)
+            {
+                for (var blockX = 0; blockX < component.BlocksWide; blockX++)
+                {
+                    var offset = (blockY * component.CoefficientsWide + blockX) * 64;
+                    WriteAcCoefficients(writer, component.Coefficients, offset, component.AcTableId == 0 ? _acLuminance : _acChrominance);
+                }
+            }
+            writer.Flush();
+        }
+    }
+
+    private static void WriteDcCoefficient(JpegBitWriter writer, Int32 coefficient, JpegHuffmanEncoder table, ref Int32 previous)
+    {
+        var difference = coefficient - previous;
+        previous = coefficient;
+        var category = GetCategory(difference);
+        table.Write(writer, category);
+        WriteSigned(writer, difference, category);
+    }
+
+    private static void WriteAcCoefficients(JpegBitWriter writer, Int32[] coefficients, Int32 offset, JpegHuffmanEncoder table)
+    {
+        var run = 0;
+        for (var k = 1; k < 64; k++)
+        {
+            var value = coefficients[offset + JpegShared.ZigZag[k]];
+            if (value == 0)
+            {
+                run++;
+                continue;
+            }
+
+            while (run >= 16)
+            {
+                table.Write(writer, 0xF0);
+                run -= 16;
+            }
+
+            var category = GetCategory(value);
+            table.Write(writer, (run << 4) | category);
+            WriteSigned(writer, value, category);
+            run = 0;
+        }
+
+        if (run > 0) table.Write(writer, 0x00);
+    }
+
+    private static void WriteDcScanHeader(IBufferWriter<Byte> output, List<ProgressiveComponent> components)
+    {
+        output.WriteByteValue(0xFF);
+        output.WriteByteValue(0xDA);
+        WriteU16(output, 6 + components.Count * 2);
+        output.WriteByteValue((Byte)components.Count);
+        foreach (var component in components)
+        {
+            output.WriteByteValue((Byte)component.Id);
+            output.WriteByteValue((Byte)(component.DcTableId << 4));
+        }
+        output.WriteByteValue(0);
+        output.WriteByteValue(0);
+        output.WriteByteValue(0);
+    }
+
+    private static void WriteAcScanHeader(IBufferWriter<Byte> output, ProgressiveComponent component)
+    {
+        output.WriteByteValue(0xFF);
+        output.WriteByteValue(0xDA);
+        WriteU16(output, 8);
+        output.WriteByteValue(1);
+        output.WriteByteValue((Byte)component.Id);
+        output.WriteByteValue((Byte)component.AcTableId);
+        output.WriteByteValue(1);
+        output.WriteByteValue(63);
+        output.WriteByteValue(0);
+    }
+
+    private static void WriteSof2(IBufferWriter<Byte> output, Int32 width, Int32 height, Boolean gray, Boolean use420)
+    {
+        var count = gray ? 1 : 3;
+        output.WriteByteValue(0xFF);
+        output.WriteByteValue(0xC2);
+        WriteU16(output, 8 + count * 3);
+        output.WriteByteValue(8);
+        WriteU16(output, height);
+        WriteU16(output, width);
+        output.WriteByteValue((Byte)count);
+        var sampling = use420 ? 0x22 : 0x11;
+        output.WriteByteValue(1);
+        output.WriteByteValue((Byte)sampling);
+        output.WriteByteValue(0);
+        if (!gray)
+        {
+            output.WriteByteValue(2);
+            output.WriteByteValue(0x11);
+            output.WriteByteValue(1);
+            output.WriteByteValue(3);
+            output.WriteByteValue(0x11);
+            output.WriteByteValue(1);
+        }
+    }
+
+    private static void WriteSof2Cmyk(IBufferWriter<Byte> output, Int32 width, Int32 height)
+    {
+        output.WriteByteValue(0xFF);
+        output.WriteByteValue(0xC2);
+        WriteU16(output, 20);
+        output.WriteByteValue(8);
+        WriteU16(output, height);
+        WriteU16(output, width);
+        output.WriteByteValue(4);
+        for (var i = 0; i < 4; i++)
+        {
+            output.WriteByteValue((Byte)(i + 1));
+            output.WriteByteValue(0x11);
+            output.WriteByteValue(0);
         }
     }
 
