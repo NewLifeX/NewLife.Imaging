@@ -137,7 +137,7 @@ public sealed class ImageDecodeOptions
     /// <summary>最大帧数；0 表示不限制</summary>
     public Int32 MaxFrames { get; init; }
 
-    /// <summary>是否按 EXIF 方向自动旋正；由 <see cref="ImageCodecs.Decode"/> 统一入口应用</summary>
+    /// <summary>是否按 EXIF 方向自动旋正；由 <see cref="ImageCodecs.Decode(ReadOnlyMemory{Byte}, ImageDecodeOptions)"/> 统一入口应用</summary>
     public Boolean ApplyOrientation { get; init; }
 
     /// <summary>目标区域；为空表示整幅。先裁剪后缩放</summary>
