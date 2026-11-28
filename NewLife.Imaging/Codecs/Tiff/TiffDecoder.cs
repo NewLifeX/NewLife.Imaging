@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Text;
 
 using NewLife.Imaging.Codecs.Png;
 
@@ -29,6 +30,7 @@ internal static class TiffDecoder
         public Byte[] Xmp;
         public Byte[] Iptc;
         public Boolean LittleEndian;
+        public String Comment;
     }
 
     public static ImageFrame Decode(ReadOnlyMemory<Byte> data)
@@ -81,6 +83,7 @@ internal static class TiffDecoder
                 Orientation = first.Orientation,
                 DpiX = first.DpiX,
                 DpiY = first.DpiY,
+                Comment = first.Comment,
                 IccProfile = first.IccProfile,
                 Exif = null,
                 Xmp = first.Xmp,
@@ -147,6 +150,7 @@ internal static class TiffDecoder
                 Orientation = GetInt(data, tags, 274, little, 1),
                 DpiX = GetRational(data, tags, 282, little),
                 DpiY = GetRational(data, tags, 283, little),
+                Comment = GetAscii(data, tags, 270, little),
                 IccProfile = GetBytes(data, tags, 34675, little),
                 Xmp = GetBytes(data, tags, 700, little),
                 Iptc = GetBytes(data, tags, 33723, little),
@@ -370,6 +374,21 @@ internal static class TiffDecoder
         }
 
         return result;
+    }
+
+    private static String GetAscii(ReadOnlySpan<Byte> data, Dictionary<Int32, TiffTag> tags, Int32 tag, Boolean little)
+    {
+        if (!tags.TryGetValue(tag, out var entry) || entry.Type != 2 || entry.Count <= 0) return null;
+
+        var total = entry.Count;
+        var offset = total <= 4 ? entry.ValueOffset : (Int32)Read32(data, entry.ValueOffset, little);
+        if (offset < 0 || offset + total > data.Length) return null;
+
+        var bytes = data.Slice(offset, total);
+        var end = bytes.IndexOf((Byte)0);
+        if (end >= 0) bytes = bytes.Slice(0, end);
+
+        return Encoding.UTF8.GetString(bytes.ToArray());
     }
 
     private static Int32 GetInt(ReadOnlySpan<Byte> data, Dictionary<Int32, TiffTag> tags, Int32 tag, Boolean little, Int32 defaultValue)

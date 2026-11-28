@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Text;
 
 using NewLife.Imaging.Codecs.Png;
 using NewLife.Imaging.Processing;
@@ -23,36 +24,88 @@ internal static class TiffEncoder
         WriteUInt16(stream, 42);
         WriteUInt32(stream, 8);
 
+        var metadata = options?.Metadata;
         for (var i = 0; i < pages.Count; i++)
         {
             var page = pages[i];
             var ifdOffset = (Int32)stream.Position;
-            var tagCount = page.SampleFormat == 1 ? 9 : 10;
-            var ifdSize = 2 + tagCount * 12 + 4;
-            var bitsSize = page.SamplesPerPixel > 1 ? page.SamplesPerPixel * 2 : 0;
-            var stripOffset = ifdOffset + ifdSize;
-            var bitsOffset = stripOffset + page.Data.Length;
-            var nextIfd = i + 1 < pages.Count ? bitsOffset + bitsSize : 0;
+            var tags = new List<Int32> { 256, 257, 258, 259, 262, 273, 277, 278, 279 };
+            if (page.SampleFormat != 1) tags.Add(339);
+            if (metadata != null)
+            {
+                if (metadata.Orientation != 1) tags.Add(274);
+                if (!metadata.Comment.IsNullOrEmpty()) tags.Add(270);
+                if (metadata.DpiX > 0 && metadata.DpiY > 0)
+                {
+                    tags.Add(282);
+                    tags.Add(283);
+                    tags.Add(296);
+                }
+                tags.Add(305);
+                if (metadata.Xmp is { Length: > 0 }) tags.Add(700);
+                if (metadata.Iptc is { Length: > 0 }) tags.Add(33723);
+            }
+            tags.Sort();
 
-            WriteUInt16(stream, tagCount);
-            WriteTag(stream, 256, 4, 1, page.Width);
-            WriteTag(stream, 257, 4, 1, page.Height);
-            WriteTag(stream, 258, 3, page.SamplesPerPixel, page.SamplesPerPixel > 1 ? bitsOffset : page.BitsPerSample);
-            WriteTag(stream, 259, 3, 1, page.Compression);
-            WriteTag(stream, 262, 3, 1, page.Photometric);
-            WriteTag(stream, 273, 4, 1, stripOffset);
-            WriteTag(stream, 277, 3, 1, page.SamplesPerPixel);
-            WriteTag(stream, 278, 4, 1, page.Height);
-            WriteTag(stream, 279, 4, 1, page.Data.Length);
-            if (page.SampleFormat != 1) WriteTag(stream, 339, 3, 1, page.SampleFormat);
+            var ifdSize = 2 + tags.Count * 12 + 4;
+            var stripOffset = ifdOffset + ifdSize;
+            var extraBase = stripOffset + page.Data.Length;
+            using var extra = new MemoryStream();
+
+            WriteUInt16(stream, tags.Count);
+            foreach (var tag in tags)
+            {
+                switch (tag)
+                {
+                    case 256: WriteTag(stream, 256, 4, 1, page.Width); break;
+                    case 257: WriteTag(stream, 257, 4, 1, page.Height); break;
+                    case 258:
+                        if (page.SamplesPerPixel > 1)
+                        {
+                            var offset = extraBase + (Int32)extra.Position;
+                            for (var sample = 0; sample < page.SamplesPerPixel; sample++) WriteUInt16(extra, page.BitsPerSample);
+                            WriteTag(stream, 258, 3, page.SamplesPerPixel, offset);
+                        }
+                        else
+                        {
+                            WriteTag(stream, 258, 3, 1, page.BitsPerSample);
+                        }
+                        break;
+                    case 259: WriteTag(stream, 259, 3, 1, page.Compression); break;
+                    case 262: WriteTag(stream, 262, 3, 1, page.Photometric); break;
+                    case 273: WriteTag(stream, 273, 4, 1, stripOffset); break;
+                    case 277: WriteTag(stream, 277, 3, 1, page.SamplesPerPixel); break;
+                    case 278: WriteTag(stream, 278, 4, 1, page.Height); break;
+                    case 279: WriteTag(stream, 279, 4, 1, page.Data.Length); break;
+                    case 339: WriteTag(stream, 339, 3, 1, page.SampleFormat); break;
+                    case 274: WriteTag(stream, 274, 3, 1, metadata.Orientation); break;
+                    case 270:
+                        WriteAsciiTag(stream, 270, metadata.Comment, extraBase, extra);
+                        break;
+                    case 282:
+                        WriteRationalTag(stream, 282, metadata.DpiX, extraBase, extra);
+                        break;
+                    case 283:
+                        WriteRationalTag(stream, 283, metadata.DpiY, extraBase, extra);
+                        break;
+                    case 296: WriteTag(stream, 296, 3, 1, 2); break;
+                    case 305:
+                        WriteAsciiTag(stream, 305, "NewLife.Imaging", extraBase, extra);
+                        break;
+                    case 700:
+                        WriteByteTag(stream, 700, metadata.Xmp, extraBase, extra);
+                        break;
+                    case 33723:
+                        WriteByteTag(stream, 33723, metadata.Iptc, extraBase, extra);
+                        break;
+                }
+            }
+
+            var nextIfd = i + 1 < pages.Count ? extraBase + (Int32)extra.Length : 0;
             WriteUInt32(stream, nextIfd);
 
             stream.Write(page.Data, 0, page.Data.Length);
-
-            if (page.SamplesPerPixel > 1)
-            {
-                for (var sample = 0; sample < page.SamplesPerPixel; sample++) WriteUInt16(stream, page.BitsPerSample);
-            }
+            if (extra.Length > 0) stream.Write(extra.GetBuffer(), 0, (Int32)extra.Length);
         }
 
         output.WriteBytes(stream.GetBuffer().AsSpan(0, (Int32)stream.Length));
@@ -283,6 +336,39 @@ internal static class TiffEncoder
         if (bitCount > 0) output.WriteByte((Byte)(bitBuffer << (8 - bitCount)));
 
         return output.ToArray();
+    }
+
+    private static void WriteAsciiTag(Stream stream, Int32 tag, String value, Int32 extraBase, MemoryStream extra)
+    {
+        var bytes = Encoding.UTF8.GetBytes(value);
+        var offset = extraBase + (Int32)extra.Position;
+        extra.Write(bytes, 0, bytes.Length);
+        extra.WriteByte(0);
+        WriteTag(stream, tag, 2, bytes.Length + 1, offset);
+    }
+
+    private static void WriteRationalTag(Stream stream, Int32 tag, Double value, Int32 extraBase, MemoryStream extra)
+    {
+        var offset = extraBase + (Int32)extra.Position;
+        var numerator = (Int32)Math.Round(value * 100);
+        WriteUInt32(extra, numerator);
+        WriteUInt32(extra, 100);
+        WriteTag(stream, tag, 5, 1, offset);
+    }
+
+    private static void WriteByteTag(Stream stream, Int32 tag, Byte[] value, Int32 extraBase, MemoryStream extra)
+    {
+        if (value.Length <= 4)
+        {
+            var packed = 0;
+            for (var i = 0; i < value.Length; i++) packed |= value[i] << (i * 8);
+            WriteTag(stream, tag, 1, value.Length, packed);
+            return;
+        }
+
+        var offset = extraBase + (Int32)extra.Position;
+        extra.Write(value, 0, value.Length);
+        WriteTag(stream, tag, 1, value.Length, offset);
     }
 
     private static void WriteTag(Stream stream, Int32 tag, Int32 type, Int32 count, Int32 value)
