@@ -451,14 +451,14 @@ internal static class WebPDecoder
             var huffmanBits = huffman.Bits;
             var metaWidth = huffman.MetaWidth;
             var position = 0;
+            var x = 0;
+            var y = 0;
 
             while (position < count)
             {
                 var group = groups[0];
                 if (huffmanBits != 0)
                 {
-                    var x = position % width;
-                    var y = position / width;
                     var metaIndex = 4 * ((y >> huffmanBits) * metaWidth + (x >> huffmanBits));
                     if (metaIndex + 1 >= meta.Length) throw new InvalidDataException("The VP8L Huffman image is truncated.");
                     var groupIndex = meta[metaIndex] << 8 | meta[metaIndex + 1];
@@ -479,6 +479,11 @@ internal static class WebPDecoder
                     pixels[offset + 3] = (Byte)alpha;
                     InsertCache(cache, cacheShift, red, green, blue, alpha);
                     position++;
+                    if (++x == width)
+                    {
+                        x = 0;
+                        y++;
+                    }
                 }
                 else if (green < 280)
                 {
@@ -499,6 +504,12 @@ internal static class WebPDecoder
                         InsertCache(cache, cacheShift, pixels[dst], pixels[dst + 1], pixels[dst + 2], pixels[dst + 3]);
                     }
                     position += length;
+                    x += length;
+                    if (x >= width)
+                    {
+                        y += x / width;
+                        x %= width;
+                    }
                 }
                 else
                 {
@@ -512,6 +523,11 @@ internal static class WebPDecoder
                     pixels[offset + 3] = (Byte)(argb >> 24);
                     InsertCache(cache, cacheShift, pixels[offset], pixels[offset + 1], pixels[offset + 2], pixels[offset + 3]);
                     position++;
+                    if (++x == width)
+                    {
+                        x = 0;
+                        y++;
+                    }
                 }
             }
 
@@ -1017,43 +1033,58 @@ internal static class WebPDecoder
     private sealed class BitReader
     {
         private readonly ReadOnlyMemory<Byte> _data;
-        private Int32 _bit;
+        private UInt64 _buffer;
+        private Int32 _count;
+        private Int32 _byte;
 
         public BitReader(ReadOnlyMemory<Byte> data) => _data = data;
 
         public Int32 ReadBits(Int32 count)
         {
             if (count < 0 || count > 24) throw new ArgumentOutOfRangeException(nameof(count));
-            if (_bit + count > _data.Length * 8) throw new InvalidDataException("The VP8L bitstream is truncated.");
+            if (count == 0) return 0;
 
-            var value = 0;
-            for (var i = 0; i < count; i++) value |= ReadBit() << i;
+            Fill(count, true);
+
+            var value = (Int32)(_buffer & ((1UL << count) - 1));
+            _buffer >>= count;
+            _count -= count;
 
             return value;
         }
 
         public Int32 PeekBits(Int32 count)
         {
-            var span = _data.Span;
-            var value = 0;
-            for (var i = 0; i < count; i++)
-            {
-                var bit = _bit + i;
-                if (bit < span.Length * 8) value |= (span[bit >> 3] >> (bit & 7) & 1) << i;
-            }
+            if (count == 0) return 0;
 
-            return value;
+            // 流末尾按 0 补齐，与逐位实现一致：最后一个符号可能不足位宽
+            Fill(count, false);
+
+            return (Int32)(_buffer & ((1UL << count) - 1));
         }
 
-        public void Skip(Int32 count) => _bit += count;
-
-        private Int32 ReadBit()
+        public void Skip(Int32 count)
         {
-            var span = _data.Span;
-            var value = span[_bit >> 3] >> (_bit & 7) & 1;
-            _bit++;
+            if (count <= 0) return;
 
-            return value;
+            Fill(count, false);
+            _buffer >>= count;
+            _count -= count;
+        }
+
+        /// <summary>用 64 位缓冲一次装入最多 24 位，替代逐位读取</summary>
+        private void Fill(Int32 needed, Boolean strict)
+        {
+            if (_count >= needed) return;
+
+            var span = _data.Span;
+            while (_count < needed && _byte < span.Length)
+            {
+                _buffer |= (UInt64)span[_byte++] << _count;
+                _count += 8;
+            }
+
+            if (strict && _count < needed) throw new InvalidDataException("The VP8L bitstream is truncated.");
         }
     }
 }
