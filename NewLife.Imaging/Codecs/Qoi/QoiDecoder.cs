@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+
 namespace NewLife.Imaging.Codecs.Qoi;
 
 /// <summary>QOI 解码器</summary>
@@ -20,67 +22,74 @@ internal static class QoiDecoder
         if ((Int64)width * height * 4 > Int32.MaxValue) throw new InvalidDataException("The QOI image is too large.");
 
         var frame = new ImageFrame(width, height, PixelFormat.Rgba32);
-        var pixels = frame.GetPixelSpan();
-        var index = new (Byte r, Byte g, Byte b, Byte a)[64];
-        (Byte r, Byte g, Byte b, Byte a) px = (0, 0, 0, 255);
-        var run = 0;
+        var pixels = MemoryMarshal.Cast<Byte, UInt32>(frame.GetPixelSpan());
+        Span<UInt32> index = stackalloc UInt32[64];
+        index.Clear();
+        var px = 0xFF000000u;   // R=G=B=0，A=255，按字节序 R,G,B,A 打包
         var position = 14;
         var count = width * height;
+        var i = 0;
 
-        for (var i = 0; i < count; i++)
+        while (i < count)
         {
-            if (run > 0)
+            var run = 0;
+            if (position >= data.Length) throw new InvalidDataException("The QOI pixel data is truncated.");
+            var op = data[position++];
+
+            if (op == 0xFE)
             {
-                run--;
+                if (position + 2 >= data.Length) throw new InvalidDataException("The QOI pixel data is truncated.");
+                px = (px & 0xFF000000u) | (UInt32)data[position] | (UInt32)data[position + 1] << 8 | (UInt32)data[position + 2] << 16;
+                position += 3;
+            }
+            else if (op == 0xFF)
+            {
+                if (position + 3 >= data.Length) throw new InvalidDataException("The QOI pixel data is truncated.");
+                px = (UInt32)data[position] | (UInt32)data[position + 1] << 8 | (UInt32)data[position + 2] << 16 | (UInt32)data[position + 3] << 24;
+                position += 4;
+            }
+            else if ((op & 0xC0) == 0x00)
+            {
+                px = index[op & 0x3F];
+            }
+            else if ((op & 0xC0) == 0x40)
+            {
+                var r = (Byte)((px & 0xFF) + (((op >> 4) & 0x03) - 2));
+                var g = (Byte)(((px >> 8) & 0xFF) + (((op >> 2) & 0x03) - 2));
+                var b = (Byte)(((px >> 16) & 0xFF) + ((op & 0x03) - 2));
+                px = (px & 0xFF000000u) | r | (UInt32)g << 8 | (UInt32)b << 16;
+            }
+            else if ((op & 0xC0) == 0x80)
+            {
+                if (position >= data.Length) throw new InvalidDataException("The QOI pixel data is truncated.");
+                var b2 = data[position++];
+                var dg = (op & 0x3F) - 32;
+                var dr = dg + ((b2 >> 4) & 0x0F) - 8;
+                var db = dg + (b2 & 0x0F) - 8;
+                var r = (Byte)((px & 0xFF) + dr);
+                var g = (Byte)(((px >> 8) & 0xFF) + dg);
+                var b = (Byte)(((px >> 16) & 0xFF) + db);
+                px = (px & 0xFF000000u) | r | (UInt32)g << 8 | (UInt32)b << 16;
             }
             else
             {
-                if (position >= data.Length) throw new InvalidDataException("The QOI pixel data is truncated.");
-                var op = data[position++];
-
-                if (op == 0xFE)
-                {
-                    if (position + 2 >= data.Length) throw new InvalidDataException("The QOI pixel data is truncated.");
-                    px = (data[position++], data[position++], data[position++], px.a);
-                }
-                else if (op == 0xFF)
-                {
-                    if (position + 3 >= data.Length) throw new InvalidDataException("The QOI pixel data is truncated.");
-                    px = (data[position++], data[position++], data[position++], data[position++]);
-                }
-                else if ((op & 0xC0) == 0x00)
-                {
-                    px = index[op & 0x3F];
-                }
-                else if ((op & 0xC0) == 0x40)
-                {
-                    var dr = ((op >> 4) & 0x03) - 2;
-                    var dg = ((op >> 2) & 0x03) - 2;
-                    var db = (op & 0x03) - 2;
-                    px = ((Byte)(px.r + dr), (Byte)(px.g + dg), (Byte)(px.b + db), px.a);
-                }
-                else if ((op & 0xC0) == 0x80)
-                {
-                    if (position >= data.Length) throw new InvalidDataException("The QOI pixel data is truncated.");
-                    var b2 = data[position++];
-                    var dg = (op & 0x3F) - 32;
-                    var dr = dg + ((b2 >> 4) & 0x0F) - 8;
-                    var db = dg + (b2 & 0x0F) - 8;
-                    px = ((Byte)(px.r + dr), (Byte)(px.g + dg), (Byte)(px.b + db), px.a);
-                }
-                else
-                {
-                    run = op & 0x3F;
-                }
+                run = op & 0x3F;
             }
 
-            index[(px.r * 3 + px.g * 5 + px.b * 7 + px.a * 11) % 64] = px;
+            var hash = (Int32)(px & 0xFF) * 3 + (Int32)((px >> 8) & 0xFF) * 5 + (Int32)((px >> 16) & 0xFF) * 7 + (Int32)(px >> 24) * 11;
+            index[hash & 63] = px;
 
-            var offset = i * 4;
-            pixels[offset] = px.r;
-            pixels[offset + 1] = px.g;
-            pixels[offset + 2] = px.b;
-            pixels[offset + 3] = px.a;
+            // RUN 是把当前像素连续写 run+1 次；单像素直接写，长串才走整段填充
+            if (run == 0)
+            {
+                pixels[i++] = px;
+            }
+            else
+            {
+                var take = Math.Min(run + 1, count - i);
+                pixels.Slice(i, take).Fill(px);
+                i += take;
+            }
         }
 
         return frame;

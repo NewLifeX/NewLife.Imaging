@@ -1,5 +1,9 @@
 using System.Buffers;
 using System.Runtime.InteropServices;
+#if NET8_0_OR_GREATER
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
+#endif
 
 namespace NewLife.Imaging.Codecs.Qoi;
 
@@ -159,12 +163,28 @@ internal static class QoiEncoder
 
     private static Boolean HasAlpha(ImageFrame frame)
     {
+        if (frame.Format is not (PixelFormat.Rgba32 or PixelFormat.Bgra32)) return false;
+
+        const UInt32 Alpha = 0xFF000000u;
         for (var y = 0; y < frame.Height; y++)
         {
-            var row = frame.GetRowSpan(y);
-            for (var i = 3; i < row.Length; i += 4)
+            var pixels = MemoryMarshal.Cast<Byte, UInt32>(frame.GetRowSpan(y));
+            var i = 0;
+#if NET8_0_OR_GREATER
+            if (Avx2.IsSupported)
             {
-                if (row[i] != 255) return true;
+                ref var start = ref MemoryMarshal.GetReference(pixels);
+                var mask = Vector256.Create(Alpha);
+                for (; i + Vector256<UInt32>.Count <= pixels.Length; i += Vector256<UInt32>.Count)
+                {
+                    var value = Vector256.LoadUnsafe(ref start, (nuint)i);
+                    if (Avx2.MoveMask(Avx2.CompareEqual(Avx2.And(value, mask), mask).AsByte()) != -1) return true;
+                }
+            }
+#endif
+            for (; i < pixels.Length; i++)
+            {
+                if ((pixels[i] & Alpha) != Alpha) return true;
             }
         }
 
