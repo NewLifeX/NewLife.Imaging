@@ -1,3 +1,5 @@
+using System.Buffers;
+
 namespace NewLife.Imaging.Codecs.Gif;
 
 /// <summary>GIF 解码器</summary>
@@ -43,6 +45,7 @@ internal static class GifDecoder
         var lastWidth = 0;
         var lastHeight = 0;
         Byte[] savedCanvas = null;
+        var lastFrameShared = false;
 
         while (position < data.Length)
         {
@@ -77,8 +80,16 @@ internal static class GifDecoder
             // 处置方式 3 需要保存当前帧绘制前的画布，供下一帧恢复
             var before = control.Disposal == 3 ? (Byte[])canvas.Clone() : null;
 
+            // 上一帧与画布共用缓冲时先固化，避免本帧绘制覆盖它
+            if (frames.Count > 0 && lastFrameShared)
+            {
+                frames[^1] = new ImageFrame(width, height, PixelFormat.Rgba32, width * 4, (Byte[])canvas.Clone());
+                lastFrameShared = false;
+            }
+
             var frame = DecodeImage(data, ref position, globalTable, control, width, height, canvas);
             frames.Add(frame);
+            lastFrameShared = true;
 
             lastDisposal = control.Disposal;
             lastLeft = control.Left;
@@ -360,7 +371,8 @@ internal static class GifDecoder
             }
         }
 
-        return new ImageFrame(canvasWidth, canvasHeight, PixelFormat.Rgba32, canvasWidth * 4, (Byte[])canvas.Clone());
+        // 画布直接交给最后一帧，单帧 GIF 因此省掉一次整幅拷贝
+        return new ImageFrame(canvasWidth, canvasHeight, PixelFormat.Rgba32, canvasWidth * 4, canvas);
     }
 
     private static Int32 InterlacedRow(Int32 row, Int32 height)
@@ -403,10 +415,25 @@ internal static class GifDecoder
 
         var clearCode = 1 << minCodeSize;
         var endCode = clearCode + 1;
-        var prefix = new Int32[4096];
-        var suffix = new Byte[4096];
-        var first = new Byte[4096];
-        var stack = new Byte[4096];
+        var prefix = ArrayPool<Int32>.Shared.Rent(4096);
+        var suffix = ArrayPool<Byte>.Shared.Rent(4096);
+        var first = ArrayPool<Byte>.Shared.Rent(4096);
+        var stack = ArrayPool<Byte>.Shared.Rent(4096);
+        try
+        {
+            return DecodeLzwCore(data, minCodeSize, pixelCount, clearCode, endCode, prefix, suffix, first, stack);
+        }
+        finally
+        {
+            ArrayPool<Int32>.Shared.Return(prefix);
+            ArrayPool<Byte>.Shared.Return(suffix);
+            ArrayPool<Byte>.Shared.Return(first);
+            ArrayPool<Byte>.Shared.Return(stack);
+        }
+    }
+
+    private static Byte[] DecodeLzwCore(Byte[] data, Int32 minCodeSize, Int32 pixelCount, Int32 clearCode, Int32 endCode, Int32[] prefix, Byte[] suffix, Byte[] first, Byte[] stack)
+    {
         var output = new Byte[pixelCount];
         var outputPosition = 0;
 
