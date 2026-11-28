@@ -7,7 +7,7 @@ namespace NewLife.Imaging.Codecs;
 /// <summary>WebP 编解码器</summary>
 /// <remarks>
 /// 纯托管 VP8L 无损编码与解码；编码使用 Literal 模式，解码支持标准 VP8L 变换、LZ77、颜色缓存与多组 Huffman。
-/// 动画支持 VP8X/ANIM/ANMF 容器和 VP8L 帧；VP8 有损帧待补。
+/// 同时支持 VP8 有损关键帧解码（帧内预测、WHT/DCT、环路滤波），动画支持 VP8X/ANIM/ANMF 容器与 VP8/VP8L 帧。
 /// </remarks>
 public sealed partial class WebPCodec : ImageCodec, IImageFrameDecoder, IImageFrameEncoder
 {
@@ -23,10 +23,10 @@ public sealed partial class WebPCodec : ImageCodec, IImageFrameDecoder, IImageFr
     #endregion
 
     #region 识别
-    /// <summary>检查数据是否为可解码的 VP8L WebP</summary>
+    /// <summary>检查数据是否为可解码的 WebP</summary>
     /// <param name="data">待检测的图像数据</param>
-    /// <returns>是 VP8L WebP 数据时返回 true</returns>
-    public Boolean CanDecode(ReadOnlySpan<Byte> data) => WebPDecoder.IsLossless(data) || WebPDecoder.IsAnimation(data);
+    /// <returns>是 VP8/VP8L WebP 数据时返回 true</returns>
+    public Boolean CanDecode(ReadOnlySpan<Byte> data) => WebPDecoder.IsLossless(data) || WebPDecoder.IsLossy(data) || WebPDecoder.IsAnimation(data);
 
     /// <summary>识别实际格式</summary>
     /// <param name="data">待检测的图像数据</param>
@@ -34,7 +34,7 @@ public sealed partial class WebPCodec : ImageCodec, IImageFrameDecoder, IImageFr
     /// <returns>可识别时返回 true</returns>
     public override Boolean TryDetectFormat(ReadOnlySpan<Byte> data, out String format)
     {
-        if (WebPDecoder.IsLossless(data) || WebPDecoder.IsAnimation(data))
+        if (WebPDecoder.IsLossless(data) || WebPDecoder.IsLossy(data) || WebPDecoder.IsAnimation(data))
         {
             format = "WEBP";
             return true;
@@ -46,7 +46,7 @@ public sealed partial class WebPCodec : ImageCodec, IImageFrameDecoder, IImageFr
     #endregion
 
     #region 解码
-    /// <summary>将 VP8L WebP 数据解码为图像帧</summary>
+    /// <summary>将 WebP 数据解码为图像帧</summary>
     /// <param name="data">WebP 数据</param>
     /// <param name="options">解码选项</param>
     /// <returns>解码得到的图像帧</returns>
@@ -79,7 +79,7 @@ public sealed partial class WebPCodec : ImageCodec, IImageFrameDecoder, IImageFr
     public override Boolean TryReadMetadata(ReadOnlySpan<Byte> data, out ImageMetadata metadata)
     {
         metadata = null;
-        if (!WebPDecoder.IsLossless(data) && !WebPDecoder.IsAnimation(data)) return false;
+        if (!WebPDecoder.IsLossless(data) && !WebPDecoder.IsLossy(data) && !WebPDecoder.IsAnimation(data)) return false;
 
         if (WebPDecoder.IsAnimation(data))
         {

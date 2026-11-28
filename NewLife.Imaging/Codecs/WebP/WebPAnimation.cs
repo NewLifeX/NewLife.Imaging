@@ -3,7 +3,7 @@ using System.Buffers;
 namespace NewLife.Imaging.Codecs.WebP;
 
 /// <summary>WebP 动画容器</summary>
-/// <remarks>解析 VP8X/ANIM/ANMF 容器，按帧合成完整画布；只支持 VP8L 无损帧。</remarks>
+/// <remarks>解析 VP8X/ANIM/ANMF 容器，按帧合成完整画布；支持 VP8L 无损帧与 VP8 有损帧。</remarks>
 internal static class WebPAnimation
 {
     /// <summary>动画帧与播放参数</summary>
@@ -257,8 +257,8 @@ internal static class WebPAnimation
 
     private static FrameHeader ReadFrameHeader(ReadOnlySpan<Byte> payload) => new()
     {
-        X = ReadU24(payload, 0),
-        Y = ReadU24(payload, 3),
+        X = ReadU24(payload, 0) * 2,
+        Y = ReadU24(payload, 3) * 2,
         Width = ReadU24(payload, 6) + 1,
         Height = ReadU24(payload, 9) + 1,
         Duration = ReadU24(payload, 12),
@@ -268,18 +268,36 @@ internal static class WebPAnimation
 
     private static ImageFrame DecodeFrameChunk(ReadOnlySpan<Byte> data)
     {
+        ImageFrame frame = null;
+        var hasAlpha = false;
+        ReadOnlySpan<Byte> alpha = default;
         var position = 0;
         while (position + 8 <= data.Length)
         {
             var id = GetFourCc(data, position);
             var length = ReadLE32(data, position + 4);
             if (length < 0 || position + 8L + length > data.Length) throw new InvalidDataException("The WebP animation frame chunk is truncated.");
-            if (id == "VP8L") return WebPDecoder.DecodeChunk(data.Slice(position, 8 + length + (length & 1)));
+            if (id == "VP8L")
+            {
+                frame = WebPDecoder.DecodeChunk(data.Slice(position, 8 + length + (length & 1)));
+            }
+            else if (id == "VP8 ")
+            {
+                frame = Vp8Decoder.Decode(data.Slice(position + 8, length));
+            }
+            else if (id == "ALPH")
+            {
+                hasAlpha = true;
+                alpha = data.Slice(position + 8, length);
+            }
 
             position += 8 + length + (length & 1);
         }
 
-        throw new NotSupportedException("Only lossless VP8L frames are supported in animated WebP.");
+        if (frame == null) throw new NotSupportedException("Only VP8 and VP8L frames are supported in animated WebP.");
+        if (hasAlpha) WebPDecoder.ApplyAlpha(frame, alpha);
+
+        return frame;
     }
 
     private static ImageFrame CreateCanvas(Int32 width, Int32 height, Byte[] background)

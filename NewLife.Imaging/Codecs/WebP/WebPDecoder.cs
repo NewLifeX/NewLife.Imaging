@@ -37,9 +37,19 @@ internal static class WebPDecoder
             return DecodePayload(payload);
         }
 
+        if (IsDirectLossy(data.Span)) return Vp8Decoder.Decode(GetLossyPayload(data.Span, out _));
+
         if (TryFindChunk(data.Span, "VP8L", out var chunk, out _)) return DecodeChunk(chunk);
 
-        throw new NotSupportedException("Only lossless VP8L WebP images are supported.");
+        if (TryFindChunk(data.Span, "VP8 ", out _, out var lossy))
+        {
+            var frame = Vp8Decoder.Decode(lossy);
+            if (TryFindChunk(data.Span, "ALPH", out _, out var alpha)) ApplyAlpha(frame, alpha);
+
+            return frame;
+        }
+
+        throw new NotSupportedException("Only VP8 and VP8L WebP images are supported.");
     }
 
     /// <summary>解码动画中的 VP8L 帧块</summary>
@@ -68,6 +78,103 @@ internal static class WebPDecoder
         return frame;
     }
 
+    /// <summary>解码 ALPH 块中的 VP8L 压缩 Alpha 平面</summary>
+    /// <param name="data">压缩数据，不含 ALPH 头字节</param>
+    /// <param name="width">图像宽度</param>
+    /// <param name="height">图像高度</param>
+    /// <returns>Alpha 平面</returns>
+    internal static Byte[] DecodeAlpha(ReadOnlySpan<Byte> data, Int32 width, Int32 height)
+    {
+        // ALPH 的 VP8L 流省略了 5 字节文件头，这里按图像尺寸补回
+        var payload = new Byte[5 + data.Length];
+        var bits = 0x2FUL | (UInt64)(width - 1) << 8 | (UInt64)(height - 1) << 22 | 1UL << 36;
+        for (var i = 0; i < 5; i++) payload[i] = (Byte)(bits >> (i * 8));
+        data.CopyTo(payload.AsSpan(5));
+
+        var frame = DecodePayload(payload);
+        var alpha = new Byte[width * height];
+        for (var y = 0; y < height; y++)
+        {
+            var row = frame.GetRowSpan(y);
+            for (var x = 0; x < width; x++) alpha[y * width + x] = row[x * 4 + 1];
+        }
+
+        return alpha;
+    }
+
+    /// <summary>将 ALPH 块应用到已解码的有损帧</summary>
+    /// <param name="frame">已解码的 RGBA32 帧</param>
+    /// <param name="chunk">ALPH 块负载</param>
+    internal static void ApplyAlpha(ImageFrame frame, ReadOnlySpan<Byte> chunk)
+    {
+        if (chunk.Length < 1) throw new InvalidDataException("The WebP ALPH chunk is truncated.");
+
+        var header = chunk[0];
+        var compression = header & 3;
+        var filter = header >> 2 & 3;
+        var width = frame.Width;
+        var height = frame.Height;
+        var body = chunk.Slice(1);
+        Byte[] alpha;
+        if (compression == 0)
+        {
+            if (body.Length < width * height) throw new InvalidDataException("The WebP ALPH data is truncated.");
+            alpha = body.Slice(0, width * height).ToArray();
+        }
+        else if (compression == 1)
+        {
+            alpha = DecodeAlpha(body, width, height);
+        }
+        else
+        {
+            throw new NotSupportedException("The WebP ALPH compression method is not supported.");
+        }
+
+        UnfilterAlpha(alpha, width, height, filter);
+
+        for (var y = 0; y < height; y++)
+        {
+            var row = frame.GetRowSpan(y);
+            for (var x = 0; x < width; x++) row[x * 4 + 3] = alpha[y * width + x];
+        }
+    }
+
+    private static void UnfilterAlpha(Byte[] alpha, Int32 width, Int32 height, Int32 filter)
+    {
+        if (filter == 0) return;
+
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                var index = y * width + x;
+                var value = alpha[index];
+                if (filter == 1)
+                {
+                    if (x > 0) value += alpha[index - 1];
+                }
+                else if (filter == 2)
+                {
+                    if (y > 0) value += alpha[index - width];
+                }
+                else if (x > 0 && y > 0)
+                {
+                    value += (Byte)Math.Max(0, Math.Min(255, alpha[index - 1] + alpha[index - width] - alpha[index - width - 1]));
+                }
+                else if (x > 0)
+                {
+                    value += alpha[index - 1];
+                }
+                else if (y > 0)
+                {
+                    value += alpha[index - width];
+                }
+
+                alpha[index] = (Byte)value;
+            }
+        }
+    }
+
     /// <summary>检查数据是否为带 VP8X 头且包含动画的 WebP</summary>
     /// <param name="data">待检测的图像数据</param>
     /// <returns>带 ANIM 块的 WebP 返回 true</returns>
@@ -92,6 +199,15 @@ internal static class WebPDecoder
                 return true;
             }
 
+            if (IsDirectLossy(data))
+            {
+                var lossy = GetLossyPayload(data, out _);
+                if (!Vp8Decoder.TryReadInfo(lossy, out var lw, out var lh)) return false;
+
+                info = new ImageFileInfo(lw, lh, "WEBP", 1, 8, 1);
+                return true;
+            }
+
             var payload = GetPayload(data, out _);
             var header = new Decoder(payload.ToArray()).ReadHeader();
             info = new ImageFileInfo(header.Width, header.Height, "WEBP", 1, 8, 1);
@@ -110,11 +226,37 @@ internal static class WebPDecoder
         return TryReadExtendedInfo(data, out _, out _) && TryFindChunk(data, "VP8L", out _, out _);
     }
 
+    /// <summary>检查数据是否为带 VP8 有损关键帧的 WebP</summary>
+    /// <param name="data">待检测的图像数据</param>
+    /// <returns>包含 VP8 有损帧时返回 true</returns>
+    public static Boolean IsLossy(ReadOnlySpan<Byte> data)
+    {
+        if (IsDirectLossy(data)) return true;
+
+        return TryReadExtendedInfo(data, out _, out _) && TryFindChunk(data, "VP8 ", out _, out _);
+    }
+
     private static Boolean IsDirectLossless(ReadOnlySpan<Byte> data) =>
         data.Length >= 20 &&
         data[0] == 'R' && data[1] == 'I' && data[2] == 'F' && data[3] == 'F' &&
         data[8] == 'W' && data[9] == 'E' && data[10] == 'B' && data[11] == 'P' &&
         data[12] == 'V' && data[13] == 'P' && data[14] == '8' && data[15] == 'L';
+
+    private static Boolean IsDirectLossy(ReadOnlySpan<Byte> data) =>
+        data.Length >= 20 &&
+        data[0] == 'R' && data[1] == 'I' && data[2] == 'F' && data[3] == 'F' &&
+        data[8] == 'W' && data[9] == 'E' && data[10] == 'B' && data[11] == 'P' &&
+        data[12] == 'V' && data[13] == 'P' && data[14] == '8' && data[15] == ' ';
+
+    private static ReadOnlySpan<Byte> GetLossyPayload(ReadOnlySpan<Byte> data, out Int32 payloadLength)
+    {
+        if (!IsDirectLossy(data)) throw new InvalidDataException("Not a WebP VP8 file.");
+
+        payloadLength = data[16] | data[17] << 8 | data[18] << 16 | data[19] << 24;
+        if (payloadLength <= 0 || 20L + payloadLength > data.Length) throw new InvalidDataException("The WebP VP8 payload is truncated.");
+
+        return data.Slice(20, payloadLength);
+    }
 
     private static Boolean TryReadExtendedInfo(ReadOnlySpan<Byte> data, out Int32 width, out Int32 height)
     {
