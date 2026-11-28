@@ -48,7 +48,7 @@ Targets `net45`, `netstandard2.0`, `netstandard2.1`, `net8.0` and `net10.0`.
 
 ## Features
 
-The library ships the pixel model, the codec contract, pixel processing, drawing primitives and pure managed codecs. JPEG, PNG, GIF, BMP, ICO, QOI, PNM and TIFF (baseline, Deflate/LZW/PackBits, 8/16/32-bit float) encode and decode in the main package; WebP supports VP8L lossless encode/decode and VP8L animation; JPEG supports CMYK encode/decode. GIF, ICO, TIFF, WebP and APNG support multi-frame read/write. Metadata covers raw EXIF/XMP/IPTC/ICC blocks plus EXIF/IPTC/XMP common-tag models, orientation, DPI, PNG text chunks and JPEG comments.
+The library ships the pixel model, the codec contract, pixel processing, drawing primitives and pure managed codecs. JPEG, PNG, GIF, BMP, ICO, QOI, PNM and TIFF (baseline, Deflate/LZW/PackBits, 8/16/32-bit float, CMYK) encode and decode in the main package; WebP supports VP8L lossless encode/decode and VP8L animation; JPEG supports CMYK encode/decode. GIF, ICO, TIFF, WebP and APNG support multi-frame read/write. Metadata covers raw EXIF/XMP/IPTC/ICC blocks plus EXIF/IPTC/XMP common-tag models, orientation, DPI, PNG text chunks and JPEG comments.
 
 <details>
 <summary><b>Image Codecs</b></summary>

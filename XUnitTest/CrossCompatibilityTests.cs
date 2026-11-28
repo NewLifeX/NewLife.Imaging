@@ -112,6 +112,26 @@ public class CrossCompatibilityTests
     }
 
     [Fact]
+    [DisplayName("C3-我编我解_CMYK TIFF 往返保留像素值")]
+    public void C3_CmykTiffRoundTrip()
+    {
+        var frame = CreateCmykFrame(13, 9);
+        foreach (var compression in new[] { TiffCompression.None, TiffCompression.Deflate, TiffCompression.Lzw, TiffCompression.PackBits })
+        {
+            var data = new TiffCodec().Encode(frame, new TiffEncodeOptions { Compression = compression });
+            var decoded = new TiffCodec().Decode(data);
+
+            Assert.Equal(PixelFormat.Cmyk32, decoded.Format);
+            Assert.Equal(frame.ToArray(), decoded.ToArray());
+        }
+
+        var encoded = new TiffCodec().Encode(frame);
+        using var image = Image.Load<Rgba32>(encoded);
+        var expected = ImageProcessor.Convert(frame, PixelFormat.Rgb24);
+        Assert.InRange(MeanAbsError(TestImages.ToRgba32(expected), image, 3), 0, 2);
+    }
+
+    [Fact]
     [DisplayName("C3-我编我解_浮点 TIFF 往返保留像素值")]
     public void C3_FloatTiffRoundTrip()
     {

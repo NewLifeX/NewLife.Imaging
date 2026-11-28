@@ -48,7 +48,7 @@ File.WriteAllBytes("captcha.png", captcha.ToPng());
 
 ## 主要功能
 
-已落地像素模型、编解码契约、像素处理、绘制原语与纯托管编解码器。JPEG、PNG、GIF、BMP、ICO、QOI、PNM 与 TIFF（baseline、Deflate/LZW/PackBits、8/16/32 位浮点）在主包内完成编码与解码；WebP 提供 VP8L 无损编解码与 VP8L 动画，JPEG 支持 CMYK 编解码。GIF、ICO、TIFF、WebP 与 APNG 支持多帧读写；元数据覆盖 EXIF/XMP/IPTC/ICC 原始块，EXIF/IPTC/XMP 常用标签模型，以及方向、DPI、PNG 文本块与 JPEG 注释。
+已落地像素模型、编解码契约、像素处理、绘制原语与纯托管编解码器。JPEG、PNG、GIF、BMP、ICO、QOI、PNM 与 TIFF（baseline、Deflate/LZW/PackBits、8/16/32 位浮点、CMYK）在主包内完成编码与解码；WebP 提供 VP8L 无损编解码与 VP8L 动画，JPEG 支持 CMYK 编解码。GIF、ICO、TIFF、WebP 与 APNG 支持多帧读写；元数据覆盖 EXIF/XMP/IPTC/ICC 原始块，EXIF/IPTC/XMP 常用标签模型，以及方向、DPI、PNG 文本块与 JPEG 注释。
 
 <details>
 <summary><b>图像编解码</b></summary>
