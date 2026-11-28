@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net45</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <IsPackable>false</IsPackable>
+    <SignAssembly>false</SignAssembly>
+    <OutputPath>..\..\Bin\Net45Smoke</OutputPath>
+    <AssemblyTitle>NewLife.Imaging net45 smoke</AssemblyTitle>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 让非 Windows 构建机也能编译 net45；仅构建期使用，不进入包依赖 -->
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\NewLife.Imaging\NewLife.Imaging.csproj" />
+  </ItemGroup>
+
+</Project>
