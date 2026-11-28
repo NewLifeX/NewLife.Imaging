@@ -202,6 +202,19 @@ public class CrossCompatibilityTests
     }
 
     [Fact]
+    [DisplayName("C2-你编我解_我方解码 ImageSharp 渐进式 JPEG")]
+    public void C2_WeDecodeImageSharpProgressiveJpeg()
+    {
+        var data = Convert.FromBase64String("/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQERMUFRUVDA8XGBYUGBIUFRT/2wBDAQMEBAUEBQkFBQkUDQsNFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBT/wgARCAAMABADASIAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAABwUG/8QAFQEBAQAAAAAAAAAAAAAAAAAAAwT/2gAMAwEAAhADEAAAAcMqn9Gpv//EABoQAQACAwEAAAAAAAAAAAAAAAQDBQABBhP/2gAIAQEAAQUCqudyGh8R76VUK2OUuv8A/8QAHREAAQQCAwAAAAAAAAAAAAAAAgEDBBEAUQUh8P/aAAgBAwEBPwHiknvQHZAmiUJb1fu8/8QAGhEAAgIDAAAAAAAAAAAAAAAAAQQAAgUREv/aAAgBAgEBPwHFJMN2qegBsT//xAAgEAACAQQBBQAAAAAAAAAAAAABAgMABCEiYRETMTJB/9oACAEBAAY/AhrUjeuuDzVzbRJDGEkKK4XbB5xU/dupiHADKG6KfHwYr//EAB0QAQACAgIDAAAAAAAAAAAAAAEAESExQVFhofH/2gAIAQEAAT8h+PCo1DA2LB7qKAXOgp5PDqP6IlJYrFp4n//aAAwDAQACAAMAAAAQs//EABoRAAICAwAAAAAAAAAAAAAAAAEhABExYbH/2gAIAQMBAT8QE0ThkbFSSe3Z/8QAGhEBAAIDAQAAAAAAAAAAAAAAARFBACExUf/aAAgBAgEBPxBfsha7ioDj7n//xAAaEAEBAAMBAQAAAAAAAAAAAAABEQAhMUGh/9oACAEBAAE/EPkYYxRNANKbGtvO4kweiYLUUhvtgMRgAk0t4B6Daq1XP//Z");
+        var decoded = new JpegCodec().Decode(data);
+        using var baseline = Image.Load<Rgba32>(data);
+
+        Assert.Equal(baseline.Width, decoded.Width);
+        Assert.Equal(baseline.Height, decoded.Height);
+        Assert.InRange(MeanAbsError(TestImages.ToRgba32(decoded), baseline, 3), 0, 12);
+    }
+
+    [Fact]
     [DisplayName("C2-你编我解_我方解码 ImageSharp GIF 与对照解码一致")]
     public void C2_WeDecodeImageSharpGif()
     {
@@ -488,3 +501,4 @@ public class CrossCompatibilityTests
     }
     #endregion
 }
+
