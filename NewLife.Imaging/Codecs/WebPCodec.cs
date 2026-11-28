@@ -223,9 +223,10 @@ public sealed partial class WebPCodec : ImageCodec, IImageFrameDecoder, IImageFr
 
         var head = new Int32[1 << 16];
         var chain = new Int32[pixelCount];
+        var distanceCodes = BuildDistanceCodes(width);
 
         // 第一遍：贪心匹配，统计符号频率
-        Walk(green, redGreen, blueGreen, alpha, pixelCount, effort, null, greenFreq, redFreq, blueFreq, alphaFreq, distFreq, head, chain);
+        Walk(green, redGreen, blueGreen, alpha, pixelCount, effort, null, greenFreq, redFreq, blueFreq, alphaFreq, distFreq, head, chain, distanceCodes);
 
         var greenTree = BuildTree(greenFreq);
         var redTree = BuildTree(redFreq);
@@ -246,8 +247,8 @@ public sealed partial class WebPCodec : ImageCodec, IImageFrameDecoder, IImageFr
         WritePrefixCode(bw, distTree);
 
         // 第二遍：与第一遍完全相同的贪心路径，按频率表输出比特
-        var emit = new Emission(bw, greenTree, redTree, blueTree, alphaTree, distTree);
-        Walk(green, redGreen, blueGreen, alpha, pixelCount, effort, emit, null, null, null, null, null, head, chain);
+        var emit = new Emission(bw, greenTree, redTree, blueTree, alphaTree, distTree, distanceCodes);
+        Walk(green, redGreen, blueGreen, alpha, pixelCount, effort, emit, null, null, null, null, null, head, chain, distanceCodes);
     }
 
     private static void EncodePlanes(ReadOnlySpan<Byte> green, ReadOnlySpan<Byte> redGreen, ReadOnlySpan<Byte> blueGreen, ReadOnlySpan<Byte> alpha, Int32 width, Int32 height, IBufferWriter<Byte> writer, ImageMetadata metadata, Int32 effort)
@@ -372,8 +373,9 @@ public sealed partial class WebPCodec : ImageCodec, IImageFrameDecoder, IImageFr
         private readonly HuffmanTree _blue;
         private readonly HuffmanTree _alpha;
         private readonly HuffmanTree _dist;
+        private readonly Int32[] _distanceCodes;
 
-        public Emission(Vp8LBitWriter bw, HuffmanTree green, HuffmanTree red, HuffmanTree blue, HuffmanTree alpha, HuffmanTree dist)
+        public Emission(Vp8LBitWriter bw, HuffmanTree green, HuffmanTree red, HuffmanTree blue, HuffmanTree alpha, HuffmanTree dist, Int32[] distanceCodes)
         {
             _bw = bw;
             _green = green;
@@ -381,6 +383,7 @@ public sealed partial class WebPCodec : ImageCodec, IImageFrameDecoder, IImageFr
             _blue = blue;
             _alpha = alpha;
             _dist = dist;
+            _distanceCodes = distanceCodes;
         }
 
         public void Literal(Byte g, Byte r, Byte b, Byte a)
@@ -396,10 +399,33 @@ public sealed partial class WebPCodec : ImageCodec, IImageFrameDecoder, IImageFr
             WriteSymbol(_bw, _green, 256 + LengthToSymbol(length, 24, out var lengthBits, out var lengthExtra));
             if (lengthBits > 0) _bw.WriteBits((UInt32)lengthExtra, lengthBits);
 
-            // 距离采用"平面码 = 距离 + 120"的直连形式（码值大于 120 时即为普通距离）
-            WriteSymbol(_bw, _dist, LengthToSymbol(distance + 120, 40, out var distanceBits, out var distanceExtra));
+            WriteSymbol(_bw, _dist, DistanceToSymbol(distance, _distanceCodes, out var distanceBits, out var distanceExtra));
             if (distanceBits > 0) _bw.WriteBits((UInt32)distanceExtra, distanceBits);
         }
+    }
+
+    /// <summary>把匹配距离转换为 VP8L 距离码：优先用二维平面码，命中不到才退回"距离 + 120"</summary>
+    private static Int32 DistanceToSymbol(Int32 distance, Int32[] distanceCodes, out Int32 extraBits, out Int32 extraValue)
+    {
+        var planeCode = distance < distanceCodes.Length ? distanceCodes[distance] : 0;
+        if (planeCode <= 0) planeCode = distance + 120;
+
+        return LengthToSymbol(planeCode, 40, out extraBits, out extraValue);
+    }
+
+    /// <summary>建立距离到二维平面码的查找表</summary>
+    /// <remarks>相邻行距离（等于图像宽度）恰好命中 1 号码，比"距离 + 120"省下大量附加位。</remarks>
+    private static Int32[] BuildDistanceCodes(Int32 width)
+    {
+        var codes = new Int32[7 * width + 16];
+        for (var code = 1; code <= 120; code++)
+        {
+            var packed = WebPDecoder.DistanceMap[code - 1];
+            var distance = (packed >> 4) * width + (8 - (packed & 0xf));
+            if (distance >= 1 && distance < codes.Length && codes[distance] == 0) codes[distance] = code;
+        }
+
+        return codes;
     }
 
     /// <summary>把长度或距离值转换为 VP8L 的 LZ77 符号与附加位</summary>
@@ -436,7 +462,7 @@ public sealed partial class WebPCodec : ImageCodec, IImageFrameDecoder, IImageFr
     }
 
     /// <summary>单次贪心 LZ77 遍历；<paramref name="emit"/> 为空时只做频率统计</summary>
-    private static void Walk(ReadOnlySpan<Byte> green, ReadOnlySpan<Byte> redGreen, ReadOnlySpan<Byte> blueGreen, ReadOnlySpan<Byte> alpha, Int32 pixelCount, Int32 effort, Emission emit, Int32[] greenFreq, Int32[] redFreq, Int32[] blueFreq, Int32[] alphaFreq, Int32[] distFreq, Int32[] head, Int32[] chain)
+    private static void Walk(ReadOnlySpan<Byte> green, ReadOnlySpan<Byte> redGreen, ReadOnlySpan<Byte> blueGreen, ReadOnlySpan<Byte> alpha, Int32 pixelCount, Int32 effort, Emission emit, Int32[] greenFreq, Int32[] redFreq, Int32[] blueFreq, Int32[] alphaFreq, Int32[] distFreq, Int32[] head, Int32[] chain, Int32[] distanceCodes)
     {
         // 投入程度决定哈希链最多尝试几个候选
         var probes = 4 + effort * 8;
@@ -463,7 +489,7 @@ public sealed partial class WebPCodec : ImageCodec, IImageFrameDecoder, IImageFr
                 else
                 {
                     greenFreq[256 + LengthToSymbol(bestLength, 24, out _, out _)]++;
-                    distFreq[LengthToSymbol(bestDistance + 120, 40, out _, out _)]++;
+                    distFreq[DistanceToSymbol(bestDistance, distanceCodes, out _, out _)]++;
                 }
 
                 for (var i = 0; i < bestLength; i++) Insert(green, redGreen, blueGreen, alpha, position + i, head, chain);

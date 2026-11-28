@@ -10,7 +10,8 @@ internal static class WebPDecoder
     private static readonly Byte[] _order = [17, 18, 0, 1, 2, 3, 4, 5, 16, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
     private static readonly Byte[] _repeatBits = [2, 3, 7];
     private static readonly Byte[] _repeatOffsets = [3, 3, 11];
-    private static readonly Byte[] _distanceMap =
+    /// <summary>二维距离平面码对应的打包值（高 4 位 yOffset，低 4 位 8 - xOffset）</summary>
+    internal static readonly Byte[] DistanceMap =
     [
         0x18, 0x07, 0x17, 0x19, 0x28, 0x06, 0x27, 0x29, 0x16, 0x1a,
         0x26, 0x2a, 0x38, 0x05, 0x37, 0x39, 0x15, 0x1b, 0x36, 0x3a,
@@ -532,7 +533,7 @@ internal static class WebPDecoder
         {
             if (code > 120) return code - 120;
 
-            var distCode = _distanceMap[code - 1];
+            var distCode = DistanceMap[code - 1];
             var yOffset = distCode >> 4;
             var xOffset = 8 - (distCode & 0xf);
             var distance = yOffset * width + xOffset;

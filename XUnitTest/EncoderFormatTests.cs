@@ -441,6 +441,25 @@ public class EncoderFormatTests
     }
 
     [Fact]
+    [DisplayName("WebP 无损编码对相邻行重复使用二维距离码")]
+    public void WebPUsesPlaneDistanceCodes()
+    {
+        var codec = new WebPCodec();
+
+        // 每行内容相同：最佳匹配距离等于行宽，恰好命中最便宜的 1 号二维距离码
+        var frame = new ImageFrame(64, 48, PixelFormat.Rgba32);
+        var span = frame.GetPixelSpan();
+        var random = new Random(9);
+        var first = new Byte[64 * 4];
+        for (var i = 0; i < first.Length; i++) first[i] = i % 4 == 3 ? (Byte)255 : (Byte)random.Next(256);
+        for (var y = 0; y < 48; y++) first.CopyTo(span.Slice(y * 64 * 4, first.Length));
+
+        var data = codec.Encode(frame, new WebpEncodeOptions { Effort = 5 });
+        Assert.True(data.Length < 2048, $"repeated-row WebP is {data.Length} bytes");
+        Assert.Equal(TestImages.ToRgba32(frame), TestImages.ToRgba32(codec.Decode(data)));
+    }
+
+    [Fact]
     [DisplayName("WebP 显式要求有损编码时抛出 NotSupportedException")]
     public void WebPRejectsExplicitLossyRequest()
     {
