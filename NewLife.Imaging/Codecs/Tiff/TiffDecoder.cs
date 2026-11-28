@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Runtime.CompilerServices;
 using System.Text;
 
 using NewLife.Imaging.Codecs.Png;
@@ -33,12 +34,19 @@ internal static class TiffDecoder
         public String Comment;
     }
 
-    public static ImageFrame Decode(ReadOnlyMemory<Byte> data)
-    {
-        var frames = DecodeFrames(data);
-        if (frames.Count == 0) throw new InvalidDataException("The TIFF contains no pages.");
+    public static ImageFrame Decode(ReadOnlyMemory<Byte> data) => Decode(data, null);
 
-        return frames[0];
+    /// <summary>解码首帧，可指定目标像素格式</summary>
+    /// <param name="data">TIFF 数据</param>
+    /// <param name="target">目标像素格式，为 Rgba32 时 8 位 RGB 图直接写入目标帧</param>
+    /// <returns>解码得到的图像帧</returns>
+    public static ImageFrame Decode(ReadOnlyMemory<Byte> data, PixelFormat? target)
+    {
+        var span = data.Span;
+        var ifds = ReadIfds(span);
+        if (ifds.Count == 0) throw new InvalidDataException("The TIFF contains no pages.");
+
+        return DecodePage(span, ifds[0], target);
     }
 
     public static List<ImageFrame> DecodeFrames(ReadOnlyMemory<Byte> data)
@@ -46,7 +54,7 @@ internal static class TiffDecoder
         var span = data.Span;
         var ifds = ReadIfds(span);
         var frames = new List<ImageFrame>(ifds.Count);
-        foreach (var ifd in ifds) frames.Add(DecodePage(span, ifd));
+        foreach (var ifd in ifds) frames.Add(DecodePage(span, ifd, null));
 
         return frames;
     }
@@ -177,7 +185,7 @@ internal static class TiffDecoder
         return ifds;
     }
 
-    private static ImageFrame DecodePage(ReadOnlySpan<Byte> data, Ifd ifd)
+    private static ImageFrame DecodePage(ReadOnlySpan<Byte> data, Ifd ifd, PixelFormat? target)
     {
         if (ifd.PlanarConfig != 1) throw new NotSupportedException("Planar TIFF is not supported.");
         if (ifd.BitsPerSample is not (8 or 16 or 32)) throw new NotSupportedException($"TIFF bit depth {ifd.BitsPerSample} is not supported.");
@@ -201,6 +209,10 @@ internal static class TiffDecoder
                 _ => throw new NotSupportedException($"TIFF photometric {ifd.Photometric} with {samples} samples is not supported."),
             };
         if (indexed && wide) throw new NotSupportedException("16-bit palette TIFF is not supported.");
+
+        // 8 位 RGB 直出 RGBA32：省掉 Rgb24 中间帧与整图二次转换
+        if (target == PixelFormat.Rgba32 && !wide && !float32 && !indexed && ifd.Photometric == 2 && samples == 3)
+            return DecodeRgbToRgba(data, ifd);
 
         var frame = new ImageFrame(ifd.Width, ifd.Height, format);
         var pixels = frame.GetPixelSpan();
@@ -230,9 +242,9 @@ internal static class TiffDecoder
                 var count = 0;
                 try
                 {
-                    var target = pixels.Slice(written, (Int32)expected);
+                    var span = pixels.Slice(written, (Int32)expected);
                     // Adobe Deflate 带 zlib 头，Deflate 多为原始 deflate，按头字节区分，都走自研解压器
-                    count = IsZlibStream(strip) ? PngShared.InflateZlib(strip, target) : PngShared.InflateRaw(strip, target);
+                    count = IsZlibStream(strip) ? PngShared.InflateZlib(strip, span) : PngShared.InflateRaw(strip, span);
                 }
                 catch (InvalidDataException) { }
                 if (count > 0)
@@ -267,8 +279,110 @@ internal static class TiffDecoder
         return frame;
     }
 
-    private static Boolean IsZlibStream(ReadOnlySpan<Byte> data)
+    /// <summary>8 位 RGB 条带直接展开成 RGBA32 帧，省掉 Rgb24 中间帧</summary>
+    /// <param name="data">TIFF 数据</param>
+    /// <param name="ifd">当前页的目录项</param>
+    /// <returns>RGBA32 帧</returns>
+    private static ImageFrame DecodeRgbToRgba(ReadOnlySpan<Byte> data, Ifd ifd)
     {
+        var frame = new ImageFrame(ifd.Width, ifd.Height, PixelFormat.Rgba32);
+        var pixels = frame.GetPixelSpan();
+        var total = ifd.Width * ifd.Height;
+        var rowBytes = ifd.Width * 3;
+        var stripBytes = (Int64)rowBytes * ifd.RowsPerStrip;
+        var written = 0;
+
+        for (var i = 0; i < ifd.StripOffsets.Length && written < total; i++)
+        {
+            var offset = ifd.StripOffsets[i];
+            var length = i < ifd.StripByteCounts.Length ? ifd.StripByteCounts[i] : 0;
+            if (offset < 0 || length < 0 || offset + length > data.Length) throw new InvalidDataException("The TIFF strip is truncated.");
+
+            var strip = data.Slice(offset, length);
+            var want = (Int32)Math.Min(stripBytes, (Int64)(total - written) * 3);
+            if (want <= 0) break;
+
+            // 无压缩条带直接从源数据展开；压缩条带解到池化缓冲再展开，避免每条带一次整块分配
+            if (ifd.Compression == 1)
+            {
+                var raw = strip.Slice(0, Math.Min(strip.Length, want));
+                var count = raw.Length / 3;
+                if (count > 0)
+                {
+                    ConvertRgbToRgba(raw, pixels.Slice(written * 4, count * 4), count);
+                    written += count;
+                }
+                continue;
+            }
+
+            var buffer = PngShared.RentLarge(want);
+            try
+            {
+                var size = 0;
+                if (ifd.Compression is 8 or 32946)
+                {
+                    try
+                    {
+                        var span = buffer.AsSpan(0, want);
+                        size = IsZlibStream(strip) ? PngShared.InflateZlib(strip, span) : PngShared.InflateRaw(strip, span);
+                    }
+                    catch (InvalidDataException) { size = 0; }
+                }
+
+                if (size <= 0)
+                {
+                    // LZW/PackBits 或 zlib 回退：走通用解压
+                    var block = DecompressStrip(strip, ifd.Compression);
+                    var fallback = Math.Min(block.Length, want) / 3;
+                    if (fallback > 0)
+                    {
+                        ConvertRgbToRgba(block, pixels.Slice(written * 4, fallback * 4), fallback);
+                        written += fallback;
+                    }
+                    continue;
+                }
+
+                var pixelsInStrip = Math.Min(size, want) / 3;
+                if (pixelsInStrip > 0)
+                {
+                    ConvertRgbToRgba(buffer.AsSpan(0, pixelsInStrip * 3), pixels.Slice(written * 4, pixelsInStrip * 4), pixelsInStrip);
+                    written += pixelsInStrip;
+                }
+            }
+            finally
+            {
+                PngShared.ReturnLarge(buffer);
+            }
+        }
+
+        if (written < total) throw new InvalidDataException("The TIFF pixel data is truncated.");
+
+        return frame;
+    }
+
+    /// <summary>把紧密排列的 RGB 三元组展开成 RGBA32，一次写入一个 32 位像素</summary>
+    /// <param name="source">RGB 源数据</param>
+    /// <param name="dest">RGBA 目标</param>
+    /// <param name="count">像素个数</param>
+    private static void ConvertRgbToRgba(ReadOnlySpan<Byte> source, Span<Byte> dest, Int32 count)
+    {
+        for (var i = 0; i < count; i++)
+        {
+            var s = i * 3;
+            var value = (UInt32)source[s] | (UInt32)source[s + 1] << 8 | (UInt32)source[s + 2] << 16 | 0xFF000000u;
+#if NET8_0_OR_GREATER
+            Unsafe.WriteUnaligned(ref dest[i * 4], value);
+#else
+            var d = i * 4;
+            dest[d] = source[s];
+            dest[d + 1] = source[s + 1];
+            dest[d + 2] = source[s + 2];
+            dest[d + 3] = 255;
+#endif
+        }
+    }
+
+    private static Boolean IsZlibStream(ReadOnlySpan<Byte> data)    {
         if (data.Length < 6) return false;
 
         var cmf = data[0];
