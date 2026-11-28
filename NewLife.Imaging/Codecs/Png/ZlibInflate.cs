@@ -14,6 +14,9 @@ internal ref struct ZlibInflate
     /// <summary>快表位数，命中率与表体积的折中</summary>
     private const Int32 FastBits = 10;
 
+    /// <summary>快表索引掩码</summary>
+    private const UInt64 FastMask = (1UL << FastBits) - 1;
+
     /// <summary>Huffman 最大码长</summary>
     private const Int32 MaxBits = 15;
 
@@ -141,8 +144,13 @@ internal ref struct ZlibInflate
     {
         if (count == 0) return 0;
 
-        var value = PeekBits(count);
-        SkipBits(count);
+        // 取位与跳位合并，省掉 PeekBits/SkipBits 各一次位缓冲检查
+        if (_bitCount < count) Refill();
+
+        var value = (Int32)(_bitBuffer & ((1UL << count) - 1));
+        _bitBuffer >>= count;
+        _bitCount -= count;
+        if (_bitCount < 0) _bitCount = 0;
 
         return value;
     }
@@ -284,10 +292,14 @@ internal ref struct ZlibInflate
 
     private Int32 DecodeSymbol(Huffman table)
     {
-        var entry = table.Fast[PeekBits(FastBits)];
+        // 快表路径直接操作位缓冲：一次检查、一次查表、一次移位
+        if (_bitCount < FastBits) Refill();
+        var entry = table.Fast[(Int32)(_bitBuffer & FastMask)];
         if (entry != 0)
         {
-            SkipBits(entry >> 16);
+            var length = entry >> 16;
+            _bitBuffer >>= length;
+            _bitCount -= length;
 
             return entry & 0xFFFF;
         }
