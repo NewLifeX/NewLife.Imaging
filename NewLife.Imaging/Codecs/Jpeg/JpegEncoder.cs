@@ -104,6 +104,8 @@ internal static class JpegEncoder
 
             var quantLuminance = BuildQuantTable(JpegShared.LuminanceQuant, quality);
             var quantChrominance = BuildQuantTable(JpegShared.ChrominanceQuant, quality);
+            var invLuminance = BuildInverseTable(quantLuminance);
+            var invChrominance = BuildInverseTable(quantChrominance);
 
             WriteSOI(output);
             WriteApp0(output, metadata?.DpiX ?? 0, metadata?.DpiY ?? 0);
@@ -113,7 +115,7 @@ internal static class JpegEncoder
 
             if (progressive)
             {
-                EncodeProgressiveColor(output, width, height, gray, mode, yPlane, cb, cr, chromaWidth, chromaHeight, quantLuminance, quantChrominance);
+                EncodeProgressiveColor(output, width, height, gray, mode, yPlane, cb, cr, chromaWidth, chromaHeight, invLuminance, invChrominance);
                 return;
             }
 
@@ -138,14 +140,14 @@ internal static class JpegEncoder
                     {
                         for (var h = 0; h < maxH; h++)
                         {
-                            EncodeBlock(yPlane, width, height, mcuX * mcuWidth + h * 8, mcuY * mcuHeight + v * 8, quantLuminance, _dcLuminance, _acLuminance, writer, ref previous[0]);
+                            EncodeBlock(yPlane, width, height, mcuX * mcuWidth + h * 8, mcuY * mcuHeight + v * 8, invLuminance, _dcLuminance, _acLuminance, writer, ref previous[0]);
                         }
                     }
 
                     if (!gray)
                     {
-                        EncodeBlock(cb, chromaWidth, chromaHeight, mcuX * 8, mcuY * 8, quantChrominance, _dcChrominance, _acChrominance, writer, ref previous[1]);
-                        EncodeBlock(cr, chromaWidth, chromaHeight, mcuX * 8, mcuY * 8, quantChrominance, _dcChrominance, _acChrominance, writer, ref previous[2]);
+                        EncodeBlock(cb, chromaWidth, chromaHeight, mcuX * 8, mcuY * 8, invChrominance, _dcChrominance, _acChrominance, writer, ref previous[1]);
+                        EncodeBlock(cr, chromaWidth, chromaHeight, mcuX * 8, mcuY * 8, invChrominance, _dcChrominance, _acChrominance, writer, ref previous[2]);
                     }
                 }
             }
@@ -189,6 +191,7 @@ internal static class JpegEncoder
             }
 
             var quantLuminance = BuildQuantTable(JpegShared.LuminanceQuant, quality);
+            var invLuminance = BuildInverseTable(quantLuminance);
 
             WriteSOI(output);
             WriteApp0(output, metadata?.DpiX ?? 0, metadata?.DpiY ?? 0);
@@ -197,7 +200,7 @@ internal static class JpegEncoder
             WriteDqt(output, quantLuminance, 0);
             if (progressive)
             {
-                EncodeProgressiveCmyk(output, width, height, cPlane, mPlane, yPlane, kPlane, quantLuminance);
+                EncodeProgressiveCmyk(output, width, height, cPlane, mPlane, yPlane, kPlane, invLuminance);
                 return;
             }
 
@@ -215,10 +218,10 @@ internal static class JpegEncoder
                 {
                     var x = mcuX * 8;
                     var y = mcuY * 8;
-                    EncodeBlock(cPlane, width, height, x, y, quantLuminance, _dcLuminance, _acLuminance, writer, ref previous[0]);
-                    EncodeBlock(mPlane, width, height, x, y, quantLuminance, _dcLuminance, _acLuminance, writer, ref previous[1]);
-                    EncodeBlock(yPlane, width, height, x, y, quantLuminance, _dcLuminance, _acLuminance, writer, ref previous[2]);
-                    EncodeBlock(kPlane, width, height, x, y, quantLuminance, _dcLuminance, _acLuminance, writer, ref previous[3]);
+                    EncodeBlock(cPlane, width, height, x, y, invLuminance, _dcLuminance, _acLuminance, writer, ref previous[0]);
+                    EncodeBlock(mPlane, width, height, x, y, invLuminance, _dcLuminance, _acLuminance, writer, ref previous[1]);
+                    EncodeBlock(yPlane, width, height, x, y, invLuminance, _dcLuminance, _acLuminance, writer, ref previous[2]);
+                    EncodeBlock(kPlane, width, height, x, y, invLuminance, _dcLuminance, _acLuminance, writer, ref previous[3]);
                 }
             }
 
@@ -316,7 +319,7 @@ internal static class JpegEncoder
         public Int32 AcTableId;
     }
 
-    private static void EncodeProgressiveColor(IBufferWriter<Byte> output, Int32 width, Int32 height, Boolean gray, JpegSubsampling mode, Byte[] yPlane, Byte[] cbPlane, Byte[] crPlane, Int32 chromaWidth, Int32 chromaHeight, Int32[] quantLuminance, Int32[] quantChrominance)
+    private static void EncodeProgressiveColor(IBufferWriter<Byte> output, Int32 width, Int32 height, Boolean gray, JpegSubsampling mode, Byte[] yPlane, Byte[] cbPlane, Byte[] crPlane, Int32 chromaWidth, Int32 chromaHeight, Double[] invLuminance, Double[] invChrominance)
     {
         var use420 = !gray && mode == JpegSubsampling.Yuv420;
         var use422 = !gray && mode == JpegSubsampling.Yuv422;
@@ -326,12 +329,12 @@ internal static class JpegEncoder
         var mcusY = (height + maxV * 8 - 1) / (maxV * 8);
         var components = new List<ProgressiveComponent>
         {
-            BuildComponent(yPlane, width, height, quantLuminance, 1, maxH, maxV, 0, 0, mcusX * maxH, mcusY * maxV),
+            BuildComponent(yPlane, width, height, invLuminance, 1, maxH, maxV, 0, 0, mcusX * maxH, mcusY * maxV),
         };
         if (!gray)
         {
-            components.Add(BuildComponent(cbPlane, chromaWidth, chromaHeight, quantChrominance, 2, 1, 1, 1, 1, mcusX, mcusY));
-            components.Add(BuildComponent(crPlane, chromaWidth, chromaHeight, quantChrominance, 3, 1, 1, 1, 1, mcusX, mcusY));
+            components.Add(BuildComponent(cbPlane, chromaWidth, chromaHeight, invChrominance, 2, 1, 1, 1, 1, mcusX, mcusY));
+            components.Add(BuildComponent(crPlane, chromaWidth, chromaHeight, invChrominance, 3, 1, 1, 1, 1, mcusX, mcusY));
         }
 
         WriteSof2(output, width, height, gray, mode);
@@ -341,16 +344,16 @@ internal static class JpegEncoder
         output.WriteByteValue(0xD9);
     }
 
-    private static void EncodeProgressiveCmyk(IBufferWriter<Byte> output, Int32 width, Int32 height, Byte[] cPlane, Byte[] mPlane, Byte[] yPlane, Byte[] kPlane, Int32[] quant)
+    private static void EncodeProgressiveCmyk(IBufferWriter<Byte> output, Int32 width, Int32 height, Byte[] cPlane, Byte[] mPlane, Byte[] yPlane, Byte[] kPlane, Double[] invLuminance)
     {
         var mcusX = (width + 7) / 8;
         var mcusY = (height + 7) / 8;
         var components = new List<ProgressiveComponent>
         {
-            BuildComponent(cPlane, width, height, quant, 1, 1, 1, 0, 0, mcusX, mcusY),
-            BuildComponent(mPlane, width, height, quant, 2, 1, 1, 0, 0, mcusX, mcusY),
-            BuildComponent(yPlane, width, height, quant, 3, 1, 1, 0, 0, mcusX, mcusY),
-            BuildComponent(kPlane, width, height, quant, 4, 1, 1, 0, 0, mcusX, mcusY),
+            BuildComponent(cPlane, width, height, invLuminance, 1, 1, 1, 0, 0, mcusX, mcusY),
+            BuildComponent(mPlane, width, height, invLuminance, 2, 1, 1, 0, 0, mcusX, mcusY),
+            BuildComponent(yPlane, width, height, invLuminance, 3, 1, 1, 0, 0, mcusX, mcusY),
+            BuildComponent(kPlane, width, height, invLuminance, 4, 1, 1, 0, 0, mcusX, mcusY),
         };
 
         WriteSof2Cmyk(output, width, height);
@@ -360,7 +363,7 @@ internal static class JpegEncoder
         output.WriteByteValue(0xD9);
     }
 
-    private static ProgressiveComponent BuildComponent(Byte[] plane, Int32 width, Int32 height, Int32[] quant, Int32 id, Int32 h, Int32 v, Int32 dcTable, Int32 acTable, Int32 coefficientsWide, Int32 coefficientsHigh)
+    private static ProgressiveComponent BuildComponent(Byte[] plane, Int32 width, Int32 height, Double[] inverse, Int32 id, Int32 h, Int32 v, Int32 dcTable, Int32 acTable, Int32 coefficientsWide, Int32 coefficientsHigh)
     {
         var blocksWide = (width + 7) / 8;
         var blocksHigh = (height + 7) / 8;
@@ -397,9 +400,8 @@ internal static class JpegEncoder
                 var offset = (blockY * coefficientsWide + blockX) * 64;
                 for (var i = 0; i < 64; i++)
                 {
-                    var value = block[i];
-                    var q = quant[i] << 3;
-                    result.Coefficients[offset + i] = (value + (value >= 0 ? q / 2 : -q / 2)) / q;
+                    var scaled = block[i] * inverse[i];
+                    result.Coefficients[offset + i] = (Int32)(scaled + (scaled >= 0 ? 0.5 : -0.5));
                 }
             }
         }
@@ -671,7 +673,7 @@ internal static class JpegEncoder
         }
     }
 
-    private static void EncodeBlock(Byte[] plane, Int32 planeWidth, Int32 planeHeight, Int32 originX, Int32 originY, Int32[] quant, JpegHuffmanEncoder dcTable, JpegHuffmanEncoder acTable, JpegBitWriter writer, ref Int32 previousDc)
+    private static void EncodeBlock(Byte[] plane, Int32 planeWidth, Int32 planeHeight, Int32 originX, Int32 originY, Double[] inverse, JpegHuffmanEncoder dcTable, JpegHuffmanEncoder acTable, JpegBitWriter writer, ref Int32 previousDc)
     {
         Span<Int32> block = stackalloc Int32[64];
         for (var y = 0; y < 8; y++)
@@ -688,9 +690,9 @@ internal static class JpegEncoder
 
         for (var i = 0; i < 64; i++)
         {
-            var value = block[i];
-            var q = quant[i] << 3;  // Forward 输出为真实 DCT 的 8 倍，按 8 倍步长量化
-            block[i] = (value + (value >= 0 ? q / 2 : -q / 2)) / q;
+            // 量化步长为 8 倍（Forward 输出为真实 DCT 的 8 倍），用倒数乘法代替逐系数整数除法
+            var scaled = block[i] * inverse[i];
+            block[i] = (Int32)(scaled + (scaled >= 0 ? 0.5 : -0.5));
         }
 
         var difference = block[0] - previousDc;
@@ -760,6 +762,15 @@ internal static class JpegEncoder
         }
 
         return table;
+    }
+
+    /// <summary>量化倒数表，量化时用乘法代替逐系数整数除法</summary>
+    private static Double[] BuildInverseTable(Int32[] quant)
+    {
+        var inverse = new Double[64];
+        for (var i = 0; i < 64; i++) inverse[i] = 1.0 / (quant[i] << 3);
+
+        return inverse;
     }
 
     private static Byte Clamp(Int32 value) => value < 0 ? (Byte)0 : value > 255 ? (Byte)255 : (Byte)value;

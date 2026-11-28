@@ -291,7 +291,9 @@ internal ref struct JpegBitReader
 internal sealed class JpegBitWriter
 {
     private readonly IBufferWriter<Byte> _output;
-    private UInt32 _buffer;
+    private readonly Byte[] _buffer = new Byte[4096];
+    private Int32 _position;
+    private UInt32 _bufferBits;
     private Int32 _count;
 
     public JpegBitWriter(IBufferWriter<Byte> output) => _output = output;
@@ -301,29 +303,47 @@ internal sealed class JpegBitWriter
     {
         if (count <= 0) return;
 
-        _buffer = (_buffer << count) | (UInt32)code;
+        _bufferBits = (_bufferBits << count) | (UInt32)code;
         _count += count;
 
         while (_count >= 8)
         {
             _count -= 8;
-            var value = (Byte)(_buffer >> _count);
-            _output.WriteByteValue(value);
-            if (value == 0xFF) _output.WriteByteValue(0x00);
+            Emit((Byte)(_bufferBits >> _count));
         }
     }
 
-    /// <summary>刷新剩余比特</summary>
+    /// <summary>刷新剩余比特并写出缓冲</summary>
     public void Flush()
     {
-        if (_count <= 0) return;
+        if (_count > 0)
+        {
+            Emit((Byte)(_bufferBits << (8 - _count)));
+            _bufferBits = 0;
+            _count = 0;
+        }
 
-        var value = (Byte)(_buffer << (8 - _count));
-        _output.WriteByteValue(value);
-        if (value == 0xFF) _output.WriteByteValue(0x00);
+        Drain();
+    }
 
-        _buffer = 0;
-        _count = 0;
+    /// <summary>写入一个字节，0xFF 后自动补 0x00 防止被当作标记</summary>
+    private void Emit(Byte value)
+    {
+        if (_position == _buffer.Length) Drain();
+        _buffer[_position++] = value;
+        if (value == 0xFF)
+        {
+            if (_position == _buffer.Length) Drain();
+            _buffer[_position++] = 0x00;
+        }
+    }
+
+    private void Drain()
+    {
+        if (_position == 0) return;
+
+        _output.WriteBytes(_buffer.AsSpan(0, _position));
+        _position = 0;
     }
 }
 

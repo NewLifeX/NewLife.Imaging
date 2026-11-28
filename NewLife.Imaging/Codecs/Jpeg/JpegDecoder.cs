@@ -1112,6 +1112,9 @@ internal static class JpegDecoder
         private readonly Int32[] _x0;
         private readonly Int32[] _x1;
         private readonly Int32[] _wx;
+        private Int32[] _cacheTop;
+        private Int32[] _cacheBottom;
+        private Int32 _cacheKey;
 
         public PlaneSampler(JpegComponent component, Int32 maxH, Int32 maxV, Int32 width)
         {
@@ -1120,6 +1123,9 @@ internal static class JpegDecoder
             _maxV = maxV;
             _scaleX = maxH / component.H;
             _scaleY = maxV / component.V;
+            _cacheTop = null;
+            _cacheBottom = null;
+            _cacheKey = -1;
 
             if (_scaleX == 2)
             {
@@ -1134,6 +1140,12 @@ internal static class JpegDecoder
                 _x0 = x0;
                 _x1 = x1;
                 _wx = wx;
+            }
+            else
+            {
+                _x0 = null;
+                _x1 = null;
+                _wx = null;
             }
         }
 
@@ -1153,13 +1165,28 @@ internal static class JpegDecoder
 
             if (_scaleX == 2 && _scaleY == 2)
             {
-                // 4:2:0 常见路径：横向按 0.75/0.25 固定权重，省掉索引与权重数组
+                // 4:2:0 常见路径：横向 0.75/0.25 上采样结果按行对缓存，相邻两行输出行复用同一对色度行
                 MapHalf(y, _component.PlaneHeight, out var y0, out var y1, out var wy);
-                var topRow = y0 * planeWidth;
-                var bottomRow = y1 * planeWidth;
-                var lastColumn = planeWidth - 1;
-                var x = 0;
-                for (; x < width; x += 2) ReadHalfPair(plane, topRow, bottomRow, lastColumn, wy, x, dest);
+                var key = y0 * 65536 + y1;
+                if (key != _cacheKey)
+                {
+                    _cacheTop ??= new Int32[width];
+                    _cacheBottom ??= new Int32[width];
+                    BuildHalfRow(y0, _cacheTop);
+                    BuildHalfRow(y1, _cacheBottom);
+                    _cacheKey = key;
+                }
+
+                var top = _cacheTop;
+                var bottom = _cacheBottom;
+                if (wy == 0)
+                {
+                    for (var x = 0; x < width; x++) dest[x] = top[x];
+                }
+                else
+                {
+                    for (var x = 0; x < width; x++) dest[x] = (top[x] * (256 - wy) + bottom[x] * wy + 128) >> 8;
+                }
 
                 return;
             }
@@ -1222,36 +1249,28 @@ internal static class JpegDecoder
 
             for (var x = 0; x < width; x++) dest[x] = (Int32)Sample(_component, _maxH, _maxV, x, y);
         }
-    }
 
-    /// <summary>4:2:0 横向 0.75/0.25 上采样，一次产出相邻两个像素</summary>
-    private static void ReadHalfPair(Byte[] plane, Int32 topRow, Int32 bottomRow, Int32 lastColumn, Int32 wy, Int32 x, Span<Int32> dest)
-    {
-        var k = x >> 1;
-        var current = plane[topRow + k];
-        var previous = k > 0 ? plane[topRow + k - 1] : current;
-        var next = k < lastColumn ? plane[topRow + k + 1] : current;
-
-        var even = (previous * 64 + current * 192 + 128) >> 8;
-        var odd = (current * 192 + next * 64 + 128) >> 8;
-
-        if (wy != 0)
+        /// <summary>把一行色度横向放大一倍，结果缓存供相邻输出行复用</summary>
+        private void BuildHalfRow(Int32 row, Int32[] dest)
         {
-            var bottomCurrent = plane[bottomRow + k];
-            var bottomPrevious = k > 0 ? plane[bottomRow + k - 1] : bottomCurrent;
-            var bottomNext = k < lastColumn ? plane[bottomRow + k + 1] : bottomCurrent;
+            var plane = _component.Plane;
+            var planeWidth = _component.PlaneWidth;
+            var start = row * planeWidth;
+            var last = planeWidth - 1;
+            var position = 0;
+            for (var k = 0; k < planeWidth; k++)
+            {
+                var current = plane[start + k];
+                var previous = k > 0 ? plane[start + k - 1] : current;
+                var next = k < last ? plane[start + k + 1] : current;
 
-            var bottomEven = (bottomPrevious * 64 + bottomCurrent * 192 + 128) >> 8;
-            var bottomOdd = (bottomCurrent * 192 + bottomNext * 64 + 128) >> 8;
-
-            even = (even * (256 - wy) + bottomEven * wy + 128) >> 8;
-            odd = (odd * (256 - wy) + bottomOdd * wy + 128) >> 8;
+                dest[position++] = (previous * 64 + current * 192 + 128) >> 8;
+                if (position < dest.Length) dest[position++] = (current * 192 + next * 64 + 128) >> 8;
+            }
         }
-
-        dest[x] = even;
-        if (x + 1 < dest.Length) dest[x + 1] = odd;
     }
 
+    /// <summary>4:2:0 纵向权重映射，偶数行取 (k-1,k) 与 3/4，奇数行取 (k,k+1) 与 1/4</summary>
     private static void MapHalf(Int32 output, Int32 length, out Int32 index0, out Int32 index1, out Int32 weight)
     {
         var k = output >> 1;
