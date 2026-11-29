@@ -830,6 +830,28 @@ internal static class WebPDecoder
                     var greenToBlue = unchecked((SByte)Unsafe.Add(ref dataRef, q + 1));
                     var greenToRed = unchecked((SByte)Unsafe.Add(ref dataRef, q + 2));
                     var end = Math.Min(width, x + tileWidth);
+#if NET8_0_OR_GREATER
+                    if (Avx2.IsSupported)
+                    {
+                        // 8 个像素一批：同一瓦片系数不变，字节先符号扩展成 32 位再按定点乘加
+                        var greenToRedWide = Vector256.Create((Int32)greenToRed);
+                        var greenToBlueWide = Vector256.Create((Int32)greenToBlue);
+                        var redToBlueWide = Vector256.Create((Int32)redToBlue);
+                        var byteMask = Vector256.Create(unchecked((Int32)0xFF));
+                        var keepAlphaGreen = Vector256.Create(unchecked((Int32)0xFF00FF00));
+                        for (; x + 8 <= end; x += 8, p += 32)
+                        {
+                            ref var block = ref Unsafe.Add(ref pixelRef, p);
+                            var value = Unsafe.ReadUnaligned<Vector256<Int32>>(ref block);
+                            var green = Vector256.ShiftRightArithmetic(Vector256.ShiftLeft(value, 16), 24);
+                            var red = (value & byteMask) + Vector256.ShiftRightArithmetic(greenToRedWide * green, 5);
+                            var blue = (Vector256.ShiftRightLogical(value, 16) & byteMask) + Vector256.ShiftRightArithmetic(greenToBlueWide * green, 5);
+                            var redByte = Vector256.ShiftRightArithmetic(Vector256.ShiftLeft(red, 24), 24);
+                            blue += Vector256.ShiftRightArithmetic(redToBlueWide * redByte, 5);
+                            Vector256.StoreUnsafe((value & keepAlphaGreen) | (red & byteMask) | ((blue & byteMask) << 16), ref Unsafe.As<Byte, Int32>(ref block));
+                        }
+                    }
+#endif
                     for (; x < end; x++)
                     {
                         ref var pixel = ref Unsafe.Add(ref pixelRef, p);
