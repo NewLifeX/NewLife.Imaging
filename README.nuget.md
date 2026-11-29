@@ -19,7 +19,7 @@
 
 > English | **[简体中文](https://github.com/NewLifeX/NewLife.Imaging/blob/master/README.zh-CN.md)**
 
-A pure managed .NET imaging foundation library: JPEG, PNG, GIF, BMP, ICO, QOI and PNM codecs, pixel processing, drawing primitives and metadata, with zero native dependencies by default.
+A pure managed .NET imaging foundation library: JPEG, PNG, GIF, BMP, ICO, QOI and PNM codecs, pixel processing, raster drawing and minimal vector fill, plus metadata, with zero native dependencies by default.
 
 Source: https://github.com/NewLifeX/NewLife.Imaging  
 NuGet: `NewLife.Imaging`
@@ -50,7 +50,7 @@ Targets `net45`, `netstandard2.0`, `netstandard2.1`, `net8.0` and `net10.0`.
 
 ## Features
 
-The library ships the pixel model, the codec contract, pixel processing, drawing primitives and pure managed codecs. JPEG, PNG, GIF, BMP, ICO, QOI, PNM and TIFF (baseline, Deflate/LZW/PackBits, 8/16/32-bit float, CMYK) encode and decode in the main package; WebP supports VP8L lossless encode/decode, VP8 lossy key-frame decoding with alpha, and VP8/VP8L animation; JPEG supports CMYK encode/decode. Metadata covers raw EXIF/XMP/IPTC/ICC blocks plus EXIF/IPTC/XMP common-tag models, orientation, DPI, PNG text chunks and JPEG comments.
+The library ships the pixel model, the codec contract, pixel processing, drawing primitives and pure managed codecs. JPEG, PNG, GIF, BMP, ICO, QOI, PNM and TIFF (baseline, Deflate/LZW/PackBits, 8/16/32-bit float, CMYK) encode and decode in the main package; WebP supports VP8L lossless encode/decode, VP8 lossy key-frame decoding with alpha, and VP8/VP8L animation; JPEG supports CMYK encode/decode. GIF, ICO, TIFF, WebP and APNG support multi-frame read/write. Metadata covers raw EXIF/XMP/IPTC/ICC blocks plus EXIF/IPTC/XMP common-tag models, orientation, DPI, PNG text chunks and JPEG comments.
 
 <details>
 <summary><b>Image Codecs</b></summary>
@@ -58,8 +58,8 @@ The library ships the pixel model, the codec contract, pixel processing, drawing
 | Capability | What it gives you |
 | --- | --- |
 | Image frame model | One flat buffer, one pixel format and one stride convention shared by every NewLife library |
-| Pixel formats | 8-bit Gray/RGB/BGR/RGBA/BGRA, 16-bit Gray/RGB/RGBA, float Gray/RGB/RGBA and CMYK32 |
-| Codec contract | `IImageDecoder` / `IImageEncoder` with `ImageCodecCapabilities`, plus a thread-safe `ImageCodecs` registry |
+| Pixel formats | 8-bit Gray/RGB/BGR/RGBA/BGRA, 16-bit Gray/RGB/RGBA, float Gray/RGB/RGBA and CMYK32 with explicit byte layout |
+| Codec contract | `IImageDecoder` / `IImageEncoder` with `ImageCodecCapabilities`, plus a thread-safe `ImageCodecs` registry for extension and magic-byte lookup |
 | JPEG, PNG, GIF, BMP, ICO, QOI, PNM, TIFF | Pure managed encoding and decoding; JPEG CMYK, TIFF 8/16/32-bit float and Deflate/LZW/PackBits; GIF/ICO/TIFF/APNG support multiple frames |
 | WebP | Pure managed VP8L lossless encoding, full VP8L decoding, VP8 lossy key-frame decoding with alpha, and VP8/VP8L animation |
 | Format sniffing | Magic-byte detection through `FindByData` for all decodable formats |
@@ -87,17 +87,20 @@ Implemented today: pixel format conversion, resize with nearest-neighbor and bil
 <details>
 <summary><b>Drawing Primitives</b></summary>
 
-Implemented today: canvas clearing and filling, Bresenham lines, rectangles, 8x8 bitmap text, image blitting and captcha generation. The remaining rows are planned.
+Implemented today: canvas clearing and filling, Bresenham lines, rectangles, anti-aliased shapes, bitmap glyphs, glyph transforms, captcha images, gradients and minimal path filling.
 
 | Capability | What it gives you |
 | --- | --- |
 | Basic shapes | Lines, rectangles, circles, ellipses and polygons drawn directly on a frame |
-| Anti-aliasing | Coverage-based blending for lines and polygon edges |
-| Bitmap text | Built-in 8x16 ASCII font with scaling and foreground/background colors |
+| Anti-aliasing | Coverage-based blending for lines, polygon edges and filled paths |
+| Bitmap text | Built-in 8x8 ASCII bitmap font with scaling (for example 8x16 output) and foreground/background colors |
+| Glyph sources | Pluggable `IGlyphSource` coverage glyphs, built-in math symbols and 347 common Chinese bitmap glyphs |
+| Text effects | Per-glyph rotation, shear and wave distortion for captcha and watermark use |
 | Image composition | Blit, scaled draw, alpha blend and opaque overwrite |
-| Captcha images | Random code with noise lines and dots, ready for admin login pages |
+| Captcha images | Random code with noise lines, curves and dots, ready for admin login pages |
 | Clipping and masks | Rectangle clip regions and single-channel masks |
 | Gradients | Linear and radial gradients with multiple color stops |
+| Vector fill | MoveTo/LineTo/quadratic and cubic Bezier paths, non-zero and even-odd anti-aliased fill, affine transforms |
 
 </details>
 
@@ -198,6 +201,7 @@ NewLife is a layered ecosystem of independently versioned open-source projects. 
 | [Feature List](https://github.com/NewLifeX/NewLife.Imaging/blob/master/Doc/模块清单.md) | Implementation, test and documentation status |
 | [Architecture](https://github.com/NewLifeX/NewLife.Imaging/blob/master/Doc/架构设计.md) | Structure, boundaries and key design decisions |
 | [Competitive Analysis](https://github.com/NewLifeX/NewLife.Imaging/blob/master/Doc/竞品分析.md) | Comparison with ImageSharp, SkiaSharp, Magick.NET and others |
+| [Usage Guide](https://github.com/NewLifeX/NewLife.Imaging/blob/master/Doc/使用规范.md) | Integration rules for upper-layer libraries (Office / Cube / Vision) |
 | [Change Log](https://github.com/NewLifeX/NewLife.Imaging/blob/master/Doc/ChangeLog.md) | Release history |
 | [Samples](https://github.com/NewLifeX/NewLife.Imaging/blob/master/Samples/ImagingDemo) | Runnable console sample |
 
@@ -214,3 +218,5 @@ pwsh -File Tools/Scripts/check-readmes.ps1
 ## License
 
 [MIT License](https://github.com/NewLifeX/NewLife.Imaging/blob/master/LICENSE)
+
+The built-in Chinese bitmap glyph subset is derived from GNU Unifont under the SIL Open Font License 1.1; see `THIRD-PARTY-NOTICES.md`.

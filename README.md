@@ -17,7 +17,7 @@
 
 > English | **[简体中文](README.zh-CN.md)**
 
-A pure managed .NET imaging foundation library: JPEG, PNG, GIF, BMP, ICO, QOI and PNM codecs, pixel processing, drawing primitives and metadata, with zero native dependencies by default.
+A pure managed .NET imaging foundation library: JPEG, PNG, GIF, BMP, ICO, QOI and PNM codecs, pixel processing, raster drawing and minimal vector fill, plus metadata, with zero native dependencies by default.
 
 Source: https://github.com/NewLifeX/NewLife.Imaging  
 NuGet: `NewLife.Imaging`
@@ -85,17 +85,20 @@ Implemented today: pixel format conversion, resize with nearest-neighbor and bil
 <details>
 <summary><b>Drawing Primitives</b></summary>
 
-Implemented today: canvas clearing and filling, Bresenham lines, rectangles, 8x8 bitmap text, image blitting and captcha generation. The remaining rows are planned.
+Implemented today: canvas clearing and filling, Bresenham lines, rectangles, anti-aliased shapes, bitmap glyphs, glyph transforms, captcha images, gradients and minimal path filling.
 
 | Capability | What it gives you |
 | --- | --- |
 | Basic shapes | Lines, rectangles, circles, ellipses and polygons drawn directly on a frame |
-| Anti-aliasing | Coverage-based blending for lines and polygon edges |
-| Bitmap text | Built-in 8x16 ASCII font with scaling and foreground/background colors |
+| Anti-aliasing | Coverage-based blending for lines, polygon edges and filled paths |
+| Bitmap text | Built-in 8x8 ASCII bitmap font with scaling (for example 8x16 output) and foreground/background colors |
+| Glyph sources | Pluggable `IGlyphSource` coverage glyphs, built-in math symbols and 347 common Chinese bitmap glyphs |
+| Text effects | Per-glyph rotation, shear and wave distortion for captcha and watermark use |
 | Image composition | Blit, scaled draw, alpha blend and opaque overwrite |
-| Captcha images | Random code with noise lines and dots, ready for admin login pages |
+| Captcha images | Random code with noise lines, curves and dots, ready for admin login pages |
 | Clipping and masks | Rectangle clip regions and single-channel masks |
 | Gradients | Linear and radial gradients with multiple color stops |
+| Vector fill | MoveTo/LineTo/quadratic and cubic Bezier paths, non-zero and even-odd anti-aliased fill, affine transforms |
 
 </details>
 
@@ -213,3 +216,5 @@ pwsh -File Tools/Scripts/check-readmes.ps1
 ## License
 
 [MIT License](LICENSE)
+
+The built-in Chinese bitmap glyph subset is derived from GNU Unifont under the SIL Open Font License 1.1; see `THIRD-PARTY-NOTICES.md`.

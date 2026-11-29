@@ -17,7 +17,7 @@
 
 > **[English](README.md)** | 简体中文
 
-纯托管 .NET 图像基础库：JPEG、PNG、GIF、BMP、ICO、QOI、PNM 编解码，像素处理、绘制原语与元数据，默认零原生依赖。
+纯托管 .NET 图像基础库：JPEG、PNG、GIF、BMP、ICO、QOI、PNM 编解码，像素处理、光栅绘制与最小矢量填充、元数据，默认零原生依赖。
 
 源码：https://github.com/NewLifeX/NewLife.Imaging  
 NuGet：`NewLife.Imaging`
@@ -85,17 +85,20 @@ File.WriteAllBytes("captcha.png", captcha.ToPng());
 <details>
 <summary><b>绘制原语</b></summary>
 
-已实现：画布清空与填充、Bresenham 直线、矩形、8x8 位图文字、图像位块传送与验证码生成；其余为规划中。
+已实现：画布清空与填充、Bresenham 直线、矩形、抗锯齿图形、位图字形、字形变换、验证码、渐变与最小路径填充。
 
 | 能力 | 带来的价值 |
 | --- | --- |
 | 基础图形 | 直接画在图像帧上的直线、矩形、圆、椭圆与多边形 |
-| 抗锯齿 | 按覆盖率混合线条与多边形边缘 |
-| 位图字体 | 内置 8x16 ASCII 字体，支持缩放与前景/背景色 |
+| 抗锯齿 | 按覆盖率混合线条、多边形边缘与填充路径 |
+| 位图字体 | 内置 8x8 ASCII 点阵字体，支持缩放（如 8x16 输出）与前景/背景色 |
+| 字形来源 | 可插拔 `IGlyphSource` 覆盖率字形，内置数学符号与 347 个常用汉字点阵 |
+| 文字特效 | 单字符旋转、错切与波形扭曲，适用于验证码与水印 |
 | 图像合成 | 位块传送、缩放绘制、Alpha 混合与不透明覆盖 |
-| 验证码 | 随机字符叠加干扰线与噪点，可直接用于后台登录页 |
+| 验证码 | 随机字符叠加干扰线、曲线与噪点，可直接用于后台登录页 |
 | 裁剪与蒙版 | 矩形裁剪区与单通道蒙版 |
 | 渐变 | 支持多色标的线性与径向渐变 |
+| 矢量填充 | MoveTo/LineTo/二次与三次贝塞尔路径，非零/奇偶抗锯齿填充与仿射变换 |
 
 </details>
 
@@ -213,4 +216,6 @@ pwsh -File Tools/Scripts/check-readmes.ps1
 ## 许可证
 
 [MIT 许可证](LICENSE)
+
+内置中文字形子集取自 GNU Unifont，按 SIL Open Font License 1.1 使用；详见 `THIRD-PARTY-NOTICES.md`。
 
