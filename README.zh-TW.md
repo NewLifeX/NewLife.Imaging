@@ -50,6 +50,10 @@ File.WriteAllBytes("captcha.png", captcha.ToPng());
 
 已實作像素模型、編解碼契約、像素處理、繪製基本元件與純受控編解碼器。JPEG、PNG、GIF、BMP、ICO、QOI、PNM、TIFF 與 WebP 在主套件內完成編碼與解碼；JPEG 支援 CMYK，TIFF 支援 Deflate/LZW/PackBits、8/16/32 位元與多頁，WebP 支援 VP8L/VP8 與動畫。GIF、ICO、TIFF、WebP 與 APNG 支援多影格讀寫。中繼資料涵蓋 EXIF/XMP/IPTC/ICC 原始區塊、常用標籤模型、方向、DPI、PNG 文字區塊與 JPEG 註解。OpenCL 與 nvJPEG 選用加速會在執行時偵測，無法使用時回退受控路徑。
 
+## 效能
+
+基準測試分別報告 `NewLife(CPU)` 與 `NewLife(GPU)` 並與競品同表比較，文件依每種操作選用較快的路徑。在 i9-10900K + RTX 4060 上，1024² 照片語料 JPEG 解碼為 **GPU（nvJPEG）6.55 ms**、CPU 7.11 ms；256² 為 **GPU 0.49 ms**、CPU 1.21 ms；2048² 則是 CPU 較快（29.37 ms 對 30.47 ms）。未實作 GPU 編碼；PNG、GIF、WebP、TIFF、BMP、QOI、PNM 與 JPEG 編碼均走 CPU。完整表格見[效能測試](Doc/性能测试.md)與[競品分析](Doc/竞品分析.md)。
+
 <details>
 <summary><b>影像編解碼</b></summary>
 

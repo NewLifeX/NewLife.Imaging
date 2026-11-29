@@ -50,6 +50,10 @@ File.WriteAllBytes("captcha.png", captcha.ToPng());
 
 ピクセルモデル、コーデック契約、ピクセル処理、描画プリミティブ、純マネージド コーデックを提供します。JPEG、PNG、GIF、BMP、TIFF、WebP、ICO、QOI、PNM はメイン パッケージでエンコードとデコードを行います。JPEG は CMYK、TIFF は Deflate/LZW/PackBits・8/16/32 ビット・複数ページ、WebP は VP8L/VP8 とアニメーションに対応します。GIF、ICO、TIFF、WebP、APNG は複数フレームの読み書きに対応します。メタデータは EXIF/XMP/IPTC/ICC の生ブロック、共通タグモデル、向き、DPI、PNG テキスト チャンク、JPEG コメントを対象とします。OpenCL と nvJPEG のオプション加速は実行時に検出され、利用できない場合はマネージド経路に戻ります。
 
+## パフォーマンス
+
+ベンチマークは `NewLife(CPU)` と `NewLife(GPU)` を競合と並べて個別に報告し、ドキュメントは操作ごとに速い方の経路を採用します。i9-10900K + RTX 4060 では、1024² の写真コーパスの JPEG デコードが **GPU（nvJPEG）6.55 ms**、CPU 7.11 ms、256² が **GPU 0.49 ms**、CPU 1.21 ms、2048² では CPU が速くなります（29.37 ms 対 30.47 ms）。GPU エンコードは未実装で、PNG、GIF、WebP、TIFF、BMP、QOI、PNM と JPEG エンコードは CPU を使用します。詳細は[パフォーマンステスト](Doc/性能测试.md)と[競合分析](Doc/竞品分析.md)を参照してください。
+
 <details>
 <summary><b>画像コーデック</b></summary>
 

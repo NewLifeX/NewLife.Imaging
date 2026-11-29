@@ -50,6 +50,10 @@ Destinos: `net45`, `netstandard2.0`, `netstandard2.1`, `net8.0` y `net10.0`.
 
 La biblioteca incluye el modelo de píxeles, el contrato de códecs, el procesamiento de píxeles, las primitivas de dibujo y códecs totalmente administrados. JPEG, PNG, GIF, BMP, TIFF, WebP, ICO, QOI y PNM codifican y decodifican en el paquete principal; JPEG admite CMYK, TIFF Deflate/LZW/PackBits, 8/16/32 bits y varias páginas, y WebP VP8L/VP8 con animación. GIF, ICO, TIFF, WebP y APNG admiten varios fotogramas. Los metadatos cubren bloques EXIF/XMP/IPTC/ICC sin procesar, modelos de etiquetas comunes, orientación, DPI, bloques de texto PNG y comentarios JPEG. La aceleración opcional OpenCL y nvJPEG se detecta en tiempo de ejecución y recurre a las rutas administradas.
 
+## Rendimiento
+
+El benchmark informa `NewLife(CPU)` y `NewLife(GPU)` por separado frente a los competidores, y la documentación cita la ruta más rápida para cada operación. En un i9-10900K + RTX 4060, la decodificación JPEG del corpus de fotos de 1024² tarda **6.55 ms con GPU (nvJPEG)** frente a 7.11 ms en CPU; en 256² son **0.49 ms GPU** frente a 1.21 ms CPU, mientras que en 2048² la CPU es más rápida (29.37 ms frente a 30.47 ms). La codificación GPU no está implementada; PNG, GIF, WebP, TIFF, BMP, QOI, PNM y la codificación JPEG usan la CPU. Tablas completas en [Pruebas de rendimiento](Doc/性能测试.md) y [Análisis competitivo](Doc/竞品分析.md).
+
 <details>
 <summary><b>Códecs de imagen</b></summary>
 

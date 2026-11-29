@@ -50,6 +50,10 @@ Targets `net45`, `netstandard2.0`, `netstandard2.1`, `net8.0` and `net10.0`.
 
 The library ships the pixel model, the codec contract, pixel processing, drawing primitives and pure managed codecs. JPEG, PNG, GIF, BMP, ICO, QOI, PNM and TIFF (baseline, Deflate/LZW/PackBits, 8/16/32-bit float, CMYK) encode and decode in the main package; WebP supports VP8L lossless encode/decode, VP8 lossy key-frame decoding with alpha, and VP8/VP8L animation; JPEG supports CMYK encode/decode. GIF, ICO, TIFF, WebP and APNG support multi-frame read/write. Metadata covers raw EXIF/XMP/IPTC/ICC blocks plus EXIF/IPTC/XMP common-tag models, orientation, DPI, PNG text chunks and JPEG comments. Optional OpenCL and nvJPEG acceleration is detected at runtime and falls back to the managed paths.
 
+## Performance
+
+The benchmark runner reports `NewLife(CPU)` and `NewLife(GPU)` separately against competitors, and the documentation quotes the faster path for each operation. On an i9-10900K + RTX 4060, JPEG decode of the 1024² photo corpus is **6.55 ms with GPU (nvJPEG)** versus 7.11 ms on CPU; at 256² it is **0.49 ms GPU** versus 1.21 ms CPU, while 2048² is faster on CPU (29.37 ms versus 30.47 ms GPU). GPU encoding is not implemented; PNG, GIF, WebP, TIFF, BMP, QOI, PNM and JPEG encoding use the CPU paths. See [性能测试](Doc/性能测试.md) and [竞品分析](Doc/竞品分析.md) for the full tables.
+
 <details>
 <summary><b>Image Codecs</b></summary>
 

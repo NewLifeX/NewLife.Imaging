@@ -50,6 +50,10 @@ File.WriteAllBytes("captcha.png", captcha.ToPng());
 
 픽셀 모델, 코덱 계약, 픽셀 처리, 그리기 기본 요소와 순수 관리형 코덱을 제공합니다. JPEG, PNG, GIF, BMP, TIFF, WebP, ICO, QOI, PNM은 메인 패키지에서 인코딩과 디코딩을 수행합니다. JPEG는 CMYK, TIFF는 Deflate/LZW/PackBits·8/16/32비트·다중 페이지, WebP는 VP8L/VP8과 애니메이션을 지원합니다. GIF, ICO, TIFF, WebP, APNG는 다중 프레임 읽기/쓰기를 지원합니다. 메타데이터는 EXIF/XMP/IPTC/ICC 원시 블록, 공통 태그 모델, 방향, DPI, PNG 텍스트 청크, JPEG 주석을 다룹니다. OpenCL 및 nvJPEG 선택적 가속은 런타임에 감지되며 사용할 수 없으면 관리형 경로로 대체됩니다.
 
+## 성능
+
+벤치마크는 `NewLife(CPU)`와 `NewLife(GPU)`를 경쟁 제품과 함께 별도로 보고하며, 문서는 작업별로 더 빠른 경로를 인용합니다. i9-10900K + RTX 4060에서 1024² 사진 코퍼스 JPEG 디코딩은 **GPU(nvJPEG) 6.55 ms**, CPU 7.11 ms이고, 256²는 **GPU 0.49 ms**, CPU 1.21 ms이며, 2048²는 CPU가 더 빠릅니다(29.37 ms 대 30.47 ms). GPU 인코딩은 구현되지 않았으며 PNG, GIF, WebP, TIFF, BMP, QOI, PNM과 JPEG 인코딩은 CPU를 사용합니다. 전체 표는 [성능 테스트](Doc/性能测试.md)와 [경쟁 분석](Doc/竞品分析.md)을 참조하세요.
+
 <details>
 <summary><b>이미지 코덱</b></summary>
 
