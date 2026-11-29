@@ -33,6 +33,10 @@ internal static class JpegEncoder
     }
 
     /// <summary>编码图像帧写入目标缓冲</summary>
+#if NET8_0_OR_GREATER
+    // 单次编码就是完整工作负载，直接走全优化编译，避免分级编译把首个调用留在未优化代码
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+#endif
     public static void Encode(ImageFrame frame, IBufferWriter<Byte> output, Int32 quality, ImageMetadata metadata = null, Boolean progressive = false, JpegSubsampling? subsampling = null)
     {
         if (frame == null) throw new ArgumentNullException(nameof(frame));
@@ -300,6 +304,9 @@ internal static class JpegEncoder
     }
 
     /// <summary>把一行 24 位 RGB 转成亮度平面的一段；亮度权重之和为 65536，结果必然落在 0~255，无需钳制</summary>
+#if NET8_0_OR_GREATER
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+#endif
     private static void ConvertLumaRow(Byte[] source, Byte[] target, Int32 offset, Int32 width)
     {
         var x = 0;
@@ -336,6 +343,9 @@ internal static class JpegEncoder
     }
 
     /// <summary>4:2:0 专用：逐两行生成亮度平面，并按 2×2 块直接生成半分辨率色度</summary>
+#if NET8_0_OR_GREATER
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+#endif
     private static void EncodeYcbcr420(ImageFrame frame, Int32 width, Int32 height, Byte[] yPlane, Byte[] cbPlane, Byte[] crPlane, Int32 chromaWidth, Byte[] row, ArrayPool<Byte> pool)
     {
         var row2 = pool.Rent(width * 3);
@@ -566,8 +576,7 @@ internal static class JpegEncoder
             }
 
             var category = GetCategory(value);
-            table.Write(writer, (run << 4) | category);
-            WriteSigned(writer, value, category);
+            table.WriteSymbol(writer, (run << 4) | category, value, category);
             run = 0;
         }
 
@@ -627,8 +636,7 @@ internal static class JpegEncoder
         var difference = coefficient - previous;
         previous = coefficient;
         var category = GetCategory(difference);
-        table.Write(writer, category);
-        WriteSigned(writer, difference, category);
+        table.WriteSymbol(writer, category, difference, category);
     }
 
     private static void WriteAcCoefficients(JpegBitWriter writer, Int32[] coefficients, Int32 offset, JpegHuffmanEncoder table)
@@ -650,8 +658,7 @@ internal static class JpegEncoder
             }
 
             var category = GetCategory(value);
-            table.Write(writer, (run << 4) | category);
-            WriteSigned(writer, value, category);
+            table.WriteSymbol(writer, (run << 4) | category, value, category);
             run = 0;
         }
 
@@ -751,39 +758,21 @@ internal static class JpegEncoder
         }
     }
 
+#if NET8_0_OR_GREATER
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+#endif
     private static void EncodeBlock(Byte[] plane, Int32 planeWidth, Int32 planeHeight, Int32 originX, Int32 originY, Int32[] inverse, JpegHuffmanEncoder dcTable, JpegHuffmanEncoder acTable, JpegBitWriter writer, ref Int32 previousDc)
     {
         Span<Int32> block = stackalloc Int32[64];
-        if (originX + 8 <= planeWidth && originY + 8 <= planeHeight)
-        {
-            for (var y = 0; y < 8; y++)
-            {
-                var src = (originY + y) * planeWidth + originX;
-                var target = block.Slice(y * 8, 8);
-                for (var x = 0; x < 8; x++) target[x] = plane[src + x] - 128;
-            }
-        }
-        else
-        {
-            for (var y = 0; y < 8; y++)
-            {
-                var sy = Math.Min(originY + y, planeHeight - 1);
-                for (var x = 0; x < 8; x++)
-                {
-                    var sx = Math.Min(originX + x, planeWidth - 1);
-                    block[y * 8 + x] = plane[sy * planeWidth + sx] - 128;
-                }
-            }
-        }
+        LoadBlock(plane, planeWidth, planeHeight, originX, originY, block);
 
         JpegDct.Forward(block);
 
-        // 量化与 zigzag 重排：量化在自然顺序下成块向量化，再按之字形顺序取用
-        Span<Int32> zig = stackalloc Int32[64];
+        // 量化在自然顺序下原地完成，熵编码阶段再按之字形取用，省掉整块重排拷贝
+        ref var blockRef = ref MemoryMarshal.GetReference(block);
 #if NET8_0_OR_GREATER
         if (Avx2.IsSupported)
         {
-            ref var blockRef = ref MemoryMarshal.GetReference(block);
             ref var inverseRef = ref MemoryMarshal.GetReference(inverse.AsSpan());
             var rounding = Vector256.Create(32768);
             for (var i = 0; i < 64; i += 8)
@@ -791,29 +780,36 @@ internal static class JpegEncoder
                 var scaled = Vector256.LoadUnsafe(ref Unsafe.Add(ref blockRef, i)) * Vector256.LoadUnsafe(ref Unsafe.Add(ref inverseRef, i)) + rounding;
                 Vector256.StoreUnsafe(Vector256.ShiftRightArithmetic(scaled, 16), ref Unsafe.Add(ref blockRef, i));
             }
-
-            for (var k = 0; k < 64; k++) zig[k] = Unsafe.Add(ref blockRef, JpegShared.ZigZag[k]);
         }
         else
 #endif
         {
-            for (var k = 0; k < 64; k++)
+            for (var i = 0; i < 64; i++)
             {
-                var i = JpegShared.ZigZag[k];
-                zig[k] = Quantize(block[i], inverse[i]);
+                ref var coefficient = ref Unsafe.Add(ref blockRef, i);
+                coefficient = Quantize(coefficient, inverse[i]);
             }
         }
 
-        var difference = zig[0] - previousDc;
-        previousDc = zig[0];
+        var dc = blockRef;
+        ref var zigzagRef = ref JpegShared.ZigZag[0];
+        ref var dcCodes = ref dcTable.Codes;
+        ref var acCodes = ref acTable.Codes;
+
+        var difference = dc - previousDc;
+        previousDc = dc;
         var category = GetCategory(difference);
-        dcTable.Write(writer, category);
-        WriteSigned(writer, difference, category);
+        var packed = Unsafe.Add(ref dcCodes, category);
+        var length = (Int32)(packed >> 16);
+        if (category == 0)
+            writer.WriteBits((Int32)(packed & 0xFFFF), length);
+        else
+            writer.WriteBits((Int32)(packed & 0xFFFF) << category | (difference < 0 ? difference + (1 << category) - 1 : difference), length + category);
 
         var run = 0;
         for (var k = 1; k < 64; k++)
         {
-            var value = zig[k];
+            var value = Unsafe.Add(ref blockRef, Unsafe.Add(ref zigzagRef, k));
             if (value == 0)
             {
                 run++;
@@ -822,27 +818,75 @@ internal static class JpegEncoder
 
             while (run >= 16)
             {
-                acTable.Write(writer, 0xF0);
+                packed = Unsafe.Add(ref acCodes, 0xF0);
+                writer.WriteBits((Int32)(packed & 0xFFFF), (Int32)(packed >> 16));
                 run -= 16;
             }
 
             category = GetCategory(value);
-            acTable.Write(writer, (run << 4) | category);
-            WriteSigned(writer, value, category);
+            if (value < 0) value += (1 << category) - 1;
+            packed = Unsafe.Add(ref acCodes, (run << 4) | category);
+            writer.WriteBits((Int32)(packed & 0xFFFF) << category | value, (Int32)(packed >> 16) + category);
             run = 0;
         }
 
-        if (run > 0) acTable.Write(writer, 0x00);
+        if (run > 0)
+        {
+            packed = Unsafe.Add(ref acCodes, 0);
+            writer.WriteBits((Int32)(packed & 0xFFFF), (Int32)(packed >> 16));
+        }
     }
 
-    private static void WriteSigned(JpegBitWriter writer, Int32 value, Int32 category)
+    /// <summary>取 8×8 像素块并做电平搬移，整块边界完整时按行向量化装载</summary>
+#if NET8_0_OR_GREATER
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+#endif
+    private static void LoadBlock(Byte[] plane, Int32 planeWidth, Int32 planeHeight, Int32 originX, Int32 originY, Span<Int32> block)
     {
-        if (category == 0) return;
+        ref var blockRef = ref MemoryMarshal.GetReference(block);
+        if (originX + 8 <= planeWidth && originY + 8 <= planeHeight)
+        {
+#if NET8_0_OR_GREATER
+            if (Avx2.IsSupported)
+            {
+                ref var planeRef = ref MemoryMarshal.GetReference(plane.AsSpan());
+                var level = Vector256.Create(128);
+                for (var y = 0; y < 8; y++)
+                {
+                    var src = (originY + y) * planeWidth + originX;
+                    var bytes = Unsafe.ReadUnaligned<UInt64>(ref Unsafe.Add(ref planeRef, src));
+                    var values = Avx2.ConvertToVector256Int32(Vector128.CreateScalarUnsafe(bytes).AsByte());
+                    Vector256.StoreUnsafe(values - level, ref Unsafe.Add(ref blockRef, y * 8));
+                }
 
-        if (value < 0) value += (1 << category) - 1;
-        writer.WriteBits(value, category);
+                return;
+            }
+#endif
+            ref var planeBytes = ref MemoryMarshal.GetReference(plane.AsSpan());
+            for (var y = 0; y < 8; y++)
+            {
+                var src = (originY + y) * planeWidth + originX;
+                ref var source = ref Unsafe.Add(ref planeBytes, src);
+                ref var target = ref Unsafe.Add(ref blockRef, y * 8);
+                for (var x = 0; x < 8; x++) Unsafe.Add(ref target, x) = Unsafe.Add(ref source, x) - 128;
+            }
+
+            return;
+        }
+
+        for (var y = 0; y < 8; y++)
+        {
+            var sy = Math.Min(originY + y, planeHeight - 1);
+            ref var target = ref Unsafe.Add(ref blockRef, y * 8);
+            for (var x = 0; x < 8; x++)
+            {
+                var sx = Math.Min(originX + x, planeWidth - 1);
+                Unsafe.Add(ref target, x) = plane[sy * planeWidth + sx] - 128;
+            }
+        }
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Int32 GetCategory(Int32 value)
     {
         if (value == 0) return 0;

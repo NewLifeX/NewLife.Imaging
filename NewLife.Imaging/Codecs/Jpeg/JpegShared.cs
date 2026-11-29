@@ -311,12 +311,13 @@ internal ref struct JpegBitReader
 }
 
 /// <summary>JPEG 熵编码比特写入器</summary>
+/// <remarks>64 位累加器攒够 32 位整字冲刷，并整字探测 0xFF 决定是否走逐字节的填充慢路径。</remarks>
 internal sealed class JpegBitWriter
 {
     private readonly IBufferWriter<Byte> _output;
     private readonly Byte[] _buffer = new Byte[4096];
     private Int32 _position;
-    private UInt32 _bufferBits;
+    private UInt64 _bufferBits;
     private Int32 _count;
 
     public JpegBitWriter(IBufferWriter<Byte> output) => _output = output;
@@ -330,22 +331,52 @@ internal sealed class JpegBitWriter
         _bufferBits = (_bufferBits << count) | (UInt32)code;
         _count += count;
 
-        while (_count >= 8)
+        if (_count >= 32)
         {
-            _count -= 8;
-            Emit((Byte)(_bufferBits >> _count));
+            _count -= 32;
+            var word = (UInt32)(_bufferBits >> _count);
+            _bufferBits &= (1UL << _count) - 1;
+            EmitWord(word);
+        }
+    }
+
+    /// <summary>把 32 位整字冲刷到输出缓冲</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public void EmitWord(UInt32 word)
+    {
+        if (_position > _buffer.Length - 8) Drain();
+
+        // SWAR 探测四字节里是否含 0xFF，没有就整字写出，避免逐字节分支
+        var check = ~word;
+        if (((check - 0x01010101U) & ~check & 0x80808080U) == 0)
+        {
+            ref var destination = ref Unsafe.Add(ref MemoryMarshal.GetReference(_buffer.AsSpan()), _position);
+            Unsafe.WriteUnaligned(ref destination, BinaryPrimitives.ReverseEndianness(word));
+            _position += 4;
+        }
+        else
+        {
+            Emit((Byte)(word >> 24));
+            Emit((Byte)(word >> 16));
+            Emit((Byte)(word >> 8));
+            Emit((Byte)word);
         }
     }
 
     /// <summary>刷新剩余比特并写出缓冲</summary>
     public void Flush()
     {
+        while (_count >= 8)
+        {
+            _count -= 8;
+            Emit((Byte)(_bufferBits >> _count));
+        }
         if (_count > 0)
         {
             Emit((Byte)(_bufferBits << (8 - _count)));
-            _bufferBits = 0;
             _count = 0;
         }
+        _bufferBits = 0;
 
         Drain();
     }
@@ -392,11 +423,32 @@ internal sealed class JpegHuffmanEncoder
         }
     }
 
+    /// <summary>符号码表首元素引用，供热点循环免边界检查取用</summary>
+    public ref UInt32 Codes => ref _packed[0];
+
     /// <summary>写入一个符号</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Write(JpegBitWriter writer, Int32 symbol)
     {
         var packed = _packed[symbol];
         writer.WriteBits((Int32)(packed & 0xFFFF), (Int32)(packed >> 16));
+    }
+
+    /// <summary>写入符号及其附加位，码字与附加位合并成一次累加</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public void WriteSymbol(JpegBitWriter writer, Int32 symbol, Int32 value, Int32 category)
+    {
+        var packed = _packed[symbol];
+        var length = (Int32)(packed >> 16);
+        if (category == 0)
+        {
+            writer.WriteBits((Int32)(packed & 0xFFFF), length);
+            return;
+        }
+
+        // 负值按 JPEG 规则取反码，直接拼到码字低位
+        if (value < 0) value += (1 << category) - 1;
+        writer.WriteBits((Int32)(packed & 0xFFFF) << category | value, length + category);
     }
 }
 
@@ -405,6 +457,9 @@ internal static class JpegDct
 {
     /// <summary>正向 DCT，结果写入自然顺序的系数数组</summary>
     /// <remarks>采用 jpeg-6b jfdctint 的 13 位定点 AAN 算法，输出为真实 DCT 系数的 8 倍，量化时需按 8 倍步长处理。</remarks>
+#if NET8_0_OR_GREATER
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+#endif
     public static unsafe void Forward(Span<Int32> block)
     {
 #if NET8_0_OR_GREATER
