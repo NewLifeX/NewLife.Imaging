@@ -12,4 +12,6 @@
   <Project Path="XUnitTest/XUnitTest.csproj" />
   <Project Path="Benchmarks/NewLife.Imaging.Benchmarks/NewLife.Imaging.Benchmarks.csproj" />
   <Project Path="Samples/Net45Smoke/Net45Smoke.csproj" />
+  <Project Path="Tools/TestMatrix/Imaging.Certification/Imaging.Certification.csproj" />
+  <Project Path="Tools/TestMatrix/Imaging.XunitRunner/Imaging.XunitRunner.csproj" />
 </Solution>
