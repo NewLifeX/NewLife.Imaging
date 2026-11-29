@@ -7,7 +7,7 @@ using NewLife.Imaging.Codecs.Png;
 namespace NewLife.Imaging.Codecs.Tiff;
 
 /// <summary>基线 TIFF 解码器</summary>
-/// <remarks>支持未压缩、单条带或多条带、8/16 位灰度/RGB/RGBA、8 位 CMYK、浮点灰度/RGB 与多页 IFD；不处理压缩。</remarks>
+/// <remarks>支持未压缩、单条带或多条带、8/16 位灰度/RGB/RGBA、8 位 CMYK、浮点灰度/RGB 与多页 IFD；压缩支持 Deflate、LZW 与 PackBits。</remarks>
 internal static class TiffDecoder
 {
     private sealed class Ifd
@@ -38,7 +38,7 @@ internal static class TiffDecoder
 
     /// <summary>解码首帧，可指定目标像素格式</summary>
     /// <param name="data">TIFF 数据</param>
-    /// <param name="target">目标像素格式，为 Rgba32 时 8 位 RGB 图直接写入目标帧</param>
+    /// <param name="target">目标像素格式，为 Rgba32 时 8/16 位灰度/RGB/RGBA 与 8 位 CMYK 直接写入目标帧</param>
     /// <returns>解码得到的图像帧</returns>
     public static ImageFrame Decode(ReadOnlyMemory<Byte> data, PixelFormat? target)
     {
@@ -210,9 +210,14 @@ internal static class TiffDecoder
             };
         if (indexed && wide) throw new NotSupportedException("16-bit palette TIFF is not supported.");
 
-        // 8 位 RGB 直出 RGBA32：省掉 Rgb24 中间帧与整图二次转换
-        if (target == PixelFormat.Rgba32 && !wide && !float32 && !indexed && ifd.Photometric == 2 && samples == 3)
-            return DecodeRgbToRgba(data, ifd);
+        // 直出 RGBA32：省掉中间格式整帧与二次转换；16 位与 CMYK 复用同一套条带展开
+        if (target == PixelFormat.Rgba32 && !float32 && !indexed)
+        {
+            if (ifd.Photometric == 2 && samples == 3) return DecodeToRgba(data, ifd, wide ? DirectKind.Rgb16 : DirectKind.Rgb8);
+            if (wide && ifd.Photometric == 2 && samples == 4) return DecodeToRgba(data, ifd, DirectKind.Rgba16);
+            if (wide && ifd.Photometric == 1 && samples == 1) return DecodeToRgba(data, ifd, DirectKind.Gray16);
+            if (!wide && ifd.Photometric == 5 && samples == 4) return DecodeToRgba(data, ifd, DirectKind.Cmyk8);
+        }
 
         var frame = new ImageFrame(ifd.Width, ifd.Height, format);
         var pixels = frame.GetPixelSpan();
@@ -279,17 +284,30 @@ internal static class TiffDecoder
         return frame;
     }
 
-    /// <summary>8 位 RGB 条带直接展开成 RGBA32 帧，省掉 Rgb24 中间帧</summary>
+    /// <summary>直出 RGBA32 时的源像素布局</summary>
+    private enum DirectKind
+    {
+        Rgb8,
+        Gray16,
+        Rgb16,
+        Rgba16,
+        Cmyk8,
+    }
+
+    /// <summary>按目标格式直接展开条带为 RGBA32，省掉中间像素格式的整帧缓冲</summary>
     /// <param name="data">TIFF 数据</param>
     /// <param name="ifd">当前页的目录项</param>
+    /// <param name="kind">源像素布局</param>
     /// <returns>RGBA32 帧</returns>
-    private static ImageFrame DecodeRgbToRgba(ReadOnlySpan<Byte> data, Ifd ifd)
+    private static ImageFrame DecodeToRgba(ReadOnlySpan<Byte> data, Ifd ifd, DirectKind kind)
     {
+        var sourceBytes = GetDirectBytes(kind);
         var frame = new ImageFrame(ifd.Width, ifd.Height, PixelFormat.Rgba32);
         var pixels = frame.GetPixelSpan();
         var total = ifd.Width * ifd.Height;
-        var rowBytes = ifd.Width * 3;
+        var rowBytes = ifd.Width * sourceBytes;
         var stripBytes = (Int64)rowBytes * ifd.RowsPerStrip;
+        var bigEndian = !ifd.LittleEndian;
         var written = 0;
 
         for (var i = 0; i < ifd.StripOffsets.Length && written < total; i++)
@@ -299,17 +317,17 @@ internal static class TiffDecoder
             if (offset < 0 || length < 0 || offset + length > data.Length) throw new InvalidDataException("The TIFF strip is truncated.");
 
             var strip = data.Slice(offset, length);
-            var want = (Int32)Math.Min(stripBytes, (Int64)(total - written) * 3);
+            var want = (Int32)Math.Min(stripBytes, (Int64)(total - written) * sourceBytes);
             if (want <= 0) break;
 
             // 无压缩条带直接从源数据展开；压缩条带解到池化缓冲再展开，避免每条带一次整块分配
             if (ifd.Compression == 1)
             {
                 var raw = strip.Slice(0, Math.Min(strip.Length, want));
-                var count = raw.Length / 3;
+                var count = raw.Length / sourceBytes;
                 if (count > 0)
                 {
-                    ConvertRgbToRgba(raw, pixels.Slice(written * 4, count * 4), count);
+                    ConvertPixels(raw, pixels.Slice(written * 4, count * 4), count, kind, bigEndian);
                     written += count;
                 }
                 continue;
@@ -333,19 +351,19 @@ internal static class TiffDecoder
                 {
                     // LZW/PackBits 或 zlib 回退：走通用解压
                     var block = DecompressStrip(strip, ifd.Compression);
-                    var fallback = Math.Min(block.Length, want) / 3;
+                    var fallback = Math.Min(block.Length, want) / sourceBytes;
                     if (fallback > 0)
                     {
-                        ConvertRgbToRgba(block, pixels.Slice(written * 4, fallback * 4), fallback);
+                        ConvertPixels(block, pixels.Slice(written * 4, fallback * 4), fallback, kind, bigEndian);
                         written += fallback;
                     }
                     continue;
                 }
 
-                var pixelsInStrip = Math.Min(size, want) / 3;
+                var pixelsInStrip = Math.Min(size, want) / sourceBytes;
                 if (pixelsInStrip > 0)
                 {
-                    ConvertRgbToRgba(buffer.AsSpan(0, pixelsInStrip * 3), pixels.Slice(written * 4, pixelsInStrip * 4), pixelsInStrip);
+                    ConvertPixels(buffer.AsSpan(0, pixelsInStrip * sourceBytes), pixels.Slice(written * 4, pixelsInStrip * 4), pixelsInStrip, kind, bigEndian);
                     written += pixelsInStrip;
                 }
             }
@@ -360,27 +378,110 @@ internal static class TiffDecoder
         return frame;
     }
 
-    /// <summary>把紧密排列的 RGB 三元组展开成 RGBA32，一次写入一个 32 位像素</summary>
-    /// <param name="source">RGB 源数据</param>
+    /// <summary>源像素每像素占用的字节数</summary>
+    /// <param name="kind">源像素布局</param>
+    /// <returns>每像素字节数</returns>
+    private static Int32 GetDirectBytes(DirectKind kind) => kind switch
+    {
+        DirectKind.Rgb8 => 3,
+        DirectKind.Gray16 => 2,
+        DirectKind.Rgb16 => 6,
+        DirectKind.Rgba16 => 8,
+        _ => 4,
+    };
+
+    /// <summary>把紧密排列的源像素展开成 RGBA32，一次写入一个 32 位像素</summary>
+    /// <param name="source">源像素数据</param>
     /// <param name="dest">RGBA 目标</param>
     /// <param name="count">像素个数</param>
-    private static void ConvertRgbToRgba(ReadOnlySpan<Byte> source, Span<Byte> dest, Int32 count)
+    /// <param name="kind">源像素布局</param>
+    /// <param name="bigEndian">16 位样本是否大端</param>
+    private static void ConvertPixels(ReadOnlySpan<Byte> source, Span<Byte> dest, Int32 count, DirectKind kind, Boolean bigEndian)
     {
-        for (var i = 0; i < count; i++)
+        switch (kind)
         {
-            var s = i * 3;
-            var value = (UInt32)source[s] | (UInt32)source[s + 1] << 8 | (UInt32)source[s + 2] << 16 | 0xFF000000u;
-#if NET8_0_OR_GREATER
-            Unsafe.WriteUnaligned(ref dest[i * 4], value);
-#else
-            var d = i * 4;
-            dest[d] = source[s];
-            dest[d + 1] = source[s + 1];
-            dest[d + 2] = source[s + 2];
-            dest[d + 3] = 255;
-#endif
+            case DirectKind.Rgb8:
+                for (var i = 0; i < count; i++)
+                {
+                    var s = i * 3;
+                    WritePixel(dest, i, source[s], source[s + 1], source[s + 2], 255);
+                }
+                break;
+
+            case DirectKind.Gray16:
+                for (var i = 0; i < count; i++)
+                {
+                    var v = ToByte8(ReadSample(source, i * 2, bigEndian));
+                    WritePixel(dest, i, v, v, v, 255);
+                }
+                break;
+
+            case DirectKind.Rgb16:
+                for (var i = 0; i < count; i++)
+                {
+                    var s = i * 6;
+                    WritePixel(dest, i, ToByte8(ReadSample(source, s, bigEndian)), ToByte8(ReadSample(source, s + 2, bigEndian)), ToByte8(ReadSample(source, s + 4, bigEndian)), 255);
+                }
+                break;
+
+            case DirectKind.Rgba16:
+                for (var i = 0; i < count; i++)
+                {
+                    var s = i * 8;
+                    WritePixel(dest, i, ToByte8(ReadSample(source, s, bigEndian)), ToByte8(ReadSample(source, s + 2, bigEndian)), ToByte8(ReadSample(source, s + 4, bigEndian)), ToByte8(ReadSample(source, s + 6, bigEndian)));
+                }
+                break;
+
+            default:
+                for (var i = 0; i < count; i++)
+                {
+                    var s = i * 4;
+                    // 与宽帧转换同一条公式：r = (1-c)*(1-k)，再乘 255 取整
+                    var k = 1f - source[s + 3] / 255f;
+                    WritePixel(dest, i,
+                        (Byte)Math.Round((1f - source[s] / 255f) * k * 255f),
+                        (Byte)Math.Round((1f - source[s + 1] / 255f) * k * 255f),
+                        (Byte)Math.Round((1f - source[s + 2] / 255f) * k * 255f),
+                        255);
+                }
+                break;
         }
     }
+
+    /// <summary>写入一个 RGBA32 像素</summary>
+    /// <param name="dest">RGBA 目标</param>
+    /// <param name="index">像素序号</param>
+    /// <param name="r">红色分量</param>
+    /// <param name="g">绿色分量</param>
+    /// <param name="b">蓝色分量</param>
+    /// <param name="a">Alpha 分量</param>
+    private static void WritePixel(Span<Byte> dest, Int32 index, Byte r, Byte g, Byte b, Byte a)
+    {
+        var value = (UInt32)r | (UInt32)g << 8 | (UInt32)b << 16 | (UInt32)a << 24;
+#if NET8_0_OR_GREATER
+        Unsafe.WriteUnaligned(ref dest[index * 4], value);
+#else
+        var d = index * 4;
+        dest[d] = r;
+        dest[d + 1] = g;
+        dest[d + 2] = b;
+        dest[d + 3] = a;
+#endif
+    }
+
+    /// <summary>按文件字节序读取 16 位样本</summary>
+    /// <param name="source">源像素数据</param>
+    /// <param name="offset">样本偏移</param>
+    /// <param name="bigEndian">是否大端</param>
+    /// <returns>16 位样本值</returns>
+    private static UInt16 ReadSample(ReadOnlySpan<Byte> source, Int32 offset, Boolean bigEndian) => bigEndian
+        ? (UInt16)(source[offset] << 8 | source[offset + 1])
+        : (UInt16)(source[offset] | source[offset + 1] << 8);
+
+    /// <summary>16 位样本缩放到 8 位，取整方式与宽帧转换保持一致</summary>
+    /// <param name="value">16 位样本值</param>
+    /// <returns>8 位样本值</returns>
+    private static Byte ToByte8(UInt16 value) => (Byte)Math.Round(value / 65535f * 255f);
 
     private static Boolean IsZlibStream(ReadOnlySpan<Byte> data)    {
         if (data.Length < 6) return false;

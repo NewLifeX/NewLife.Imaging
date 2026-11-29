@@ -64,6 +64,83 @@ public class ImageCodecContractTests
     }
 
     [Fact]
+    [DisplayName("TIFF 16 位 RGB 指定 RGBA 直出与转换结果一致")]
+    public void TiffDecodesRgb16ToRgba()
+    {
+        var data = TestTiff.Create(2, 1, 16, 3, 2, Samples16([65535, 0, 0, 0, 32768, 0], true));
+
+        Assert.Equal(new Byte[] { 255, 0, 0, 255, 0, 128, 0, 255 }, DecodeRgba(data).Data.ToArray());
+    }
+
+    [Fact]
+    [DisplayName("TIFF 大端 16 位 RGB 直出 RGBA 与小端结果一致")]
+    public void TiffDecodesBigEndianRgb16ToRgba()
+    {
+        var little = TestTiff.Create(2, 1, 16, 3, 2, Samples16([12345, 54321, 1, 65535, 256, 32767], true));
+        var big = TestTiff.Create(2, 1, 16, 3, 2, Samples16([12345, 54321, 1, 65535, 256, 32767], false), false);
+
+        Assert.Equal(DecodeRgba(little).Data.ToArray(), DecodeRgba(big).Data.ToArray());
+    }
+
+    [Fact]
+    [DisplayName("TIFF 16 位 RGBA 直出 RGBA 保留 Alpha")]
+    public void TiffDecodesRgba16ToRgba()
+    {
+        var data = TestTiff.Create(2, 1, 16, 4, 2, Samples16([65535, 0, 0, 0, 0, 65535, 0, 65535], true));
+
+        Assert.Equal(new Byte[] { 255, 0, 0, 0, 0, 255, 0, 255 }, DecodeRgba(data).Data.ToArray());
+    }
+
+    [Fact]
+    [DisplayName("TIFF 16 位灰度直出 RGBA 与转换结果一致")]
+    public void TiffDecodesGray16ToRgba()
+    {
+        var data = TestTiff.Create(2, 1, 16, 1, 1, Samples16([0, 65535], true));
+
+        Assert.Equal(new Byte[] { 0, 0, 0, 255, 255, 255, 255, 255 }, DecodeRgba(data).Data.ToArray());
+    }
+
+    [Fact]
+    [DisplayName("TIFF CMYK 直出 RGBA 与转换结果一致")]
+    public void TiffDecodesCmykToRgba()
+    {
+        var data = TestTiff.Create(3, 1, 8, 4, 5, [0, 0, 0, 0, 255, 0, 0, 0, 10, 20, 30, 128]);
+
+        Assert.Equal(new Byte[] { 255, 255, 255, 255, 0, 255, 255, 255, 122, 117, 112, 255 }, DecodeRgba(data).Data.ToArray());
+    }
+
+    /// <summary>按目标 RGBA32 解码，并校验与默认解码后再转换的结果逐字节一致</summary>
+    /// <param name="data">TIFF 数据</param>
+    /// <returns>RGBA32 帧</returns>
+    private static ImageFrame DecodeRgba(Byte[] data)
+    {
+        var codec = new TiffCodec();
+        var expected = ImageProcessor.Convert(codec.Decode(data), PixelFormat.Rgba32);
+        var actual = codec.Decode(data, new ImageDecodeOptions { Format = PixelFormat.Rgba32 });
+
+        Assert.Equal(PixelFormat.Rgba32, actual.Format);
+        Assert.Equal(expected.Data.ToArray(), actual.Data.ToArray());
+
+        return actual;
+    }
+
+    /// <summary>把 16 位样本按指定字节序打包成字节</summary>
+    /// <param name="values">样本值</param>
+    /// <param name="little">是否小端</param>
+    /// <returns>样本字节</returns>
+    private static Byte[] Samples16(UInt16[] values, Boolean little)
+    {
+        var data = new Byte[values.Length * 2];
+        for (var i = 0; i < values.Length; i++)
+        {
+            data[i * 2] = little ? (Byte)values[i] : (Byte)(values[i] >> 8);
+            data[i * 2 + 1] = little ? (Byte)(values[i] >> 8) : (Byte)values[i];
+        }
+
+        return data;
+    }
+
+    [Fact]
     [DisplayName("JPEG Adobe YCCK 解码")]
     public void JpegDecodesAdobeYcck()
     {
