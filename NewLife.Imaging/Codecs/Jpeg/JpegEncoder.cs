@@ -1,5 +1,11 @@
 using System.Buffers;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
+#if NET8_0_OR_GREATER
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
+#endif
 
 namespace NewLife.Imaging.Codecs.Jpeg;
 
@@ -293,6 +299,42 @@ internal static class JpegEncoder
         return (Int32)Math.Min(Int32.MaxValue - 64L, length);
     }
 
+    /// <summary>把一行 24 位 RGB 转成亮度平面的一段；亮度权重之和为 65536，结果必然落在 0~255，无需钳制</summary>
+    private static void ConvertLumaRow(Byte[] source, Byte[] target, Int32 offset, Int32 width)
+    {
+        var x = 0;
+#if NET8_0_OR_GREATER
+        if (Ssse3.IsSupported)
+        {
+            // 4 像素一批：shuffle 把三字节像素展开成 32 位通道，再按定点系数求亮度和
+            var mask = Vector128.Create((Byte)0, 1, 2, 0x80, 3, 4, 5, 0x80, 6, 7, 8, 0x80, 9, 10, 11, 0x80);
+            var channel = Vector128.Create(0xFF);
+            var weightR = Vector128.Create(19595);
+            var weightG = Vector128.Create(38470);
+            var weightB = Vector128.Create(7471);
+            var rounding = Vector128.Create(32768);
+            ref var src = ref MemoryMarshal.GetReference(source.AsSpan());
+            ref var dst = ref MemoryMarshal.GetReference(target.AsSpan(offset));
+            for (; x <= width - 4; x += 4)
+            {
+                var raw = Ssse3.Shuffle(Vector128.LoadUnsafe(ref Unsafe.Add(ref src, x * 3)), mask).AsInt32();
+                var r = raw & channel;
+                var g = Vector128.ShiftRightLogical(raw, 8) & channel;
+                var b = Vector128.ShiftRightLogical(raw, 16) & channel;
+
+                var luma = Vector128.ShiftRightLogical(r * weightR + g * weightG + b * weightB + rounding, 16);
+                var narrowed = Sse2.PackUnsignedSaturate(Vector128.Narrow(luma, luma), Vector128.Narrow(luma, luma));
+                Unsafe.WriteUnaligned(ref Unsafe.Add(ref dst, x), Vector128.AsUInt32(narrowed).ToScalar());
+            }
+        }
+#endif
+        for (; x < width; x++)
+        {
+            var i = x * 3;
+            target[offset + x] = (Byte)((19595 * source[i] + 38470 * source[i + 1] + 7471 * source[i + 2] + 32768) >> 16);
+        }
+    }
+
     /// <summary>4:2:0 专用：逐两行生成亮度平面，并按 2×2 块直接生成半分辨率色度</summary>
     private static void EncodeYcbcr420(ImageFrame frame, Int32 width, Int32 height, Byte[] yPlane, Byte[] cbPlane, Byte[] crPlane, Int32 chromaWidth, Byte[] row, ArrayPool<Byte> pool)
     {
@@ -306,22 +348,8 @@ internal static class JpegEncoder
                 if (hasNext) ImageFrameRgb.ReadRow(frame, y + 1, row2);
 
                 var offset = y * width;
-                // 亮度权重之和为 65536，结果必然落在 0~255，无需钳制
-                for (var x = 0; x < width; x++)
-                {
-                    var i = x * 3;
-                    yPlane[offset + x] = (Byte)((19595 * row[i] + 38470 * row[i + 1] + 7471 * row[i + 2] + 32768) >> 16);
-                }
-
-                if (hasNext)
-                {
-                    var offset2 = offset + width;
-                    for (var x = 0; x < width; x++)
-                    {
-                        var i = x * 3;
-                        yPlane[offset2 + x] = (Byte)((19595 * row2[i] + 38470 * row2[i + 1] + 7471 * row2[i + 2] + 32768) >> 16);
-                    }
-                }
+                ConvertLumaRow(row, yPlane, offset, width);
+                if (hasNext) ConvertLumaRow(row2, yPlane, offset + width, width);
 
                 // 色度：2×2 块先平均 RGB 再转换，等效于转换后平均（差不超过 1 级），省掉全分辨率色度平面
                 var nextRow = hasNext ? row2 : row;
