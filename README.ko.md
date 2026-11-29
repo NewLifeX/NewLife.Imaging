@@ -52,7 +52,7 @@ File.WriteAllBytes("captcha.png", captcha.ToPng());
 
 ## 성능
 
-벤치마크는 `NewLife(CPU)`와 `NewLife(GPU)`를 경쟁 제품과 함께 별도로 보고하며, 문서는 작업별로 더 빠른 경로를 인용합니다. i9-10900K + RTX 4060에서 1024² 사진 코퍼스 JPEG 디코딩은 **GPU(nvJPEG) 6.55 ms**, CPU 7.11 ms이고, 256²는 **GPU 0.49 ms**, CPU 1.21 ms이며, 2048²는 CPU가 더 빠릅니다(29.37 ms 대 30.47 ms). GPU 인코딩은 구현되지 않았으며 PNG, GIF, WebP, TIFF, BMP, QOI, PNM과 JPEG 인코딩은 CPU를 사용합니다. 전체 표는 [성능 테스트](Doc/性能测试.md)와 [경쟁 분석](Doc/竞品分析.md)을 참조하세요.
+벤치마크는 기본 경로에서 `NewLife`를 경쟁 제품과 비교합니다. i9-10900K에서 256² 사진 코퍼스는 PNG 디코딩 0.66 ms, JPEG 디코딩 1.21 ms, PNG 인코딩 2.55 ms, JPEG 인코딩 0.96 ms입니다. 선택적 가속 경로는 별도로 검증하며 기본 성능 비교에는 포함하지 않습니다. 전체 표는 [성능 테스트](Doc/性能测试.md)와 [경쟁 분석](Doc/竞品分析.md)을 참조하세요.
 
 <details>
 <summary><b>이미지 코덱</b></summary>
@@ -64,7 +64,7 @@ File.WriteAllBytes("captcha.png", captcha.ToPng());
 | 코덱 계약 | `IImageDecoder` / `IImageEncoder`과 스레드 안전한 `ImageCodecs` 레지스트리로 확장자 및 매직 바이트 조회 |
 | JPEG, PNG, GIF, BMP, ICO, QOI, PNM | 순수 관리형 인코딩 및 디코딩 |
 | WebP, TIFF | 순수 관리형 인코딩/디코딩: VP8L 무손실, VP8 손실 인코딩/디코딩 및 애니메이션, TIFF는 Deflate/LZW/PackBits·8/16/32비트·다중 페이지 |
-| 선택적 GPU JPEG | CUDA 12.x가 있으면 nvJPEG로 디코딩하고 없으면 관리형 디코더로 대체 |
+| 선택적 nvJPEG | CUDA 12.x가 있으면 nvJPEG로 디코딩하고 없으면 관리형 디코더로 대체 |
 | 형식 판별 | `FindByData`로 모든 지원 형식의 매직 바이트 판별 |
 
 </details>
@@ -84,7 +84,7 @@ File.WriteAllBytes("captcha.png", captcha.ToPng());
 | 컨볼루션 | 평균/가우시안 블러, 샤프닝, Sobel 가장자리 검출 |
 | 알파 합성 | 사전 곱셈, 역 곱셈, 일반적인 Porter-Duff 모드 |
 | 히스토그램 및 양자화 | 자동 레벨, 평활화, 팔레트 양자화, 디더링 |
-| GPU 가속 | net8.0+에서 선택적 OpenCL 가우시안 블러, 실패 시 자동 CPU 대체 |
+| OpenCL 가속 | net8.0+에서 선택적 OpenCL 가우시안 블러, 실패 시 자동 CPU 대체 |
 
 </details>
 
@@ -200,9 +200,9 @@ NewLife는 독립적으로 버전이 관리되는 오픈소스 프로젝트의 �
 | --- | --- |
 | [요구 사항](Doc/需求文档.md) | 비전, 핵심 목표, 모듈 분할 |
 | [기능 목록](Doc/模块清单.md) | 구현, 테스트, 문서 상태 |
-| [형식 지원 매트릭스](Doc/格式支持矩阵.md) | 형식별 인코딩/디코딩, 관리/시스템/GPU 경로 및 플랫폼 전제 조건 |
+| [형식 지원 매트릭스](Doc/格式支持矩阵.md) | 형식별 인코딩/디코딩, 관리/시스템 경로, 선택적 nvJPEG 및 플랫폼 전제 조건 |
 | [아키텍처](Doc/架构设计.md) | 구조, 경계, 주요 설계 결정 |
-| [호환성 테스트](Doc/功能与兼容性测试.md) | 7대 실기 매트릭스, 인증, 경쟁사 비교, GPU 감지 |
+| [호환성 테스트](Doc/功能与兼容性测试.md) | 7대 실기 매트릭스, 인증, 경쟁사 비교, 선택적 가속 감지 |
 | [성능](Doc/性能测试.md) | 벤치마크 방법과 라운드별 최적화 기록 |
 | [경쟁 분석](Doc/竞品分析.md) | 주요 .NET 이미지 라이브러리와 비교 |
 | [시나리오 가이드](Doc/常用场景指南.md) | 크기 조정, 변환, 압축, 썸네일, 메타데이터, 텍스트 레시피 |

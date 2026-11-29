@@ -48,11 +48,11 @@ Targets `net45`, `netstandard2.0`, `netstandard2.1`, `net8.0`, `net10.0`, `net8.
 
 ## Features
 
-The library ships the pixel model, the codec contract, pixel processing, drawing primitives and pure managed codecs. JPEG, PNG, GIF, BMP, ICO, QOI, PNM and TIFF (baseline, Deflate/LZW/PackBits, 8/16/32-bit float, CMYK) encode and decode in the main package; WebP supports VP8L lossless encode/decode, VP8 lossy key-frame encoding and decoding with alpha, and VP8/VP8L animation; JPEG supports CMYK encode/decode. GIF, ICO, TIFF, WebP and APNG support multi-frame read/write. Metadata covers raw EXIF/XMP/IPTC/ICC blocks plus EXIF/IPTC/XMP common-tag models, orientation, DPI, PNG text chunks and JPEG comments. Optional OpenCL and nvJPEG acceleration is detected at runtime and falls back to the managed paths. TGA and Radiance HDR codecs, OpenEXR decoding and flat PSD/PSB read/write are also in the main package; HEIC/AVIF, JPEG 2000 and JPEG XL decode through system libraries probed at runtime.
+The library ships the pixel model, the codec contract, pixel processing, drawing primitives and pure managed codecs. JPEG, PNG, GIF, BMP, ICO, QOI, PNM and TIFF (baseline, Deflate/LZW/PackBits, 8/16/32-bit float, CMYK) encode and decode in the main package; WebP supports VP8L lossless encode/decode, VP8 lossy key-frame encoding and decoding with alpha, and VP8/VP8L animation; JPEG supports CMYK encode/decode. GIF, ICO, TIFF, WebP and APNG support multi-frame read/write. Metadata covers raw EXIF/XMP/IPTC/ICC blocks plus EXIF/IPTC/XMP common-tag models, orientation, DPI, PNG text chunks and JPEG comments. Optional nvJPEG JPEG decoding and OpenCL Gaussian blur are detected at runtime and fall back to the managed paths. TGA and Radiance HDR codecs, OpenEXR decoding and flat PSD/PSB read/write are also in the main package; HEIC/AVIF, JPEG 2000 and JPEG XL decode through system libraries probed at runtime.
 
 ## Performance
 
-The benchmark runner reports `NewLife(CPU)` and `NewLife(GPU)` separately against competitors, and the documentation quotes the faster path for each operation. On an i9-10900K + RTX 4060, JPEG decode of the 1024² photo corpus is **6.55 ms with GPU (nvJPEG)** versus 7.11 ms on CPU; at 256² it is **0.49 ms GPU** versus 1.21 ms CPU, while 2048² is faster on CPU (29.37 ms versus 30.47 ms GPU). GPU encoding is not implemented; PNG, GIF, WebP, TIFF, BMP, QOI, PNM and JPEG encoding use the CPU paths. See [性能测试](Doc/性能测试.md) and [竞品分析](Doc/竞品分析.md) for the full tables.
+The benchmark runner compares `NewLife` with competitors on the default path. On an i9-10900K, the 256² photo corpus takes 0.66 ms for PNG decode and 1.21 ms for JPEG decode; PNG and JPEG encoding take 2.55 ms and 0.96 ms. Optional acceleration paths are validated separately and are not part of the default comparison. See [性能测试](Doc/性能测试.md) and [竞品分析](Doc/竞品分析.md) for the full tables.
 
 <details>
 <summary><b>Image Codecs</b></summary>
@@ -66,7 +66,7 @@ The benchmark runner reports `NewLife(CPU)` and `NewLife(GPU)` separately agains
 | WebP | Pure managed VP8L lossless encoding, full VP8L decoding, VP8 lossy key-frame encoding and decoding with alpha, and VP8/VP8L animation |
 | PSD/PSB | Flat PSD/PSB decoding (8-bit RGB, grayscale, CMYK and indexed, uncompressed or RLE) and flat RGB/gray PSD encoding; layers and masks are not parsed |
 | TGA, HDR, EXR | TGA and Radiance HDR encode/decode; OpenEXR scanline decoding (half/float channels, NONE/RLE/ZIP) |
-| Optional GPU JPEG | nvJPEG decoding when CUDA 12.x is present; falls back to the managed decoder |
+| Optional nvJPEG | JPEG decoding when CUDA 12.x is present; falls back to the managed decoder |
 | Format sniffing | Magic-byte detection through `FindByData` for all decodable formats |
 
 </details>
@@ -86,7 +86,7 @@ Implemented today: pixel format conversion; nearest, bilinear, bicubic and area 
 | Convolution | Mean and Gaussian blur, sharpen and Sobel edge detection |
 | Alpha compositing | Premultiply, unpremultiply and common Porter-Duff modes |
 | Histogram and quantization | Auto levels, equalization, palette quantization and dithering |
-| GPU acceleration | Optional OpenCL Gaussian blur on net8.0+, with automatic CPU fallback |
+| Optional OpenCL | Gaussian blur on net8.0+, with automatic CPU fallback |
 
 </details>
 
@@ -207,9 +207,9 @@ NewLife is a layered ecosystem of independently versioned open-source projects. 
 | --- | --- |
 | [Requirements](Doc/需求文档.md) | Vision, core goals and module breakdown |
 | [Feature List](Doc/模块清单.md) | Implementation, test and documentation status |
-| [Format Support Matrix](Doc/格式支持矩阵.md) | Per-format encode/decode, managed/system/GPU paths and platform prerequisites |
+| [Format Support Matrix](Doc/格式支持矩阵.md) | Per-format encode/decode, managed/system paths, optional nvJPEG and platform prerequisites |
 | [Architecture](Doc/架构设计.md) | Structure, boundaries and key design decisions |
-| [Compatibility Testing](Doc/功能与兼容性测试.md) | Seven-machine matrix, certification, competitor cross-checks and GPU probing |
+| [Compatibility Testing](Doc/功能与兼容性测试.md) | Seven-machine matrix, certification, competitor cross-checks and optional acceleration probing |
 | [Performance](Doc/性能测试.md) | Benchmark method and per-round optimization log |
 | [Competitive Analysis](Doc/竞品分析.md) | Comparison with mainstream .NET imaging libraries |
 | [Usage Guide](Doc/使用规范.md) | Integration rules for upper-layer libraries (Office / Cube / Vision) |

@@ -148,94 +148,6 @@ public static class PerfInputs
     }
 }
 
-/// <summary>探测可选 GPU 后端，避免把回退到托管的解码误当成 GPU</summary>
-public static class GpuProbe
-{
-    private static readonly Lazy<Boolean> _nvJpeg = new(ProbeNvJpeg);
-
-    /// <summary>nvJPEG 是否真正可用</summary>
-    public static Boolean NvJpegAvailable => _nvJpeg.Value;
-
-    /// <summary>OpenCL 加速器是否可用；运行中回退后会变 false</summary>
-    public static Boolean OpenClAvailable
-    {
-        get
-        {
-            try
-            {
-                var type = typeof(NlFrame).Assembly.GetType("NewLife.Imaging.Processing.GpuAccelerator", false);
-                var property = type?.GetProperty("IsAvailable", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
-                return property?.GetValue(null) is true;
-            }
-            catch
-            {
-                return false;
-            }
-        }
-    }
-
-    private static Boolean ProbeNvJpeg()
-    {
-        try
-        {
-            var frame = NlFrame.Create(64, 64, NlPixelFormat.Rgba32);
-            for (var y = 0; y < frame.Height; y++)
-            {
-                var row = frame.GetRowSpan(y);
-                for (var x = 0; x < frame.Width; x++)
-                {
-                    var i = x * 4;
-                    row[i] = (Byte)(x * 4);
-                    row[i + 1] = (Byte)(y * 4);
-                    row[i + 2] = 128;
-                    row[i + 3] = 255;
-                }
-            }
-
-            var jpeg = new JpegCodec().Encode(frame, 90);
-            _ = ImageCodecs.Decode(jpeg, new ImageDecodeOptions { Format = NlPixelFormat.Rgba32, UseGpu = true });
-
-            var type = typeof(NlFrame).Assembly.GetType("NewLife.Imaging.Codecs.NvJpegDecoder", false);
-            var field = type?.GetField("_available", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
-            return field?.GetValue(null) is true;
-        }
-        catch
-        {
-            return false;
-        }
-    }
-}
-
-/// <summary>NewLife.Imaging GPU 解码适配器；仅 nvJPEG 可用时参与 JPEG 解码</summary>
-public sealed class NewLifeGpuCodec : IPerfCodec
-{
-    private readonly Byte[] _output = new Byte[8 * 1024 * 1024];
-
-    /// <summary>名称</summary>
-    public String Name => "NewLife(GPU)";
-
-    /// <summary>是否支持解码</summary>
-    public Boolean CanDecode(PerfFormat format) => format == PerfFormat.Jpeg && GpuProbe.NvJpegAvailable;
-
-    /// <summary>是否支持编码</summary>
-    public Boolean CanEncode(PerfFormat format) => false;
-
-    /// <summary>解码</summary>
-    public Object Decode(Byte[] data) => ImageCodecs.Decode(data, new ImageDecodeOptions { Format = NlPixelFormat.Rgba32, UseGpu = true, OutputBuffer = _output });
-
-    /// <summary>解码为 RGBA32</summary>
-    public Byte[] DecodeToRgba(Byte[] data) => NewLifeCodec.CopyRows(ImageCodecs.Decode(data, new ImageDecodeOptions { Format = NlPixelFormat.Rgba32, UseGpu = true }));
-
-    /// <summary>GPU 适配器不参与编码</summary>
-    public void Prepare(PerfImage image) { }
-
-    /// <summary>GPU 适配器不参与编码</summary>
-    public Byte[] Encode(PerfFormat format) => throw new NotSupportedException("GPU 适配器仅用于 JPEG 解码");
-
-    /// <summary>释放</summary>
-    public void Release() { }
-}
-
 /// <summary>NewLife.Imaging 适配器</summary>
 public sealed class NewLifeCodec : IPerfCodec
 {
@@ -244,7 +156,7 @@ public sealed class NewLifeCodec : IPerfCodec
     private readonly Byte[] _output = new Byte[8 * 1024 * 1024];
 
     /// <summary>名称</summary>
-    public String Name => "NewLife(CPU)";
+    public String Name => "NewLife";
 
     /// <summary>是否支持解码</summary>
     public Boolean CanDecode(PerfFormat format) => true;

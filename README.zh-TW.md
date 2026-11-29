@@ -52,7 +52,7 @@ File.WriteAllBytes("captcha.png", captcha.ToPng());
 
 ## 效能
 
-基準測試分別報告 `NewLife(CPU)` 與 `NewLife(GPU)` 並與競品同表比較，文件依每種操作選用較快的路徑。在 i9-10900K + RTX 4060 上，1024² 照片語料 JPEG 解碼為 **GPU（nvJPEG）6.55 ms**、CPU 7.11 ms；256² 為 **GPU 0.49 ms**、CPU 1.21 ms；2048² 則是 CPU 較快（29.37 ms 對 30.47 ms）。未實作 GPU 編碼；PNG、GIF、WebP、TIFF、BMP、QOI、PNM 與 JPEG 編碼均走 CPU。完整表格見[效能測試](Doc/性能测试.md)與[競品分析](Doc/竞品分析.md)。
+基準測試在預設路徑上對比 `NewLife` 與競品。i9-10900K 上，256² 照片語料 PNG 解碼 0.66 ms、JPEG 解碼 1.21 ms，PNG 編碼 2.55 ms、JPEG 編碼 0.96 ms。選用加速路徑單獨驗證，不納入預設效能比較。完整表格見[效能測試](Doc/性能测试.md)與[競品分析](Doc/竞品分析.md)。
 
 <details>
 <summary><b>影像編解碼</b></summary>
@@ -64,7 +64,7 @@ File.WriteAllBytes("captcha.png", captcha.ToPng());
 | 編解碼契約 | `IImageDecoder` / `IImageEncoder` 與執行緒安全的 `ImageCodecs` 登錄表，支援副檔名與魔術數字查找 |
 | JPEG、PNG、GIF、BMP、ICO、QOI、PNM、TIFF | 純受控編碼與解碼；JPEG CMYK、TIFF 8/16/32 位元浮點與 Deflate/LZW/PackBits；GIF/ICO/TIFF/APNG 支援多影格 |
 | WebP、TIFF | 純受控編碼與解碼：VP8L 無損、VP8 有損編解碼與動畫；TIFF 支援 Deflate/LZW/PackBits、8/16/32 位元與多頁 |
-| 選用 GPU JPEG | 偵測到 CUDA 12.x 時以 nvJPEG 解碼，否則回退受控解碼器 |
+| 選用 nvJPEG | 偵測到 CUDA 12.x 時以 nvJPEG 解碼，否則回退受控解碼器 |
 | 格式識別 | 透過 `FindByData` 對全部支援格式做魔術數字識別 |
 
 </details>
@@ -84,7 +84,7 @@ File.WriteAllBytes("captcha.png", captcha.ToPng());
 | 卷積 | 均值/高斯模糊、銳化與 Sobel 邊緣偵測 |
 | Alpha 合成 | 預乘、反預乘與常用 Porter-Duff 模式 |
 | 直方圖與量化 | 自動色階、等化、調色盤量化與抖動 |
-| GPU 加速 | net8.0+ 選用 OpenCL 高斯模糊，失敗時自動回退 CPU |
+| OpenCL 加速 | net8.0+ 選用 OpenCL 高斯模糊，失敗時自動回退 CPU |
 
 </details>
 
@@ -200,11 +200,11 @@ NewLife 生態系按相依分層，各專案獨立版本、獨立發行。下面
 | --- | --- |
 | [需求文件](Doc/需求文档.md) | 願景、核心目標與模組劃分 |
 | [功能清單](Doc/模块清单.md) | 實作、測試與註解三維狀態 |
-| [格式支援矩陣](Doc/格式支持矩阵.md) | 逐格式編碼/解碼、託管/系統/GPU 路徑與平台前提 |
+| [格式支援矩陣](Doc/格式支持矩阵.md) | 逐格式編碼/解碼、託管/系統路徑、選用 nvJPEG 與平台前提 |
 | [架構設計](Doc/架构设计.md) | 工程結構、邊界與關鍵設計決策 |
 | [競品分析](Doc/竞品分析.md) | 與主流 .NET 圖像庫的方案比較 |
 | [常用場景指南](Doc/常用场景指南.md) | 縮圖、轉檔、壓縮、縮圖示範、中繼資料與圖上文字的程式碼範例 |
-| [相容性測試](Doc/功能与兼容性测试.md) | 七台實機矩陣、認證、競品比對與 GPU 偵測 |
+| [相容性測試](Doc/功能与兼容性测试.md) | 七台真機矩陣、認證、競品對拍與選用加速偵測 |
 | [效能測試](Doc/性能测试.md) | 基準方法與逐輪最佳化記錄 |
 | [更新記錄](Doc/ChangeLog.md) | 版本發佈歷史 |
 | [範例](Samples/ImagingDemo) | 可執行的主控台範例 |

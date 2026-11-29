@@ -52,7 +52,7 @@ A biblioteca fornece o modelo de píxeis, o contrato de codec, o processamento d
 
 ## Desempenho
 
-O benchmark reporta `NewLife(CPU)` e `NewLife(GPU)` separadamente face aos concorrentes, e a documentação cita o caminho mais rápido para cada operação. Num i9-10900K + RTX 4060, a descodificação JPEG do corpus de fotos 1024² leva **6,55 ms com GPU (nvJPEG)** contra 7,11 ms em CPU; em 256² são **0,49 ms GPU** contra 1,21 ms CPU, enquanto em 2048² a CPU é mais rápida (29,37 ms contra 30,47 ms). A codificação GPU não está implementada; PNG, GIF, WebP, TIFF, BMP, QOI, PNM e a codificação JPEG usam a CPU. Tabelas completas em [Testes de desempenho](Doc/性能测试.md) e [Análise competitiva](Doc/竞品分析.md).
+O benchmark compara `NewLife` com os concorrentes no caminho padrão. Num i9-10900K, o corpus de fotos 256² leva 0,66 ms na descodificação PNG e 1,21 ms na descodificação JPEG; a codificação PNG e JPEG leva 2,55 ms e 0,96 ms. Os caminhos de aceleração opcionais são validados separadamente e não fazem parte da comparação padrão. Tabelas completas em [Testes de desempenho](Doc/性能测试.md) e [Análise competitiva](Doc/竞品分析.md).
 
 <details>
 <summary><b>Codecs de imagem</b></summary>
@@ -64,7 +64,7 @@ O benchmark reporta `NewLife(CPU)` e `NewLife(GPU)` separadamente face aos conco
 | Contrato de codec | `IImageDecoder` / `IImageEncoder` e um registro `ImageCodecs` thread-safe para pesquisa por extensão e número mágico |
 | JPEG, PNG, GIF, BMP, ICO, QOI, PNM | Codificação e descodificação totalmente gerenciadas |
 | WebP, TIFF | Codificação e descodificação totalmente gerenciadas: VP8L sem perdas, VP8 com perdas (codificação e descodificação) e animação; TIFF com Deflate/LZW/PackBits, 8/16/32 bits e várias páginas |
-| GPU JPEG opcional | Descodificação nvJPEG com CUDA 12.x; caso contrário, recorre ao descodificador gerenciado |
+| nvJPEG opcional | Descodificação nvJPEG com CUDA 12.x; caso contrário, recorre ao descodificador gerenciado |
 | Deteção de formato | Deteção por número mágico via `FindByData` para todos os formatos suportados |
 
 </details>
@@ -84,7 +84,7 @@ Implementado hoje: conversão de formato de pixel; redimensionamento com vizinho
 | Convolução | Desfoque médio e gaussiano, nitidez e deteção de bordas Sobel |
 | Composição alfa | Pré-multiplicação, despré-multiplicação e modos Porter-Duff comuns |
 | Histograma e quantização | Níveis automáticos, equalização, quantização de paleta e dithering |
-| Aceleração GPU | Desfoque gaussiano OpenCL opcional em net8.0+, com retorno automático à CPU |
+| Aceleração OpenCL | Desfoque gaussiano OpenCL opcional em net8.0+, com retorno automático à CPU |
 
 </details>
 
@@ -200,9 +200,9 @@ NewLife é um ecossistema em camadas de projetos open source versionados de form
 | --- | --- |
 | [Requisitos](Doc/需求文档.md) | Visão, objetivos principais e divisão de módulos |
 | [Lista de recursos](Doc/模块清单.md) | Estado de implementação, testes e documentação |
-| [Matriz de suporte a formatos](Doc/格式支持矩阵.md) | Codificação/decodificação por formato, caminhos gerenciado/sistema/GPU e pré-requisitos de plataforma |
+| [Matriz de suporte a formatos](Doc/格式支持矩阵.md) | Codificação/decodificação por formato, caminhos gerenciado/sistema, nvJPEG opcional e pré-requisitos de plataforma |
 | [Arquitetura](Doc/架构设计.md) | Estrutura, limites e decisões de design principais |
-| [Testes de compatibilidade](Doc/功能与兼容性测试.md) | Matriz de sete máquinas, certificação, comparação com concorrentes e deteção de GPU |
+| [Testes de compatibilidade](Doc/功能与兼容性测试.md) | Matriz de sete máquinas, certificação, comparação com concorrentes e sondagem de aceleração opcional |
 | [Desempenho](Doc/性能测试.md) | Método de benchmark e registo de otimização por ronda |
 | [Análise competitiva](Doc/竞品分析.md) | Comparação com as principais bibliotecas de imagens .NET |
 | [Guia de cenários](Doc/常用场景指南.md) | Receitas executáveis para redimensionar, converter, comprimir, miniaturas, metadados e texto |

@@ -52,7 +52,7 @@ La bibliothèque fournit le modèle de pixels, le contrat de codec, le traitemen
 
 ## Performances
 
-Le benchmark rapporte séparément `NewLife(CPU)` et `NewLife(GPU)` face aux concurrents, et la documentation cite le chemin le plus rapide pour chaque opération. Sur un i9-10900K + RTX 4060, le décodage JPEG du corpus photo 1024² prend **6,55 ms avec GPU (nvJPEG)** contre 7,11 ms sur CPU ; en 256², **0,49 ms GPU** contre 1,21 ms CPU, tandis qu'en 2048² le CPU est plus rapide (29,37 ms contre 30,47 ms). L'encodage GPU n'est pas implémenté ; PNG, GIF, WebP, TIFF, BMP, QOI, PNM et l'encodage JPEG utilisent le CPU. Tableaux complets dans [Tests de performance](Doc/性能测试.md) et [Analyse concurrentielle](Doc/竞品分析.md).
+Le benchmark compare `NewLife` aux concurrents sur le chemin par défaut. Sur un i9-10900K, le corpus photo 256² prend 0,66 ms en décodage PNG et 1,21 ms en décodage JPEG ; l'encodage PNG et JPEG prend 2,55 ms et 0,96 ms. Les chemins d'accélération optionnels sont validés séparément et ne font pas partie de la comparaison par défaut. Tableaux complets dans [Tests de performance](Doc/性能测试.md) et [Analyse concurrentielle](Doc/竞品分析.md).
 
 <details>
 <summary><b>Codecs d'image</b></summary>
@@ -64,7 +64,7 @@ Le benchmark rapporte séparément `NewLife(CPU)` et `NewLife(GPU)` face aux con
 | Contrat de codec | `IImageDecoder` / `IImageEncoder` et un registre `ImageCodecs` thread-safe pour la recherche par extension et par nombre magique |
 | JPEG, PNG, GIF, BMP, ICO, QOI, PNM | Encodage et décodage entièrement managés |
 | WebP, TIFF | Encodage et décodage entièrement managés : VP8L sans perte, VP8 avec perte (encodage et décodage) et animation ; TIFF avec Deflate/LZW/PackBits, 8/16/32 bits et plusieurs pages |
-| GPU JPEG en option | Décodage nvJPEG avec CUDA 12.x ; sinon retour au décodeur managé |
+| nvJPEG en option | Décodage nvJPEG avec CUDA 12.x ; sinon retour au décodeur managé |
 | Détection de format | Détection par nombre magique via `FindByData` pour tous les formats pris en charge |
 
 </details>
@@ -84,7 +84,7 @@ Implémenté aujourd'hui : conversion de format de pixel ; redimensionnement par
 | Convolution | Flou moyen et gaussien, netteté et détection de contours Sobel |
 | Composition alpha | Prémultiplication, déprémultiplication et modes Porter-Duff courants |
 | Histogramme et quantification | Niveaux automatiques, égalisation, quantification de palette et tramage |
-| Accélération GPU | Flou gaussien OpenCL en option sur net8.0+, avec retour automatique au CPU |
+| Accélération OpenCL | Flou gaussien OpenCL en option sur net8.0+, avec retour automatique au CPU |
 
 </details>
 
@@ -200,9 +200,9 @@ NewLife est un écosystème en couches de projets open source versionnés indép
 | --- | --- |
 | [Exigences](Doc/需求文档.md) | Vision, objectifs clés et découpage des modules |
 | [Liste des fonctionnalités](Doc/模块清单.md) | État de l'implémentation, des tests et de la documentation |
-| [Matrice de prise en charge des formats](Doc/格式支持矩阵.md) | Encodage/décodage par format, chemins managé/système/GPU et prérequis de plateforme |
+| [Matrice de prise en charge des formats](Doc/格式支持矩阵.md) | Encodage/décodage par format, chemins managé/système, nvJPEG en option et prérequis de plateforme |
 | [Architecture](Doc/架构设计.md) | Structure, frontières et décisions de conception clés |
-| [Tests de compatibilité](Doc/功能与兼容性测试.md) | Matrice de sept machines, certification, comparaison concurrentielle et détection GPU |
+| [Tests de compatibilité](Doc/功能与兼容性测试.md) | Matrice de sept machines, certification, comparaison concurrentielle et détection d'accélération optionnelle |
 | [Performances](Doc/性能测试.md) | Méthode de référence et journal d'optimisation par tour |
 | [Analyse concurrentielle](Doc/竞品分析.md) | Comparaison avec les principales bibliothèques d'images .NET |
 | [Guide des scénarios](Doc/常用场景指南.md) | Recettes exécutables pour redimensionner, convertir, compresser, miniatures, métadonnées et texte |

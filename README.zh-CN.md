@@ -52,7 +52,7 @@ File.WriteAllBytes("captcha.png", captcha.ToPng());
 
 ## 性能
 
-基准测试分别报告 `NewLife(CPU)` 与 `NewLife(GPU)` 并与竞品同表对比，文档按每种操作选用更快的路径。在 i9-10900K + RTX 4060 上，1024² 照片语料 JPEG 解码为 **GPU（nvJPEG）6.55 ms**、CPU 7.11 ms；256² 为 **GPU 0.49 ms**、CPU 1.21 ms；2048² 则是 CPU 更快（29.37 ms 对 30.47 ms）。未实现 GPU 编码；PNG、GIF、WebP、TIFF、BMP、QOI、PNM 与 JPEG 编码均走 CPU。完整表格见[性能测试](Doc/性能测试.md)与[竞品分析](Doc/竞品分析.md)。
+基准测试在默认路径上对比 `NewLife` 与竞品。i9-10900K 上，256² 照片语料 PNG 解码 0.66 ms、JPEG 解码 1.21 ms，PNG 编码 2.55 ms、JPEG 编码 0.96 ms。可选加速路径单独验证，不纳入默认性能对比。完整表格见[性能测试](Doc/性能测试.md)与[竞品分析](Doc/竞品分析.md)。
 
 <details>
 <summary><b>图像编解码</b></summary>
@@ -66,7 +66,7 @@ File.WriteAllBytes("captcha.png", captcha.ToPng());
 | WebP | 纯托管 VP8L 无损编码、完整 VP8L 解码、VP8 有损关键帧编解码与 Alpha 解码、VP8/VP8L 动画 |
 | PSD/PSB | 纯托管扁平编解码：读取 8 位 RGB/灰度/CMYK/索引色合并图像（未压缩或 RLE），写出扁平 RGB/灰度 PSD；不解析图层与蒙版 |
 | TGA、HDR、EXR | TGA 与 Radiance HDR 编解码；OpenEXR 扫描线解码（half/float 通道，NONE/RLE/ZIP） |
-| 可选 GPU JPEG | 检测到 CUDA 12.x 时用 nvJPEG 解码，否则回退托管解码 |
+| 可选 nvJPEG | 检测到 CUDA 12.x 时用 nvJPEG 解码，否则回退托管解码 |
 | 格式识别 | 通过 `FindByData` 对全部可解码格式做魔数识别 |
 
 </details>
@@ -86,7 +86,7 @@ File.WriteAllBytes("captcha.png", captcha.ToPng());
 | 卷积 | 均值/高斯模糊、锐化与 Sobel 边缘检测 |
 | Alpha 合成 | 预乘、反预乘与常用 Porter-Duff 模式 |
 | 直方图与量化 | 自动色阶、均衡化、调色板量化与抖动 |
-| GPU 加速 | net8.0+ 可选 OpenCL 高斯模糊，失败自动回退 CPU |
+| OpenCL 加速 | net8.0+ 可选 OpenCL 高斯模糊，失败自动回退 CPU |
 
 </details>
 
@@ -207,9 +207,9 @@ NewLife 生态按依赖分层，各项目独立版本、独立发版。下面的
 | --- | --- |
 | [需求文档](Doc/需求文档.md) | 愿景、核心目标与模块划分 |
 | [功能清单](Doc/模块清单.md) | 实现、测试与注释三维状态 |
-| [格式支持矩阵](Doc/格式支持矩阵.md) | 逐格式编码/解码、托管/系统/GPU 路径与平台前提 |
+| [格式支持矩阵](Doc/格式支持矩阵.md) | 逐格式编码/解码、托管/系统路径、可选 nvJPEG 与平台前提 |
 | [架构设计](Doc/架构设计.md) | 工程结构、边界与关键设计决策 |
-| [兼容性测试](Doc/功能与兼容性测试.md) | 七台真机矩阵、认证、竞品对拍与 GPU 探测 |
+| [兼容性测试](Doc/功能与兼容性测试.md) | 七台真机矩阵、认证、竞品对拍与可选加速探测 |
 | [性能测试](Doc/性能测试.md) | 基准方法与逐轮优化记录 |
 | [竞品分析](Doc/竞品分析.md) | 与主流 .NET 图像库的方案对比 |
 | [使用规范](Doc/使用规范.md) | 面向 Office / Cube / Vision 等上层库的接入约定 |

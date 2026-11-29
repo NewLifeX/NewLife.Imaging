@@ -2,11 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 
-using NewLife.Imaging.Processing;
 using SixLabors.ImageSharp.Formats.Png;
-
-using NlFrame = NewLife.Imaging.ImageFrame;
-using NlPixelFormat = NewLife.Imaging.PixelFormat;
 
 namespace NewLife.Imaging.Benchmarks;
 
@@ -30,7 +26,7 @@ public readonly struct PerfSample
 /// <summary>编解码性能对比测试台</summary>
 /// <remarks>
 /// 用法：dotnet run -c Release --project Benchmarks/NewLife.Imaging.Benchmarks -- compare [--corpus photo] [--formats png,jpeg] [--libs NewLife,ImageSharp]
-/// 对比模式自动加入 NewLife(GPU)（仅在 nvJPEG 可用时出现 JPEG 行），并追加本库 CPU/GPU 高斯模糊对比；GPU 不可用或运行中回退时不会伪造 GPU 结果。
+/// 对比模式统一使用默认路径；可选 nvJPEG/OpenCL 加速只做正确性验证，不参与性能对比。
 /// 与 BenchmarkDotNet 的区别：固定语料、统一输入、逐格式输出对比表，结果落盘 CSV 便于报告引用。
 /// </remarks>
 public static class PerfCompare
@@ -47,7 +43,7 @@ public static class PerfCompare
 
         var corpora = GetArg(args, "--corpus")?.Split(',', StringSplitOptions.RemoveEmptyEntries) ?? ["photo"];
         var formats = ParseFormats(GetArg(args, "--formats"));
-        var libs = ParseLibs(GetArg(args, "--libs"), true);
+        var libs = ParseLibs(GetArg(args, "--libs"));
         var outDir = GetArg(args, "--out") ?? "BenchmarkDotNet.Artifacts";
 
         if (GetArg(args, "--png-filter") is String filter)
@@ -59,10 +55,6 @@ public static class PerfCompare
         Console.WriteLine($"# NewLife.Imaging 编解码对比  {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
         Console.WriteLine();
         Console.WriteLine($"运行时：{Environment.Version}，CPU：{Environment.ProcessorCount} 核，GC：{(System.Runtime.GCSettings.IsServerGC ? "Server" : "Workstation")}");
-        var gpuBackends = new List<String>();
-        if (GpuProbe.OpenClAvailable) gpuBackends.Add("OpenCL（高斯模糊）");
-        if (GpuProbe.NvJpegAvailable) gpuBackends.Add("nvJPEG（JPEG 解码）");
-        Console.WriteLine($"GPU：{(gpuBackends.Count > 0 ? String.Join(" + ", gpuBackends) : "未检测到可用后端，仅测试 CPU")}");
         Console.WriteLine();
 
         Directory.CreateDirectory(outDir);
@@ -95,8 +87,6 @@ public static class PerfCompare
 
                 RunFormat(image, format, libs, csv);
             }
-
-            if (String.IsNullOrEmpty(dumpInput)) RunGpuBlur(image, csv);
         }
 
         var path = Path.Combine(outDir, $"perf-compare-{DateTime.Now:yyyyMMdd-HHmmss}.csv");
@@ -394,9 +384,6 @@ public static class PerfCompare
         var rows = new List<Row>();
         foreach (var lib in libs)
         {
-            // GPU 行只在对应格式真正有 GPU 后端时出现，避免把回退到 CPU 的结果伪装成 GPU
-            if (lib is NewLifeGpuCodec && !lib.CanDecode(format)) continue;
-
             var row = new Row { Library = lib.Name };
 
             if (lib.CanDecode(format))
@@ -459,89 +446,6 @@ public static class PerfCompare
         }
 
         Console.WriteLine();
-    }
-
-    /// <summary>本库 CPU/GPU 处理算子对比；GPU 只适用于足够大的图像且 OpenCL 真实可用时</summary>
-    private static void RunGpuBlur(PerfImage image, StringBuilder csv)
-    {
-        if (!GpuProbe.OpenClAvailable)
-        {
-            Console.WriteLine("[GPU] 未检测到 OpenCL，跳过高斯模糊 CPU/GPU 对比");
-            Console.WriteLine();
-            return;
-        }
-        if (image.Width * image.Height < 1_000_000)
-        {
-            Console.WriteLine("[GPU] 图像小于 1MP，GPU 路径不启用，跳过高斯模糊 CPU/GPU 对比");
-            Console.WriteLine();
-            return;
-        }
-
-        var frame = NlFrame.Create(image.Width, image.Height, NlPixelFormat.Rgba32);
-        var rowBytes = image.Width * 4;
-        for (var y = 0; y < image.Height; y++)
-            image.Rgba.AsSpan(y * rowBytes, rowBytes).CopyTo(frame.GetRowSpan(y));
-
-        PerfSample cpu;
-        ImageProcessor.GpuEnabled = false;
-        try
-        {
-            cpu = Measure(() => ImageProcessor.GaussianBlur(frame, 1.2));
-        }
-        finally
-        {
-            ImageProcessor.GpuEnabled = true;
-        }
-
-        PerfSample gpu;
-        try
-        {
-            gpu = Measure(() => ImageProcessor.GaussianBlur(frame, 1.2));
-        }
-        finally
-        {
-            ImageProcessor.GpuEnabled = true;
-        }
-
-        ImageProcessor.GpuEnabled = false;
-        NlFrame cpuOut;
-        try
-        {
-            cpuOut = ImageProcessor.GaussianBlur(frame, 1.2);
-        }
-        finally
-        {
-            ImageProcessor.GpuEnabled = true;
-        }
-        var gpuOut = ImageProcessor.GaussianBlur(frame, 1.2);
-        var (mean, max) = Diff(cpuOut.ToArray(), gpuOut.ToArray());
-        var gpuActive = GpuProbe.OpenClAvailable;
-
-        Console.WriteLine($"### 高斯模糊 σ=1.2 · RGBA {image.Width}×{image.Height}");
-        Console.WriteLine();
-        Console.WriteLine("| 路径 | 耗时 ms | 分配 | 与 CPU 差异 |");
-        Console.WriteLine("|---|---:|---:|---:|");
-        Console.WriteLine($"| NewLife(CPU) | {cpu.Ms:N2} | {Alloc(cpu.AllocBytes)} | 0.0/0 |");
-        if (gpuActive)
-            Console.WriteLine($"| NewLife(GPU) | {gpu.Ms:N2} | {Alloc(gpu.AllocBytes)} | {mean:F1}/{max} |");
-        Console.WriteLine();
-        if (gpuActive)
-            Console.WriteLine($"本图最快：{(gpu.Ms < cpu.Ms ? "GPU" : "CPU")}（GPU/CPU 耗时比 {(cpu.Ms / Math.Max(gpu.Ms, 0.001)):F2}）");
-        else
-            Console.WriteLine("[GPU] 运行中回退 CPU（OpenCL 调用失败），不记录 GPU 行");
-        Console.WriteLine();
-
-        AppendBlurRow(csv, image, "NewLife(CPU)", cpu, 0, 0);
-        if (gpuActive) AppendBlurRow(csv, image, "NewLife(GPU)", gpu, mean, max);
-    }
-
-    private static void AppendBlurRow(StringBuilder csv, PerfImage image, String library, PerfSample sample, Double mean, Int32 max)
-    {
-        csv.Append(image.Name).Append(",rgba,").Append(library).Append(",blur,")
-            .Append(sample.Ms.ToString("F3", CultureInfo.InvariantCulture)).Append(',')
-            .Append(sample.AllocBytes.ToString("F0", CultureInfo.InvariantCulture)).Append(",,")
-            .Append(mean.ToString("F2", CultureInfo.InvariantCulture)).Append(',')
-            .Append(max).Append(',').AppendLine();
     }
 
     private static void WriteRow(Row row, PerfImage image, PerfFormat format, Byte[] input, StringBuilder csv)
@@ -660,13 +564,12 @@ public static class PerfCompare
         return list.Count > 0 ? list : [.. Enum.GetValues<PerfFormat>()];
     }
 
-    private static List<IPerfCodec> ParseLibs(String value, Boolean includeGpu = false)
+    private static List<IPerfCodec> ParseLibs(String value)
     {
         // 按需创建适配器：未请求的原生库不加载，便于在缺少原生资产的机器上只跑 ImageSharp。
         var factories = new Dictionary<String, Func<IPerfCodec>>(StringComparer.OrdinalIgnoreCase)
         {
             ["NewLife"] = () => new NewLifeCodec(),
-            ["NewLifeGPU"] = () => new NewLifeGpuCodec(),
             ["ImageSharp"] = () => new ImageSharpCodec(),
             ["Sdcb"] = () => new SdcbCodec(),
             ["Skia"] = () => new SkiaCodec(),
@@ -682,13 +585,8 @@ public static class PerfCompare
         if (!OperatingSystem.IsWindows()) factories.Remove("Drawing");
 
         var names = String.IsNullOrEmpty(value)
-            ? factories.Keys.Where(e => includeGpu || !e.Equals("NewLifeGPU", StringComparison.OrdinalIgnoreCase)).ToList()
+            ? factories.Keys.ToList()
             : [.. value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
-
-        // 对比模式默认把 NewLife(CPU) 与 NewLife(GPU) 放在一起；compat/profile 不加载 GPU 适配器
-        if (includeGpu && names.Any(e => e.Equals("NewLife", StringComparison.OrdinalIgnoreCase)) &&
-            !names.Any(e => e.Equals("NewLifeGPU", StringComparison.OrdinalIgnoreCase)))
-            names.Add("NewLifeGPU");
 
         var list = new List<IPerfCodec>();
         foreach (var name in names)
