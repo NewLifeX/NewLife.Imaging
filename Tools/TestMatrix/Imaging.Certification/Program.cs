@@ -10,6 +10,7 @@ return args.Length == 0 ? Help() : args[0].ToLowerInvariant() switch
     "manifest" => ManifestRunner.Run(args[1..]),
     "verify" => ManifestRunner.Verify(args[1..]),
     "compat" => CompatRunner.Run(args[1..]),
+    "gpu" => GpuRunner.Run(args[1..]),
     "fixtures" => FixtureGenerator.Run(args[1..]),
     "info" => Info(),
     _ => Help(),
@@ -26,6 +27,7 @@ static Int32 Help()
           Imaging.Certification manifest --out manifest.json [--assets <dir>]
           Imaging.Certification verify --baseline manifest.json [--current manifest.json] [--strict-data]
           Imaging.Certification compat [--out compat.csv] [--assets <dir>]
+          Imaging.Certification gpu [--out gpu.json]
           Imaging.Certification fixtures [--assets <dir>]
 
         说明：
@@ -33,6 +35,7 @@ static Int32 Help()
           manifest  生成编码字节与解码像素的 SHA-256 清单，供跨平台对比。
           verify    与基线清单逐项比较；像素哈希必须一致。
           compat    与 ImageSharp 做 C1/C2/C4 双向交叉验证。
+          gpu       探测 OpenCL/nvJPEG，比较 GPU 与 CPU 结果；无 GPU 时返回 2。
           fixtures  用 ImageSharp 生成跨实现样本到 Assets 目录。
         """);
 

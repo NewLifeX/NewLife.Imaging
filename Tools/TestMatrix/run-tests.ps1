@@ -8,14 +8,14 @@ NewLife.Imaging 功能与兼容性测试矩阵执行器。
 2. 普通机器安装 .NET SDK 10 与运行时 8 到 /root/.dotnet（不改系统包）；
 3. A4/A6 等 `runtimeOnly` 机器不装 SDK，改用预构建测试包 + Imaging.XunitRunner；
 4. 部署工作区源码、认证程序与兼容测试程序；
-5. 运行全量 xUnit、认证 selftest/manifest、多竞品 compat、SIMD 回退；
+5. 运行全量 xUnit、认证 selftest/manifest、多竞品 compat、SIMD 回退与 GPU 加速；
 6. 收集结果、生成汇总并做跨平台 manifest 对比。
 
 .PARAMETER Machines
 只运行指定机器（名称匹配 machines.json）。
 
 .PARAMETER Suite
-all / probe / full / cert / compat / simd；AOT 请使用 run-aot.ps1。
+all / probe / full / cert / compat / simd / gpu；AOT 请使用 run-aot.ps1。
 
 .PARAMETER ResultDir
 结果目录，默认 .tmp/test-matrix/results/<timestamp>。
@@ -35,7 +35,7 @@ all / probe / full / cert / compat / simd；AOT 请使用 run-aot.ps1。
 [CmdletBinding()]
 param(
     [String[]]$Machines = @(),
-    [ValidateSet('all', 'probe', 'full', 'cert', 'compat', 'simd')]
+    [ValidateSet('all', 'probe', 'full', 'cert', 'compat', 'simd', 'gpu')]
     [String]$Suite = 'all',
     [String]$ResultDir = '',
     [Switch]$SkipBuild,
@@ -674,6 +674,41 @@ function Run-Compat([Object]$machine) {
     return [pscustomobject]@{ Pass = ($result.Code -eq 0); Log = (Join-Path $dir 'compat.log') }
 }
 
+function Run-Gpu([Object]$machine) {
+    $dir = Join-Path $ResultDir $machine.name
+    New-Item -ItemType Directory -Path $dir -Force | Out-Null
+    Write-Step "GPU 加速（$($machine.name)）"
+
+    if ($machine.kind -eq 'windows') {
+        $certDir = Join-Path $ArtifactRoot 'cert-net8.0'
+        $dll = Join-Path $certDir 'Imaging.Certification.dll'
+        $result = Invoke-Native 'dotnet' @($dll, 'gpu', '--out', (Join-Path $dir 'gpu.json')) $certDir
+        [System.IO.File]::WriteAllText((Join-Path $dir 'gpu.log'), $result.Output, [System.Text.UTF8Encoding]::new($false))
+        Write-Host ($result.Output | Select-Object -Last 10)
+        $status = if ($result.Code -eq 0) { '通过' } elseif ($result.Code -eq 2) { '跳过' } else { '失败' }
+        return [pscustomobject]@{ Status = $status; Exit = $result.Code; Log = (Join-Path $dir 'gpu.log') }
+    }
+
+    $envLines = @(Get-DotNetEnvLines $machine)
+    if ($machine.PSObject.Properties['gpuLdPath'] -and $machine.gpuLdPath) {
+        $envLines += "export LD_LIBRARY_PATH='$($machine.gpuLdPath)':`$LD_LIBRARY_PATH"
+    }
+    $script = @('set -o pipefail') + $envLines + @(
+        "cd '$($machine.workDir)/cert'",
+        'mkdir -p ../results',
+        'dotnet Imaging.Certification.dll gpu --out ../results/gpu.json 2>&1 | tee ../results/gpu.log',
+        'code=${PIPESTATUS[0]}',
+        'exit $code'
+    )
+    $result = Invoke-MachineBash $machine $script -AllowFail
+    [System.IO.File]::WriteAllText((Join-Path $dir 'gpu.log'), $result.Output, [System.Text.UTF8Encoding]::new($false))
+    Write-Host ($result.Output | Select-Object -Last 10)
+    Copy-FromMachine $machine "$($machine.workDir)/results" (Join-Path $dir 'results')
+
+    $status = if ($result.Code -eq 0) { '通过' } elseif ($result.Code -eq 2) { '跳过' } else { '失败' }
+    return [pscustomobject]@{ Status = $status; Exit = $result.Code; Log = (Join-Path $dir 'gpu.log') }
+}
+
 function Verify-Manifests([Object]$machine) {
     $baseline = Join-Path $ResultDir 'PC(Win10)/manifest.json'
     if (-not (Test-Path $baseline)) { $baseline = Join-Path $ResultDir 'PC(Win10)/manifest-baseline.json' }
@@ -708,11 +743,11 @@ function Write-Summary {
     $lines.Add('')
     $lines.Add("> 时间：$((Get-Date).ToString('yyyy-MM-dd HH:mm:ss')) | 提交：$GitCommit")
     $lines.Add('')
-    $lines.Add('| 平台 | 架构 | 全量 net8 | 全量 net10 | 认证 | 多竞品 | 跨平台 manifest |')
-    $lines.Add('|---|---|:--:|:--:|:--:|:--:|:--:|')
+    $lines.Add('| 平台 | 架构 | 全量 net8 | 全量 net10 | 认证 | 多竞品 | GPU | 跨平台 manifest |')
+    $lines.Add('|---|---|:--:|:--:|:--:|:--:|:--:|:--:|')
 
     foreach ($item in $Summary) {
-        $lines.Add("| $($item.Name) | $($item.Rid) | $($item.FullNet8) | $($item.FullNet10) | $($item.Cert) | $($item.Compat) | $($item.Manifest) |")
+        $lines.Add("| $($item.Name) | $($item.Rid) | $($item.FullNet8) | $($item.FullNet10) | $($item.Cert) | $($item.Compat) | $($item.Gpu) | $($item.Manifest) |")
     }
 
     $lines.Add('')
@@ -734,9 +769,9 @@ $certTgz = $null
 $compatTgz = @{}
 $xunitTgz = @{}
 
-if ($Suite -in @('all', 'full', 'cert', 'compat', 'simd') -and -not $SkipBuild) {
+if ($Suite -in @('all', 'full', 'cert', 'compat', 'simd', 'gpu') -and -not $SkipBuild) {
     $sourceTgz = New-SourceArchive
-    if ($Suite -in @('all', 'cert', 'simd')) { $certTgz = Publish-Certification }
+    if ($Suite -in @('all', 'cert', 'simd', 'gpu')) { $certTgz = Publish-Certification }
     if ($Suite -in @('all', 'compat')) {
         $compatRids = @($AllMachines |
             ForEach-Object { $_.rid } |
@@ -765,13 +800,14 @@ foreach ($machine in $AllMachines) {
         FullNet10 = '-'
         Cert = '-'
         Compat = '-'
+        Gpu = '-'
         Manifest = '-'
     }
 
     try {
         Probe-Machine $machine | Out-Null
 
-        if ($Suite -in @('all', 'full', 'cert', 'compat', 'simd')) {
+        if ($Suite -in @('all', 'full', 'cert', 'compat', 'simd', 'gpu')) {
             Ensure-DotNet $machine
         }
 
@@ -804,6 +840,11 @@ foreach ($machine in $AllMachines) {
             $entry.Compat = if ($compat.Pass) { '通过' } else { '失败' }
         }
 
+        if ($Suite -in @('all', 'gpu')) {
+            $gpu = Run-Gpu $machine
+            $entry.Gpu = $gpu.Status
+        }
+
         if ($Suite -in @('all', 'cert', 'simd') -and $machine.name -ne 'PC(Win10)') {
             $verify = Verify-Manifests $machine
             if ($null -ne $verify) { $entry.Manifest = if ($verify) { '通过' } else { '失败' } }
@@ -816,6 +857,7 @@ foreach ($machine in $AllMachines) {
     catch {
         Write-Warning "$($machine.name) 执行失败：$($_.Exception.Message)"
         $entry.Cert = '异常'
+        if ($Suite -in @('all', 'gpu')) { $entry.Gpu = '异常' }
     }
 
     $Summary += [pscustomobject]$entry

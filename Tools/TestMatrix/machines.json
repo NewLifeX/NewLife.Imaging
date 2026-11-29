@@ -28,7 +28,8 @@
       "host": "root@10.0.0.10",
       "rid": "linux-arm64",
       "workDir": "/root/test-matrix/imaging",
-      "maxParallelThreads": 1
+      "maxParallelThreads": 1,
+      "gpuLdPath": "/root/libmali-run"
     },
     {
       "name": "A4",
