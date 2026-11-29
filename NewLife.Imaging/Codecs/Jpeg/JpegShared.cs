@@ -107,6 +107,9 @@ internal sealed class JpegHuffmanTable
     private readonly Int32[] _lookup = new Int32[512];
     private Int32 _nodes = 1;
 
+    /// <summary>9 位查表首元素引用，供熵解码热点直接查表</summary>
+    public ref Int32 Lookup => ref _lookup[0];
+
     /// <summary>由码长数量表与符号表构建解码树</summary>
     public JpegHuffmanTable(Byte[] bits, Byte[] values)
     {
@@ -1017,11 +1020,9 @@ internal static class JpegDct
         o2 += zz2 + zz3;
         o3 += zz1 + zz4;
 
-        // ClampSample 会先加 128（电平位移），向量路径保持一致
+        // ClampSample 会先加 128（电平位移），向量路径保持一致；0~255 裁剪在 PackRow 收窄时完成
         var round = Vector256.Create(1 << (shift - 1));
         var level = Vector256.Create(128);
-        var upper = Vector256.Create(255);
-        var zero = Vector256<Int32>.Zero;
 
         v0 = Vector256.ShiftRightArithmetic(tmp10 + o3 + round, shift) + level;
         v1 = Vector256.ShiftRightArithmetic(tmp11 + o2 + round, shift) + level;
@@ -1031,15 +1032,6 @@ internal static class JpegDct
         v5 = Vector256.ShiftRightArithmetic(tmp12 - o1 + round, shift) + level;
         v6 = Vector256.ShiftRightArithmetic(tmp11 - o2 + round, shift) + level;
         v7 = Vector256.ShiftRightArithmetic(tmp10 - o3 + round, shift) + level;
-
-        v0 = Vector256.Min(Vector256.Max(v0, zero), upper);
-        v1 = Vector256.Min(Vector256.Max(v1, zero), upper);
-        v2 = Vector256.Min(Vector256.Max(v2, zero), upper);
-        v3 = Vector256.Min(Vector256.Max(v3, zero), upper);
-        v4 = Vector256.Min(Vector256.Max(v4, zero), upper);
-        v5 = Vector256.Min(Vector256.Max(v5, zero), upper);
-        v6 = Vector256.Min(Vector256.Max(v6, zero), upper);
-        v7 = Vector256.Min(Vector256.Max(v7, zero), upper);
 
         Transpose8x8(ref v0, ref v1, ref v2, ref v3, ref v4, ref v5, ref v6, ref v7);
 
@@ -1056,15 +1048,16 @@ internal static class JpegDct
 
     private static unsafe void WriteRow(Byte* target, Vector256<Int32> value)
     {
-        var packed = PackRow(value);
-        for (var i = 0; i < 8; i++) target[i] = (Byte)(packed >> (i * 8));
+        // 8 个像素打包成一个 64 位值后整块写入，省掉 8 次单字节存储
+        Unsafe.WriteUnaligned(target, PackRow(value));
     }
 
-    /// <summary>8 个 0~255 的通道饱和收窄，打包成一个 64 位值</summary>
+    /// <summary>8 个通道按两级饱和收窄打包成一个 64 位值</summary>
     private static UInt64 PackRow(Vector256<Int32> value)
     {
-        // 先 32→16 位（含符号），再按无符号 16→8 位饱和，两次收窄都不改变 0~255 的取值
+        // 先 32→16 位（含符号），16 位下裁到 0~255，再按无符号 16→8 位饱和收窄
         var words = Vector128.Narrow(value.GetLower(), value.GetUpper());
+        words = Vector128.Max(Vector128.Min(words, Vector128.Create((Int16)255)), Vector128<Int16>.Zero);
         var bytes = Vector128.Narrow(words.AsUInt16(), words.AsUInt16());
 
         return bytes.AsUInt64().GetElement(0);

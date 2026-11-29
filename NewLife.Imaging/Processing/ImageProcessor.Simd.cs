@@ -13,6 +13,15 @@ public static partial class ImageProcessor
     private static readonly Vector128<Byte> _expandKeepMask = Vector128.Create((Byte)0, 1, 2, 0x80, 3, 4, 5, 0x80, 6, 7, 8, 0x80, 9, 10, 11, 0x80);
     private static readonly Vector128<Byte> _expandSwapMask = Vector128.Create((Byte)2, 1, 0, 0x80, 5, 4, 3, 0x80, 8, 7, 6, 0x80, 11, 10, 9, 0x80);
     private static readonly Vector128<Byte> _expandAlpha = Vector128.Create(0xFF000000u, 0xFF000000u, 0xFF000000u, 0xFF000000u).AsByte();
+    private static readonly Vector256<Byte> _expandKeepMask256 = Vector256.Create(
+        (Byte)0, 1, 2, 0x80, 3, 4, 5, 0x80, 6, 7, 8, 0x80, 9, 10, 11, 0x80,
+        (Byte)0, 1, 2, 0x80, 3, 4, 5, 0x80, 6, 7, 8, 0x80, 9, 10, 11, 0x80);
+    private static readonly Vector256<Byte> _expandSwapMask256 = Vector256.Create(
+        (Byte)2, 1, 0, 0x80, 5, 4, 3, 0x80, 8, 7, 6, 0x80, 11, 10, 9, 0x80,
+        (Byte)2, 1, 0, 0x80, 5, 4, 3, 0x80, 8, 7, 6, 0x80, 11, 10, 9, 0x80);
+    private static readonly Vector256<Byte> _expandAlpha256 = Vector256.Create(
+        0xFF000000u, 0xFF000000u, 0xFF000000u, 0xFF000000u,
+        0xFF000000u, 0xFF000000u, 0xFF000000u, 0xFF000000u).AsByte();
     private static readonly Vector128<Byte> _narrowKeepMask = Vector128.Create((Byte)0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, 0x80, 0x80, 0x80, 0x80);
     private static readonly Vector128<Byte> _narrowSwapMask = Vector128.Create((Byte)2, 1, 0, 6, 5, 4, 10, 9, 8, 14, 13, 12, 0x80, 0x80, 0x80, 0x80);
 #endif
@@ -26,6 +35,20 @@ public static partial class ImageProcessor
         var i = 0;
         var o = 0;
 #if NET8_0_OR_GREATER
+        if (Avx2.IsSupported)
+        {
+            var wideMask = swapRedBlue ? _expandSwapMask256 : _expandKeepMask256;
+            ref var wideSrc = ref MemoryMarshal.GetReference(source);
+            ref var wideDst = ref MemoryMarshal.GetReference(destination);
+            // 24 字节一组（8 像素）展开成 32 字节；第二块从 12 字节处装载，循环条件保证再读 16 字节不越界
+            for (; i + 28 <= source.Length; i += 24, o += 32)
+            {
+                var low = Vector128.LoadUnsafe(ref wideSrc, (nuint)i);
+                var high = Vector128.LoadUnsafe(ref wideSrc, (nuint)(i + 12));
+                var result = Avx2.Or(Avx2.Shuffle(Vector256.Create(low, high), wideMask), _expandAlpha256);
+                result.StoreUnsafe(ref wideDst, (nuint)o);
+            }
+        }
         if (Ssse3.IsSupported)
         {
             var mask = swapRedBlue ? _expandSwapMask : _expandKeepMask;

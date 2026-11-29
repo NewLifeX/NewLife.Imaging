@@ -871,18 +871,42 @@ internal static class JpegDecoder
         var quantTable = state.QuantTables[component.QuantTableId] ?? throw new InvalidDataException("The JPEG quantization table is missing.");
 
         Span<Int32> coefficients = stackalloc Int32[64];
-        var category = dcTable.Decode(ref reader);
-        var difference = reader.ReceiveExtend(category);
-        component.DcPrediction += difference;
+
+        // 一次预取 16 位，短码直接在同一窗口里取符号和附加值位，长码整段退回常规路径
+        ref var dcLookup = ref dcTable.Lookup;
+        ref var acLookup = ref acTable.Lookup;
+
+        var dcPeek = reader.PeekBits(16);
+        var dcEntry = Unsafe.Add(ref dcLookup, dcPeek >> 7);
+        var dcLength = dcEntry & 0xFF;
+        var category = dcLength != 0 ? dcEntry >> 8 : dcTable.Decode(ref reader);
+        if (dcLength != 0 && dcLength + category <= 16)
+        {
+            reader.ConsumeBits(dcLength + category);
+            var value = (Int32)(((UInt32)dcPeek << dcLength) >> (16 - category) & (UInt32)((1 << category) - 1));
+            if (category > 0 && value < 1 << (category - 1)) value -= (1 << category) - 1;
+            component.DcPrediction += value;
+        }
+        else
+        {
+            if (dcLength != 0) reader.ConsumeBits(dcLength);
+            component.DcPrediction += reader.ReceiveExtend(category);
+        }
+
         coefficients[0] = component.DcPrediction;
 
         for (var k = 1; k < 64;)
         {
-            var rs = acTable.Decode(ref reader);
+            var peek = reader.PeekBits(16);
+            var entry = Unsafe.Add(ref acLookup, peek >> 7);
+            var length = entry & 0xFF;
+            var rs = length != 0 ? entry >> 8 : acTable.Decode(ref reader);
             var run = rs >> 4;
             var size = rs & 15;
             if (size == 0)
             {
+                if (length != 0) reader.ConsumeBits(length);
+
                 if (run == 15)
                 {
                     k += 16;
@@ -894,7 +918,20 @@ internal static class JpegDecoder
             k += run;
             if (k > 63) throw new InvalidDataException("Invalid JPEG AC run length.");
 
-            coefficients[JpegShared.ZigZag[k]] = reader.ReceiveExtend(size);
+            Int32 value;
+            if (length != 0 && length + size <= 16)
+            {
+                reader.ConsumeBits(length + size);
+                value = (Int32)(((UInt32)peek << length) >> (16 - size) & (UInt32)((1 << size) - 1));
+                if (value < 1 << (size - 1)) value -= (1 << size) - 1;
+            }
+            else
+            {
+                if (length != 0) reader.ConsumeBits(length);
+                value = reader.ReceiveExtend(size);
+            }
+
+            coefficients[JpegShared.ZigZag[k]] = value;
             k++;
         }
 
