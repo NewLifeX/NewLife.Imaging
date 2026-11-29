@@ -7,6 +7,9 @@ namespace NewLife.Imaging.Processing;
 /// </remarks>
 public static partial class ImageProcessor
 {
+    /// <summary>是否允许使用 GPU 加速；默认 true，检测到可用设备且图像足够大时自动启用</summary>
+    public static Boolean GpuEnabled { get; set; } = true;
+
     #region 格式转换
     /// <summary>转换图像帧的像素格式</summary>
     /// <param name="source">源图像帧</param>
@@ -76,17 +79,17 @@ public static partial class ImageProcessor
         var bytesPerPixel = GetBytesPerPixel(format, nameof(source));
         var srcWidth = source.Width;
         var srcHeight = source.Height;
-        var srcData = source.GetPixelSpan();
         var srcStride = source.Stride;
         var result = new ImageFrame(width, height, format);
-        var dstData = result.GetPixelSpan();
         var dstStride = result.Stride;
 
         var scaleX = (Double)srcWidth / width;
         var scaleY = (Double)srcHeight / height;
 
-        for (var y = 0; y < height; y++)
+        void ResizeRow(Int32 y)
         {
+            var srcData = source.GetPixelSpan();
+            var dstData = result.GetPixelSpan();
             var dstRow = y * dstStride;
             if (mode == ImageResizeMode.NearestNeighbor)
             {
@@ -128,6 +131,11 @@ public static partial class ImageProcessor
             }
         }
 
+        if (UseParallel(width, height))
+            Parallel.For(0, height, ResizeRow);
+        else
+            for (var y = 0; y < height; y++) ResizeRow(y);
+
         return result;
     }
 
@@ -152,9 +160,11 @@ public static partial class ImageProcessor
         var result = new ImageFrame(width, height, source.Format);
         var srcOffset = x * bytesPerPixel;
         var rowBytes = width * bytesPerPixel;
+        var srcSpan = source.GetPixelSpan();
+        var dstSpan = result.GetPixelSpan();
 
         for (var row = 0; row < height; row++)
-            source.GetPixelSpan().Slice((y + row) * source.Stride + srcOffset, rowBytes).CopyTo(result.GetPixelSpan().Slice(row * result.Stride, rowBytes));
+            srcSpan.Slice((y + row) * source.Stride + srcOffset, rowBytes).CopyTo(dstSpan.Slice(row * result.Stride, rowBytes));
 
         return result;
     }
@@ -227,25 +237,35 @@ public static partial class ImageProcessor
         var bytesPerPixel = GetBytesPerPixel(format, nameof(source));
         var width = source.Width;
         var height = source.Height;
-        var srcData = source.GetPixelSpan();
         var srcStride = source.Stride;
         var result = new ImageFrame(width, height, format);
-        var dstData = result.GetPixelSpan();
         var dstStride = result.Stride;
+        var rowBytes = width * bytesPerPixel;
 
-        for (var y = 0; y < height; y++)
+        void FlipRow(Int32 y)
         {
-            var dstRow = y * dstStride;
+            var srcSpan = source.GetPixelSpan();
+            var dstSpan = result.GetPixelSpan();
             var sy = vertical ? height - 1 - y : y;
             var srcRow = sy * srcStride;
+            var dstRow = y * dstStride;
+            if (!horizontal)
+            {
+                srcSpan.Slice(srcRow, rowBytes).CopyTo(dstSpan.Slice(dstRow, rowBytes));
+                return;
+            }
+
             for (var x = 0; x < width; x++)
             {
-                var sx = horizontal ? width - 1 - x : x;
-
-                ImagePixels.Read(srcData, srcRow + sx * bytesPerPixel, format, out var r, out var g, out var b, out var a);
-                ImagePixels.Write(dstData, dstRow + x * bytesPerPixel, format, r, g, b, a);
+                var sx = width - 1 - x;
+                srcSpan.Slice(srcRow + sx * bytesPerPixel, bytesPerPixel).CopyTo(dstSpan.Slice(dstRow + x * bytesPerPixel, bytesPerPixel));
             }
         }
+
+        if (UseParallel(width, height))
+            Parallel.For(0, height, FlipRow);
+        else
+            for (var y = 0; y < height; y++) FlipRow(y);
 
         return result;
     }
@@ -264,22 +284,28 @@ public static partial class ImageProcessor
         var bytesPerPixel = GetBytesPerPixel(source.Format, nameof(source));
         var width = source.Width;
         var height = source.Height;
-        var srcData = source.GetPixelSpan();
+        var format = source.Format;
         var srcStride = source.Stride;
         var result = new ImageFrame(width, height, PixelFormat.Gray8);
-        var dstData = result.GetPixelSpan();
         var dstStride = result.Stride;
 
-        for (var y = 0; y < height; y++)
+        void GrayRow(Int32 y)
         {
+            var srcData = source.GetPixelSpan();
+            var dstData = result.GetPixelSpan();
             var srcRow = y * srcStride;
             var dstRow = y * dstStride;
             for (var x = 0; x < width; x++)
             {
-                ImagePixels.Read(srcData, srcRow + x * bytesPerPixel, source.Format, out var r, out var g, out var b, out _);
+                ImagePixels.Read(srcData, srcRow + x * bytesPerPixel, format, out var r, out var g, out var b, out _);
                 dstData[dstRow + x] = ImagePixels.ToGray(r, g, b);
             }
         }
+
+        if (UseParallel(width, height))
+            Parallel.For(0, height, GrayRow);
+        else
+            for (var y = 0; y < height; y++) GrayRow(y);
 
         return result;
     }
@@ -296,12 +322,22 @@ public static partial class ImageProcessor
         var data = gray.GetPixelSpan();
         if (TryBinarizeSimd(data, gray.Stride, gray.Width, gray.Height, threshold)) return gray;
 
-        for (var y = 0; y < gray.Height; y++)
+        var width = gray.Width;
+        var height = gray.Height;
+        var stride = gray.Stride;
+
+        void BinarizeRow(Int32 y)
         {
-            var row = y * gray.Stride;
-            for (var x = 0; x < gray.Width; x++)
-                data[row + x] = data[row + x] >= threshold ? (Byte)255 : (Byte)0;
+            var rowData = gray.GetPixelSpan();
+            var row = y * stride;
+            for (var x = 0; x < width; x++)
+                rowData[row + x] = rowData[row + x] >= threshold ? (Byte)255 : (Byte)0;
         }
+
+        if (UseParallel(width, height))
+            Parallel.For(0, height, BinarizeRow);
+        else
+            for (var y = 0; y < height; y++) BinarizeRow(y);
 
         return gray;
     }
@@ -314,7 +350,7 @@ public static partial class ImageProcessor
     {
         if (source == null) throw new ArgumentNullException(nameof(source));
 
-        var histogram = BuildHistogram(source);
+        var histogram = Histogram(source).Luminance;
         var total = (Int64)source.Width * source.Height;
         var sum = 0L;
         for (var i = 0; i < histogram.Length; i++) sum += (Int64)i * histogram[i];
@@ -364,10 +400,8 @@ public static partial class ImageProcessor
         var bytesPerPixel = GetBytesPerPixel(format, nameof(source));
         var width = source.Width;
         var height = source.Height;
-        var srcData = source.GetPixelSpan();
         var srcStride = source.Stride;
         var result = new ImageFrame(width, height, format);
-        var dstData = result.GetPixelSpan();
         var dstStride = result.Stride;
 
         var table = new Byte[256];
@@ -377,8 +411,10 @@ public static partial class ImageProcessor
             table[i] = value <= 0 ? (Byte)0 : value >= 255 ? (Byte)255 : (Byte)(value + 0.5);
         }
 
-        for (var y = 0; y < height; y++)
+        void AdjustRow(Int32 y)
         {
+            var srcData = source.GetPixelSpan();
+            var dstData = result.GetPixelSpan();
             var srcRow = y * srcStride;
             var dstRow = y * dstStride;
             for (var x = 0; x < width; x++)
@@ -388,11 +424,30 @@ public static partial class ImageProcessor
             }
         }
 
+        if (UseParallel(width, height))
+            Parallel.For(0, height, AdjustRow);
+        else
+            for (var y = 0; y < height; y++) AdjustRow(y);
+
         return result;
     }
     #endregion
 
     #region 辅助
+    /// <summary>判断是否对行级独立运算启用多核并行</summary>
+    /// <param name="width">图像宽度</param>
+    /// <param name="height">图像高度</param>
+    /// <returns>像素数达到 512×512 且当前机器有多核时返回 true</returns>
+    private static Boolean UseParallel(Int32 width, Int32 height) => UseParallel(width, height, 262144);
+
+    /// <summary>判断是否对行级独立运算启用多核并行</summary>
+    /// <param name="width">图像宽度</param>
+    /// <param name="height">图像高度</param>
+    /// <param name="minPixels">启用并行的最小像素数</param>
+    /// <returns>像素数达到阈值且当前机器有多核时返回 true</returns>
+    private static Boolean UseParallel(Int32 width, Int32 height, Int32 minPixels) =>
+        Environment.ProcessorCount > 1 && (Int64)width * height >= minPixels;
+
     private static Int32 GetBytesPerPixel(PixelFormat format, String paramName) => format switch
     {
         PixelFormat.Gray8 => 1,
@@ -441,35 +496,6 @@ public static partial class ImageProcessor
         var value = v0 * (1 - weight) + v1 * weight + 0.5;
 
         return value >= 255 ? (Byte)255 : value <= 0 ? (Byte)0 : (Byte)value;
-    }
-
-    private static Int32[] BuildHistogram(ImageFrame source)
-    {
-        var histogram = new Int32[256];
-        var pixels = source.GetPixelSpan();
-        if (source.Format == PixelFormat.Gray8)
-        {
-            for (var y = 0; y < source.Height; y++)
-            {
-                var row = y * source.Stride;
-                for (var x = 0; x < source.Width; x++) histogram[pixels[row + x]]++;
-            }
-
-            return histogram;
-        }
-
-        var bytesPerPixel = GetBytesPerPixel(source.Format, nameof(source));
-        for (var y = 0; y < source.Height; y++)
-        {
-            var row = y * source.Stride;
-            for (var x = 0; x < source.Width; x++)
-            {
-                ImagePixels.Read(pixels, row + x * bytesPerPixel, source.Format, out var r, out var g, out var b, out _);
-                histogram[ImagePixels.ToGray(r, g, b)]++;
-            }
-        }
-
-        return histogram;
     }
     #endregion
 }

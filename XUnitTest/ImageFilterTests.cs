@@ -85,6 +85,66 @@ public class ImageFilterTests
         Assert.Equal(0, data[0]);
     }
 
+    [Theory]
+    [DisplayName("Blur_小图随机像素_与两趟邻域均值一致")]
+    [InlineData(1, 7, 5)]
+    [InlineData(2, 7, 5)]
+    [InlineData(5, 3, 2)]
+    public void Blur_RandomSmallImage_MatchesTwoPassMean(Int32 radius, Int32 width, Int32 height)
+    {
+        var source = TestImages.CreateNoise(width, height);
+        var work = ImageProcessor.Convert(source, PixelFormat.Rgba32);
+        var window = radius * 2 + 1;
+
+        // 参考实现：先横向滑动均值，再纵向滑动均值，边缘按最近像素钳位
+        var horizontal = new Byte[width * height * 4];
+        var src = work.GetPixelSpan();
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                for (var c = 0; c < 4; c++)
+                {
+                    var sum = 0;
+                    for (var i = -radius; i <= radius; i++)
+                    {
+                        var sx = x + i;
+                        if (sx < 0) sx = 0;
+                        else if (sx >= width) sx = width - 1;
+                        sum += src[y * work.Stride + sx * 4 + c];
+                    }
+                    horizontal[(y * width + x) * 4 + c] = (Byte)(sum / window);
+                }
+            }
+        }
+
+        var expected = ImageFrame.Create(width, height, PixelFormat.Rgba32);
+        var dst = expected.GetPixelSpan();
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                for (var c = 0; c < 4; c++)
+                {
+                    var sum = 0;
+                    for (var i = -radius; i <= radius; i++)
+                    {
+                        var sy = y + i;
+                        if (sy < 0) sy = 0;
+                        else if (sy >= height) sy = height - 1;
+                        sum += horizontal[(sy * width + x) * 4 + c];
+                    }
+                    dst[y * expected.Stride + x * 4 + c] = (Byte)(sum / window);
+                }
+            }
+        }
+
+        var result = ImageProcessor.Blur(source, radius);
+        var actual = ImageProcessor.Convert(result, PixelFormat.Rgba32);
+
+        Assert.Equal(expected.ToArray(), actual.ToArray());
+    }
+
     [Fact]
     [DisplayName("Blur_半径非正_抛出异常")]
     public void Blur_InvalidRadius_Throws()
@@ -110,6 +170,25 @@ public class ImageFilterTests
             Assert.Equal(50, data[i + 2]);
             Assert.Equal(128, data[i + 3]);
         }
+    }
+
+    [Fact]
+    [DisplayName("GaussianBlur_大图纯色_保持不变")]
+    public void GaussianBlur_LargeSolidImage_Unchanged()
+    {
+        var source = TestImages.CreateSolid(256, 256, PixelFormat.Rgba32, 123, 45, 67, 200);
+
+        var result = ImageProcessor.GaussianBlur(source, 1.2);
+
+        var expected = new Byte[result.Data.Length];
+        for (var i = 0; i < expected.Length; i += 4)
+        {
+            expected[i] = 123;
+            expected[i + 1] = 45;
+            expected[i + 2] = 67;
+            expected[i + 3] = 200;
+        }
+        Assert.Equal(expected, result.ToArray());
     }
 
     [Fact]
@@ -322,6 +401,29 @@ public class ImageFilterTests
         var data = result.ToArray();
         for (var i = 0; i < data.Length; i += 3) distinct.Add((data[i] << 16) | (data[i + 1] << 8) | data[i + 2]);
         Assert.InRange(distinct.Count, 1, 2);
+    }
+
+    [Fact]
+    [DisplayName("Quantize_大图查找表路径_输出颜色数不超限")]
+    public void Quantize_LargeImage_LutPathLimitsColors()
+    {
+        var source = TestImages.CreateGradient(512, 512, PixelFormat.Rgba32, 64);
+
+        var result = ImageProcessor.Quantize(source, 16, false);
+
+        var colors = new System.Collections.Generic.HashSet<Int32>();
+        var data = result.GetPixelSpan();
+        for (var y = 0; y < result.Height; y++)
+        {
+            var row = y * result.Stride;
+            for (var x = 0; x < result.Width; x++)
+            {
+                var o = row + x * 4;
+                colors.Add(data[o] << 16 | data[o + 1] << 8 | data[o + 2]);
+            }
+        }
+
+        Assert.InRange(colors.Count, 2, 16);
     }
 
     [Fact]

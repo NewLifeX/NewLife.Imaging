@@ -86,31 +86,48 @@ public static partial class ImageProcessor
         var result = CopyTight(destination);
         var format = result.Format;
         var bytes = format.GetBytesPerPixel();
-        var dst = result.GetPixelSpan();
+        var hasAlpha = bytes == 4;
         var layer = source.Format == format ? source : Convert(source, format);
-        var src = layer.GetPixelSpan();
+        var srcStride = layer.Stride;
+        var dstStride = result.Stride;
 
-        for (var sy = 0; sy < layer.Height; sy++)
+        void CompositeRow(Int32 ty)
         {
-            var ty = y + sy;
-            if (ty < 0 || ty >= result.Height) continue;
+            var sy = ty - y;
+            if (sy < 0 || sy >= layer.Height) return;
 
-            for (var sx = 0; sx < layer.Width; sx++)
+            var src = layer.GetPixelSpan();
+            var dst = result.GetPixelSpan();
+            var srcRow = sy * srcStride;
+            var dstRow = ty * dstStride;
+            var sxStart = Math.Max(0, -x);
+            var sxEnd = Math.Min(layer.Width, result.Width - x);
+            for (var sx = sxStart; sx < sxEnd; sx++)
             {
                 var tx = x + sx;
-                if (tx < 0 || tx >= result.Width) continue;
+                var srcOffset = srcRow + sx * bytes;
+                ImagePixels.Read(src, srcOffset, format, out var sr, out var sg, out var sb, out var sa);
 
-                ImagePixels.Read(src, sy * layer.Stride + sx * bytes, format, out var sr, out var sg, out var sb, out var sa);
-                var offset = ty * result.Stride + tx * bytes;
-                var hasAlpha = bytes == 4;
-                ImagePixels.Read(dst, offset, format, out var dr, out var dg, out var db, out var da);
+                var dstOffset = dstRow + tx * bytes;
+                if (mode == ImageBlendMode.SourceOver && sa == 255)
+                {
+                    src.Slice(srcOffset, bytes).CopyTo(dst.Slice(dstOffset, bytes));
+                    continue;
+                }
+
+                ImagePixels.Read(dst, dstOffset, format, out var dr, out var dg, out var db, out var da);
                 if (!hasAlpha) da = 255;
 
                 Compose(mode, sr, sg, sb, sa, dr, dg, db, da, out var or, out var og, out var ob, out var oa);
 
-                ImagePixels.Write(dst, offset, format, or, og, ob, oa);
+                ImagePixels.Write(dst, dstOffset, format, or, og, ob, oa);
             }
         }
+
+        if (UseParallel(result.Width, result.Height))
+            Parallel.For(0, result.Height, CompositeRow);
+        else
+            for (var ty = 0; ty < result.Height; ty++) CompositeRow(ty);
 
         return result;
     }

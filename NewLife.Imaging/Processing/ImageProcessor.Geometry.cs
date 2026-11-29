@@ -49,35 +49,33 @@ public static partial class ImageProcessor
         var result = new ImageFrame(width, height, format);
         var dst = result.GetPixelSpan();
         var src = source.GetPixelSpan();
+        var rowBytes = width * bytes;
 
         if (mode == ImagePaddingMode.Constant)
         {
-            for (var y = 0; y < height; y++)
-            {
-                var row = y * result.Stride;
-                for (var x = 0; x < width; x++) ImagePixels.Write(dst, row + x * bytes, format, fill.R, fill.G, fill.B, fill.A);
-            }
+            var fillRow = new Byte[rowBytes];
+            for (var x = 0; x < width; x++) ImagePixels.Write(fillRow, x * bytes, format, fill.R, fill.G, fill.B, fill.A);
+            for (var y = 0; y < height; y++) fillRow.CopyTo(dst.Slice(y * result.Stride, rowBytes));
         }
         else
         {
-            // 边缘复制：整幅先按最近边缘像素填充，再把源图贴回中心
+            // 边缘复制：每行先填左右边缘，再整段拷贝源行
             for (var y = 0; y < height; y++)
             {
                 var sy = y - top;
                 if (sy < 0) sy = 0;
                 else if (sy >= source.Height) sy = source.Height - 1;
 
-                var srcRow = sy * source.Stride;
-                var dstRow = y * result.Stride;
-                for (var x = 0; x < width; x++)
-                {
-                    var sx = x - left;
-                    if (sx < 0) sx = 0;
-                    else if (sx >= source.Width) sx = source.Width - 1;
+                var srcRow = src.Slice(sy * source.Stride, source.Width * bytes);
+                var dstRow = dst.Slice(y * result.Stride, rowBytes);
 
-                    ImagePixels.Read(src, srcRow + sx * bytes, format, out var r, out var g, out var b, out var a);
-                    ImagePixels.Write(dst, dstRow + x * bytes, format, r, g, b, a);
-                }
+                ImagePixels.Read(srcRow, 0, format, out var lr, out var lg, out var lb, out var la);
+                for (var x = 0; x < left; x++) ImagePixels.Write(dstRow, x * bytes, format, lr, lg, lb, la);
+
+                srcRow.CopyTo(dstRow.Slice(left * bytes, source.Width * bytes));
+
+                ImagePixels.Read(srcRow, (source.Width - 1) * bytes, format, out var rr, out var rg, out var rb, out var ra);
+                for (var x = 0; x < right; x++) ImagePixels.Write(dstRow, (left + source.Width + x) * bytes, format, rr, rg, rb, ra);
             }
 
             return result;
@@ -122,12 +120,13 @@ public static partial class ImageProcessor
         var format = source.Format;
         var bytes = format.GetBytesPerPixel();
         var result = new ImageFrame(width, height, format);
-        var dst = result.GetPixelSpan();
-        var src = source.GetPixelSpan();
+        var dstStride = result.Stride;
 
-        for (var dy = 0; dy < height; dy++)
+        void RotateRow(Int32 dy)
         {
-            var row = dy * result.Stride;
+            var src = source.GetPixelSpan();
+            var dst = result.GetPixelSpan();
+            var row = dy * dstStride;
             var ny = dy + 0.5 - targetCenterY;
             for (var dx = 0; dx < width; dx++)
             {
@@ -166,6 +165,11 @@ public static partial class ImageProcessor
             }
         }
 
+        if (UseParallel(width, height))
+            Parallel.For(0, height, RotateRow);
+        else
+            for (var dy = 0; dy < height; dy++) RotateRow(dy);
+
         return result;
     }
     #endregion
@@ -203,13 +207,15 @@ public static partial class ImageProcessor
         var format = source.Format;
         var bytes = format.GetBytesPerPixel();
         var result = new ImageFrame(source.Width, source.Height, format);
-        var src = source.GetPixelSpan();
-        var dst = result.GetPixelSpan();
+        var srcStride = source.Stride;
+        var dstStride = result.Stride;
 
-        for (var y = 0; y < source.Height; y++)
+        void AdjustRow(Int32 y)
         {
-            var row = y * source.Stride;
-            var target = y * result.Stride;
+            var src = source.GetPixelSpan();
+            var dst = result.GetPixelSpan();
+            var row = y * srcStride;
+            var target = y * dstStride;
             for (var x = 0; x < source.Width; x++)
             {
                 ImagePixels.Read(src, row + x * bytes, format, out var r, out var g, out var b, out var a);
@@ -222,6 +228,11 @@ public static partial class ImageProcessor
                     a);
             }
         }
+
+        if (UseParallel(source.Width, source.Height))
+            Parallel.For(0, source.Height, AdjustRow);
+        else
+            for (var y = 0; y < source.Height; y++) AdjustRow(y);
 
         return result;
     }
@@ -271,22 +282,24 @@ public static partial class ImageProcessor
         var bytes = format.GetBytesPerPixel();
         var srcWidth = source.Width;
         var srcHeight = source.Height;
-        var src = source.GetPixelSpan();
         var result = new ImageFrame(width, height, format);
-        var dst = result.GetPixelSpan();
+        var srcStride = source.Stride;
+        var dstStride = result.Stride;
 
         var scaleX = (Double)srcWidth / width;
         var scaleY = (Double)srcHeight / height;
-        var weightsX = new Double[4];
-        var weightsY = new Double[4];
 
-        for (var y = 0; y < height; y++)
+        void ResizeRow(Int32 y)
         {
+            var src = source.GetPixelSpan();
+            var dst = result.GetPixelSpan();
+            var weightsX = new Double[4];
+            var weightsY = new Double[4];
             var sy = (y + 0.5) * scaleY - 0.5;
             var baseY = (Int32)Math.Floor(sy);
             for (var i = 0; i < 4; i++) weightsY[i] = CubicWeight(sy - (baseY - 1 + i));
 
-            var row = y * result.Stride;
+            var row = y * dstStride;
             for (var x = 0; x < width; x++)
             {
                 var sx = (x + 0.5) * scaleX - 0.5;
@@ -311,7 +324,7 @@ public static partial class ImageProcessor
                         else if (px >= srcWidth) px = srcWidth - 1;
 
                         var weight = weightsX[kx] * weightsY[ky];
-                        ImagePixels.Read(src, py * source.Stride + px * bytes, format, out var sr, out var sg, out var sb, out var sa);
+                        ImagePixels.Read(src, py * srcStride + px * bytes, format, out var sr, out var sg, out var sb, out var sa);
                         r += sr * weight;
                         g += sg * weight;
                         b += sb * weight;
@@ -325,6 +338,11 @@ public static partial class ImageProcessor
             }
         }
 
+        if (UseParallel(width, height))
+            Parallel.For(0, height, ResizeRow);
+        else
+            for (var y = 0; y < height; y++) ResizeRow(y);
+
         return result;
     }
 
@@ -337,18 +355,20 @@ public static partial class ImageProcessor
         var bytes = format.GetBytesPerPixel();
         var srcWidth = source.Width;
         var srcHeight = source.Height;
-        var src = source.GetPixelSpan();
+        var srcStride = source.Stride;
         var result = new ImageFrame(width, height, format);
-        var dst = result.GetPixelSpan();
+        var dstStride = result.Stride;
 
         var scaleX = (Double)srcWidth / width;
         var scaleY = (Double)srcHeight / height;
 
-        for (var y = 0; y < height; y++)
+        void ResizeRow(Int32 y)
         {
+            var src = source.GetPixelSpan();
+            var dst = result.GetPixelSpan();
             var y0 = y * scaleY;
             var y1 = Math.Min(srcHeight, (y + 1) * scaleY);
-            var row = y * result.Stride;
+            var row = y * dstStride;
             for (var x = 0; x < width; x++)
             {
                 var x0 = x * scaleX;
@@ -370,7 +390,7 @@ public static partial class ImageProcessor
                         if (overlapX <= 0) continue;
 
                         var weight = overlapX * overlapY;
-                        ImagePixels.Read(src, py * source.Stride + px * bytes, format, out var sr, out var sg, out var sb, out var sa);
+                        ImagePixels.Read(src, py * srcStride + px * bytes, format, out var sr, out var sg, out var sb, out var sa);
                         r += sr * weight;
                         g += sg * weight;
                         b += sb * weight;
@@ -383,6 +403,11 @@ public static partial class ImageProcessor
                 ImagePixels.Write(dst, row + x * bytes, format, ToByteEx(r / total), ToByteEx(g / total), ToByteEx(b / total), ToByteEx(a / total));
             }
         }
+
+        if (UseParallel(width, height))
+            Parallel.For(0, height, ResizeRow);
+        else
+            for (var y = 0; y < height; y++) ResizeRow(y);
 
         return result;
     }

@@ -35,6 +35,19 @@ public sealed class ImagePalette
     /// <param name="nb">匹配到的蓝色分量</param>
     public void FindNearest(Byte r, Byte g, Byte b, out Byte nr, out Byte ng, out Byte nb)
     {
+        var index = FindNearestIndex(r, g, b) * 3;
+        nr = _colors[index];
+        ng = _colors[index + 1];
+        nb = _colors[index + 2];
+    }
+
+    /// <summary>查找最接近的颜色索引</summary>
+    /// <param name="r">红色分量</param>
+    /// <param name="g">绿色分量</param>
+    /// <param name="b">蓝色分量</param>
+    /// <returns>调色板中的颜色索引</returns>
+    internal Int32 FindNearestIndex(Byte r, Byte g, Byte b)
+    {
         var best = Int32.MaxValue;
         var index = 0;
         for (var i = 0; i < _colors.Length; i += 3)
@@ -51,9 +64,7 @@ public sealed class ImagePalette
             }
         }
 
-        nr = _colors[index];
-        ng = _colors[index + 1];
-        nb = _colors[index + 2];
+        return index / 3;
     }
 
     /// <summary>从图像统计中位切割调色板</summary>

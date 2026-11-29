@@ -59,52 +59,71 @@ public static partial class ImageProcessor
             if (Math.Abs(divisor) < 1e-9) divisor = 1;
         }
 
+        var fixedKernel = ToFixedWeights(kernel, divisor);
+        var fixedBias = (Int32)Math.Round(bias * FixedScale);
+
+#if NET8_0_OR_GREATER
+        var simd = TryConvolveSimd(source, fixedKernel, size, fixedBias);
+        if (simd != null) return simd;
+#endif
+
         var width = source.Width;
         var height = source.Height;
         var work = Convert(source, PixelFormat.Rgba32);
-        var src = work.GetPixelSpan();
         var stride = work.Stride;
         var result = new ImageFrame(width, height, PixelFormat.Rgba32);
-        var dst = result.GetPixelSpan();
+        var dstStride = result.Stride;
         var half = size / 2;
 
-        for (var y = 0; y < height; y++)
+        void ConvolveRow(Int32 y)
         {
+            var src = work.GetPixelSpan();
+            var dst = result.GetPixelSpan();
+            var rowOffsets = new Int32[size];
+            for (var ky = 0; ky < size; ky++)
+            {
+                var sy = y + ky - half;
+                if (sy < 0) sy = 0;
+                else if (sy >= height) sy = height - 1;
+                rowOffsets[ky] = sy * stride;
+            }
+
             for (var x = 0; x < width; x++)
             {
-                var r = 0d;
-                var g = 0d;
-                var b = 0d;
-                var a = 0d;
+                var r = 0L;
+                var g = 0L;
+                var b = 0L;
+                var a = 0L;
                 for (var ky = 0; ky < size; ky++)
                 {
-                    var sy = y + ky - half;
-                    if (sy < 0) sy = 0;
-                    else if (sy >= height) sy = height - 1;
-
-                    var row = sy * stride;
+                    var row = rowOffsets[ky];
                     for (var kx = 0; kx < size; kx++)
                     {
                         var sx = x + kx - half;
                         if (sx < 0) sx = 0;
                         else if (sx >= width) sx = width - 1;
 
-                        var weight = kernel[ky * size + kx];
+                        var weight = fixedKernel[ky * size + kx];
                         var offset = row + sx * 4;
-                        r += src[offset] * weight;
-                        g += src[offset + 1] * weight;
-                        b += src[offset + 2] * weight;
-                        a += src[offset + 3] * weight;
+                        r += src[offset] * (Int64)weight;
+                        g += src[offset + 1] * (Int64)weight;
+                        b += src[offset + 2] * (Int64)weight;
+                        a += src[offset + 3] * (Int64)weight;
                     }
                 }
 
-                var target = y * result.Stride + x * 4;
-                dst[target] = ToByte(r / divisor + bias);
-                dst[target + 1] = ToByte(g / divisor + bias);
-                dst[target + 2] = ToByte(b / divisor + bias);
-                dst[target + 3] = ToByte(a / divisor + bias);
+                var target = y * dstStride + x * 4;
+                dst[target] = ToByteFixed(r + fixedBias);
+                dst[target + 1] = ToByteFixed(g + fixedBias);
+                dst[target + 2] = ToByteFixed(b + fixedBias);
+                dst[target + 3] = ToByteFixed(a + fixedBias);
             }
         }
+
+        if (UseParallel(width, height))
+            Parallel.For(0, height, ConvolveRow);
+        else
+            for (var y = 0; y < height; y++) ConvolveRow(y);
 
         return Restore(result, source.Format);
     }
@@ -124,15 +143,20 @@ public static partial class ImageProcessor
         var work = Convert(source, PixelFormat.Rgba32);
         var horizontal = new ImageFrame(width, height, PixelFormat.Rgba32);
         var result = new ImageFrame(width, height, PixelFormat.Rgba32);
+        var workStride = work.Stride;
+        var horizontalStride = horizontal.Stride;
+        var resultStride = result.Stride;
+        var window = radius * 2 + 1;
+        var divide = new Byte[255 * window + 1];
+        for (var i = 0; i < divide.Length; i++) divide[i] = (Byte)(i / window);
 
         // 横向：每行滑动窗口求和，窗口越界时按边缘像素钳位
-        var src = work.GetPixelSpan();
-        var dst = horizontal.GetPixelSpan();
-        var window = radius * 2 + 1;
-        for (var y = 0; y < height; y++)
+        void BlurRow(Int32 y)
         {
-            var row = y * work.Stride;
-            var target = y * horizontal.Stride;
+            var src = work.GetPixelSpan();
+            var dst = horizontal.GetPixelSpan();
+            var row = y * workStride;
+            var target = y * horizontalStride;
             for (var c = 0; c < 4; c++)
             {
                 var sum = 0;
@@ -144,7 +168,7 @@ public static partial class ImageProcessor
 
                 for (var x = 0; x < width; x++)
                 {
-                    dst[target + x * 4 + c] = (Byte)(sum / window);
+                    dst[target + x * 4 + c] = divide[sum];
 
                     var add = x + radius + 1;
                     if (add >= width) add = width - 1;
@@ -157,33 +181,79 @@ public static partial class ImageProcessor
             }
         }
 
-        // 纵向：在横向上采样结果上再做一次
-        var middle = horizontal.GetPixelSpan();
-        var final = result.GetPixelSpan();
-        for (var x = 0; x < width; x++)
+        // 纵向：按行条带处理，每线程维护一行累加器，避免列主序跨行访问
+        void BlurColumnStrip(Int32 start, Int32 end)
         {
-            for (var c = 0; c < 4; c++)
+            var middle = horizontal.GetPixelSpan();
+            var final = result.GetPixelSpan();
+            var sum = new Int32[width * 4];
+
+            for (var i = -radius; i <= radius; i++)
             {
-                var sum = 0;
-                for (var i = -radius; i <= radius; i++)
+                var sy = start + i;
+                if (sy < 0) sy = 0;
+                else if (sy >= height) sy = height - 1;
+                var row = sy * horizontalStride;
+                for (var x = 0; x < width; x++)
                 {
-                    var sy = i < 0 ? 0 : i >= height ? height - 1 : i;
-                    sum += middle[sy * horizontal.Stride + x * 4 + c];
-                }
-
-                for (var y = 0; y < height; y++)
-                {
-                    final[y * result.Stride + x * 4 + c] = (Byte)(sum / window);
-
-                    var add = y + radius + 1;
-                    if (add >= height) add = height - 1;
-                    sum += middle[add * horizontal.Stride + x * 4 + c];
-
-                    var remove = y - radius;
-                    if (remove < 0) remove = 0;
-                    sum -= middle[remove * horizontal.Stride + x * 4 + c];
+                    var o = row + x * 4;
+                    var t = x * 4;
+                    sum[t] += middle[o];
+                    sum[t + 1] += middle[o + 1];
+                    sum[t + 2] += middle[o + 2];
+                    sum[t + 3] += middle[o + 3];
                 }
             }
+
+            for (var y = start; y < end; y++)
+            {
+                var target = y * resultStride;
+                for (var x = 0; x < width; x++)
+                {
+                    var t = x * 4;
+                    final[target + t] = divide[sum[t]];
+                    final[target + t + 1] = divide[sum[t + 1]];
+                    final[target + t + 2] = divide[sum[t + 2]];
+                    final[target + t + 3] = divide[sum[t + 3]];
+                }
+
+                if (y + 1 >= end) continue;
+
+                var add = y + radius + 1;
+                if (add >= height) add = height - 1;
+                var remove = y - radius;
+                if (remove < 0) remove = 0;
+                var addOffset = add * horizontalStride;
+                var removeOffset = remove * horizontalStride;
+                for (var x = 0; x < width; x++)
+                {
+                    var o = x * 4;
+                    var addIndex = addOffset + o;
+                    var removeIndex = removeOffset + o;
+                    sum[o] += middle[addIndex] - middle[removeIndex];
+                    sum[o + 1] += middle[addIndex + 1] - middle[removeIndex + 1];
+                    sum[o + 2] += middle[addIndex + 2] - middle[removeIndex + 2];
+                    sum[o + 3] += middle[addIndex + 3] - middle[removeIndex + 3];
+                }
+            }
+        }
+
+        if (UseParallel(width, height))
+        {
+            Parallel.For(0, height, BlurRow);
+
+            var strips = Math.Min(height, Environment.ProcessorCount * 2);
+            Parallel.For(0, strips, s =>
+            {
+                var start = height * s / strips;
+                var end = height * (s + 1) / strips;
+                BlurColumnStrip(start, end);
+            });
+        }
+        else
+        {
+            for (var y = 0; y < height; y++) BlurRow(y);
+            BlurColumnStrip(0, height);
         }
 
         return Restore(result, source.Format);
@@ -228,13 +298,14 @@ public static partial class ImageProcessor
         var gray = ToGrayscale(source);
         var width = gray.Width;
         var height = gray.Height;
-        var src = gray.GetPixelSpan();
         var stride = gray.Stride;
         var result = new ImageFrame(width, height, PixelFormat.Gray8);
-        var dst = result.GetPixelSpan();
+        var dstStride = result.Stride;
 
-        for (var y = 0; y < height; y++)
+        void SobelRow(Int32 y)
         {
+            var src = gray.GetPixelSpan();
+            var dst = result.GetPixelSpan();
             var up = (y > 0 ? y - 1 : 0) * stride;
             var down = (y < height - 1 ? y + 1 : height - 1) * stride;
             var row = y * stride;
@@ -249,9 +320,14 @@ public static partial class ImageProcessor
                     - src[up + left] - 2 * src[up + x] - src[up + right];
                 var magnitude = Math.Sqrt(gx * gx + gy * gy);
 
-                dst[y * result.Stride + x] = magnitude < threshold ? (Byte)0 : ToByte(magnitude);
+                dst[y * dstStride + x] = magnitude < threshold ? (Byte)0 : ToByte(magnitude);
             }
         }
+
+        if (UseParallel(width, height))
+            Parallel.For(0, height, SobelRow);
+        else
+            for (var y = 0; y < height; y++) SobelRow(y);
 
         return result;
     }
@@ -267,20 +343,51 @@ public static partial class ImageProcessor
 
         var histogram = new ImageHistogram();
         var format = source.Format;
-        var src = source.GetPixelSpan();
+        var width = source.Width;
+        var height = source.Height;
         var stride = source.Stride;
-        for (var y = 0; y < source.Height; y++)
+        var bytesPerPixel = format.GetBytesPerPixel();
+
+        void Accumulate(ImageHistogram target, Int32 y)
         {
+            var src = source.GetPixelSpan();
             var row = y * stride;
-            for (var x = 0; x < source.Width; x++)
+            for (var x = 0; x < width; x++)
             {
-                ImagePixels.Read(src, row + x * format.GetBytesPerPixel(), format, out var r, out var g, out var b, out _);
-                histogram.Red[r]++;
-                histogram.Green[g]++;
-                histogram.Blue[b]++;
-                histogram.Luminance[ImagePixels.ToGray(r, g, b)]++;
-                histogram.Total++;
+                ImagePixels.Read(src, row + x * bytesPerPixel, format, out var r, out var g, out var b, out _);
+                target.Red[r]++;
+                target.Green[g]++;
+                target.Blue[b]++;
+                target.Luminance[ImagePixels.ToGray(r, g, b)]++;
+                target.Total++;
             }
+        }
+
+        if (UseParallel(width, height))
+        {
+            var sync = new Object();
+            Parallel.For(0, height, () => new ImageHistogram(), (y, _, local) =>
+            {
+                Accumulate(local, y);
+                return local;
+            }, local =>
+            {
+                lock (sync)
+                {
+                    for (var i = 0; i < 256; i++)
+                    {
+                        histogram.Red[i] += local.Red[i];
+                        histogram.Green[i] += local.Green[i];
+                        histogram.Blue[i] += local.Blue[i];
+                        histogram.Luminance[i] += local.Luminance[i];
+                    }
+                    histogram.Total += local.Total;
+                }
+            });
+        }
+        else
+        {
+            for (var y = 0; y < height; y++) Accumulate(histogram, y);
         }
 
         return histogram;
@@ -377,21 +484,57 @@ public static partial class ImageProcessor
     private static ImageFrame ApplyLut(ImageFrame source, Byte[] lutR, Byte[] lutG, Byte[] lutB)
     {
         var format = source.Format;
-        var result = new ImageFrame(source.Width, source.Height, format);
-        var src = source.GetPixelSpan();
-        var dst = result.GetPixelSpan();
+        var width = source.Width;
+        var height = source.Height;
+        var result = new ImageFrame(width, height, format);
+        var srcStride = source.Stride;
+        var dstStride = result.Stride;
         var bytes = format.GetBytesPerPixel();
 
-        for (var y = 0; y < source.Height; y++)
+        if (format == PixelFormat.Rgba32)
         {
-            var row = y * source.Stride;
-            var target = y * result.Stride;
-            for (var x = 0; x < source.Width; x++)
+            void ApplyRow32(Int32 y)
+            {
+                var src = source.GetPixelSpan();
+                var dst = result.GetPixelSpan();
+                var row = y * srcStride;
+                var target = y * dstStride;
+                for (var x = 0; x < width; x++)
+                {
+                    var o = row + x * 4;
+                    var t = target + x * 4;
+                    dst[t] = lutR[src[o]];
+                    dst[t + 1] = lutG[src[o + 1]];
+                    dst[t + 2] = lutB[src[o + 2]];
+                    dst[t + 3] = src[o + 3];
+                }
+            }
+
+            if (UseParallel(width, height))
+                Parallel.For(0, height, ApplyRow32);
+            else
+                for (var y = 0; y < height; y++) ApplyRow32(y);
+
+            return result;
+        }
+
+        void ApplyRow(Int32 y)
+        {
+            var src = source.GetPixelSpan();
+            var dst = result.GetPixelSpan();
+            var row = y * srcStride;
+            var target = y * dstStride;
+            for (var x = 0; x < width; x++)
             {
                 ImagePixels.Read(src, row + x * bytes, format, out var r, out var g, out var b, out var a);
                 ImagePixels.Write(dst, target + x * bytes, format, lutR[r], lutG[g], lutB[b], a);
             }
         }
+
+        if (UseParallel(width, height))
+            Parallel.For(0, height, ApplyRow);
+        else
+            for (var y = 0; y < height; y++) ApplyRow(y);
 
         return result;
     }
@@ -427,20 +570,73 @@ public static partial class ImageProcessor
         var src = source.GetPixelSpan();
         var result = new ImageFrame(width, height, format);
         var dst = result.GetPixelSpan();
+        var colorMemory = palette.Colors;
+        // 大图用 5-5-5 最近色查找表，避免每像素线性扫描调色板
+        var lut = (Int64)width * height >= 262144 ? BuildNearestLut(palette) : null;
+
+        void FindNearest(Byte r, Byte g, Byte b, out Byte nr, out Byte ng, out Byte nb)
+        {
+            if (lut == null)
+            {
+                palette.FindNearest(r, g, b, out nr, out ng, out nb);
+                return;
+            }
+
+            var index = lut[((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3)] * 3;
+            var colorSpan = colorMemory.Span;
+            nr = colorSpan[index];
+            ng = colorSpan[index + 1];
+            nb = colorSpan[index + 2];
+        }
 
         if (!dither)
         {
-            for (var y = 0; y < height; y++)
+            if (format == PixelFormat.Rgba32)
             {
+                void QuantizeRow32(Int32 y)
+                {
+                    var rowSrc = source.GetPixelSpan();
+                    var rowDst = result.GetPixelSpan();
+                    var row = y * source.Stride;
+                    var target = y * result.Stride;
+                    for (var x = 0; x < width; x++)
+                    {
+                        var o = row + x * 4;
+                        var t = target + x * 4;
+                        FindNearest(rowSrc[o], rowSrc[o + 1], rowSrc[o + 2], out var nr, out var ng, out var nb);
+                        rowDst[t] = nr;
+                        rowDst[t + 1] = ng;
+                        rowDst[t + 2] = nb;
+                        rowDst[t + 3] = rowSrc[o + 3];
+                    }
+                }
+
+                if (UseParallel(width, height))
+                    Parallel.For(0, height, QuantizeRow32);
+                else
+                    for (var y = 0; y < height; y++) QuantizeRow32(y);
+
+                return result;
+            }
+
+            void QuantizeRow(Int32 y)
+            {
+                var rowSrc = source.GetPixelSpan();
+                var rowDst = result.GetPixelSpan();
                 var row = y * source.Stride;
                 var target = y * result.Stride;
                 for (var x = 0; x < width; x++)
                 {
-                    ImagePixels.Read(src, row + x * bytes, format, out var r, out var g, out var b, out var a);
-                    palette.FindNearest(r, g, b, out var nr, out var ng, out var nb);
-                    ImagePixels.Write(dst, target + x * bytes, format, nr, ng, nb, a);
+                    ImagePixels.Read(rowSrc, row + x * bytes, format, out var r, out var g, out var b, out var a);
+                    FindNearest(r, g, b, out var nr, out var ng, out var nb);
+                    ImagePixels.Write(rowDst, target + x * bytes, format, nr, ng, nb, a);
                 }
             }
+
+            if (UseParallel(width, height))
+                Parallel.For(0, height, QuantizeRow);
+            else
+                for (var y = 0; y < height; y++) QuantizeRow(y);
 
             return result;
         }
@@ -468,7 +664,7 @@ public static partial class ImageProcessor
                 var g = ClampComponent(current[x * 3 + 1]);
                 var b = ClampComponent(current[x * 3 + 2]);
 
-                palette.FindNearest(r, g, b, out var nr, out var ng, out var nb);
+                FindNearest(r, g, b, out var nr, out var ng, out var nb);
                 ImagePixels.Write(dst, target + x * bytes, format, nr, ng, nb, a);
 
                 var er = r - nr;
@@ -489,6 +685,26 @@ public static partial class ImageProcessor
         return result;
     }
 
+    private static Byte[] BuildNearestLut(ImagePalette palette)
+    {
+        var lut = new Byte[1 << 15];
+
+        void Fill(Int32 bin)
+        {
+            var r = (Byte)((((bin >> 10) & 31) << 3) | 4);
+            var g = (Byte)((((bin >> 5) & 31) << 3) | 4);
+            var b = (Byte)(((bin & 31) << 3) | 4);
+            lut[bin] = (Byte)palette.FindNearestIndex(r, g, b);
+        }
+
+        if (palette.Colors.Length >= 96 && Environment.ProcessorCount > 1)
+            Parallel.For(0, lut.Length, Fill);
+        else
+            for (var bin = 0; bin < lut.Length; bin++) Fill(bin);
+
+        return lut;
+    }
+
     private static void Accumulate(Int32[] line, Int32 index, Int32 r, Int32 g, Int32 b)
     {
         line[index * 3] += r;
@@ -501,6 +717,44 @@ public static partial class ImageProcessor
 
     #region 辅助
     private static Byte ToByte(Double value) => value <= 0 ? (Byte)0 : value >= 255 ? (Byte)255 : (Byte)(value + 0.5);
+
+    private const Int32 FixedScale = 65536;
+
+    /// <summary>把浮点卷积核转成 16.16 定点权重，并把舍入误差补到中心，保证纯色图像不偏色</summary>
+    /// <param name="weights">浮点权重</param>
+    /// <param name="divisor">除数，权重会先除以它再定点化</param>
+    /// <returns>定点权重</returns>
+    internal static Int32[] ToFixedWeights(Double[] weights, Double divisor)
+    {
+        var fixedWeights = new Int32[weights.Length];
+        var sum = 0L;
+        for (var i = 0; i < weights.Length; i++)
+        {
+            var value = (Int64)Math.Round(weights[i] / divisor * FixedScale);
+            fixedWeights[i] = (Int32)value;
+            sum += value;
+        }
+
+        if (sum != 0 && sum != FixedScale)
+        {
+            var center = weights.Length / 2;
+            fixedWeights[center] += (Int32)(FixedScale - sum);
+        }
+
+        return fixedWeights;
+    }
+
+    private static Byte ToByteFixed(Int32 value)
+    {
+        var rounded = (value + 32768) >> 16;
+        return rounded <= 0 ? (Byte)0 : rounded >= 255 ? (Byte)255 : (Byte)rounded;
+    }
+
+    private static Byte ToByteFixed(Int64 value)
+    {
+        var rounded = (value + 32768) >> 16;
+        return rounded <= 0 ? (Byte)0 : rounded >= 255 ? (Byte)255 : (Byte)rounded;
+    }
 
     /// <summary>按源格式返回结果帧，内部统一用 RGBA 计算</summary>
     private static ImageFrame Restore(ImageFrame rgba, PixelFormat format) => format == PixelFormat.Rgba32 ? rgba : Convert(rgba, format);
@@ -526,32 +780,44 @@ public static partial class ImageProcessor
     /// <summary>分离式一维卷积，先横向后纵向</summary>
     private static ImageFrame ConvolveSeparable(ImageFrame source, Double[] line)
     {
+#if NET8_0_OR_GREATER
+        var gpu = GpuAccelerator.TryConvolveSeparable(source, line);
+        if (gpu != null) return gpu;
+
+        var simd = TryConvolveSeparableSimd(source, line);
+        if (simd != null) return simd;
+#endif
+
         var width = source.Width;
         var height = source.Height;
         var radius = line.Length / 2;
+        var fixedLine = ToFixedWeights(line, 1);
         var work = Convert(source, PixelFormat.Rgba32);
         var horizontal = new ImageFrame(width, height, PixelFormat.Rgba32);
         var result = new ImageFrame(width, height, PixelFormat.Rgba32);
+        var workStride = work.Stride;
+        var horizontalStride = horizontal.Stride;
+        var resultStride = result.Stride;
 
-        var src = work.GetPixelSpan();
-        var dst = horizontal.GetPixelSpan();
-        for (var y = 0; y < height; y++)
+        void HorizontalRow(Int32 y)
         {
-            var row = y * work.Stride;
-            var target = y * horizontal.Stride;
+            var src = work.GetPixelSpan();
+            var dst = horizontal.GetPixelSpan();
+            var row = y * workStride;
+            var target = y * horizontalStride;
             for (var x = 0; x < width; x++)
             {
-                var r = 0d;
-                var g = 0d;
-                var b = 0d;
-                var a = 0d;
+                var r = 0;
+                var g = 0;
+                var b = 0;
+                var a = 0;
                 for (var k = 0; k < line.Length; k++)
                 {
                     var sx = x + k - radius;
                     if (sx < 0) sx = 0;
                     else if (sx >= width) sx = width - 1;
 
-                    var weight = line[k];
+                    var weight = fixedLine[k];
                     var offset = row + sx * 4;
                     r += src[offset] * weight;
                     g += src[offset + 1] * weight;
@@ -560,43 +826,60 @@ public static partial class ImageProcessor
                 }
 
                 var index = target + x * 4;
-                dst[index] = ToByte(r);
-                dst[index + 1] = ToByte(g);
-                dst[index + 2] = ToByte(b);
-                dst[index + 3] = ToByte(a);
+                dst[index] = ToByteFixed(r);
+                dst[index + 1] = ToByteFixed(g);
+                dst[index + 2] = ToByteFixed(b);
+                dst[index + 3] = ToByteFixed(a);
             }
         }
 
-        var middle = horizontal.GetPixelSpan();
-        var final = result.GetPixelSpan();
-        for (var y = 0; y < height; y++)
+        void VerticalRow(Int32 y)
         {
+            var middle = horizontal.GetPixelSpan();
+            var final = result.GetPixelSpan();
+            var rowOffsets = new Int32[line.Length];
+            for (var k = 0; k < line.Length; k++)
+            {
+                var sy = y + k - radius;
+                if (sy < 0) sy = 0;
+                else if (sy >= height) sy = height - 1;
+                rowOffsets[k] = sy * horizontalStride;
+            }
+
             for (var x = 0; x < width; x++)
             {
-                var r = 0d;
-                var g = 0d;
-                var b = 0d;
-                var a = 0d;
+                var r = 0;
+                var g = 0;
+                var b = 0;
+                var a = 0;
+                var baseOffset = x * 4;
                 for (var k = 0; k < line.Length; k++)
                 {
-                    var sy = y + k - radius;
-                    if (sy < 0) sy = 0;
-                    else if (sy >= height) sy = height - 1;
-
-                    var weight = line[k];
-                    var offset = sy * horizontal.Stride + x * 4;
+                    var weight = fixedLine[k];
+                    var offset = rowOffsets[k] + baseOffset;
                     r += middle[offset] * weight;
                     g += middle[offset + 1] * weight;
                     b += middle[offset + 2] * weight;
                     a += middle[offset + 3] * weight;
                 }
 
-                var index = y * result.Stride + x * 4;
-                final[index] = ToByte(r);
-                final[index + 1] = ToByte(g);
-                final[index + 2] = ToByte(b);
-                final[index + 3] = ToByte(a);
+                var index = y * resultStride + x * 4;
+                final[index] = ToByteFixed(r);
+                final[index + 1] = ToByteFixed(g);
+                final[index + 2] = ToByteFixed(b);
+                final[index + 3] = ToByteFixed(a);
             }
+        }
+
+        if (UseParallel(width, height))
+        {
+            Parallel.For(0, height, HorizontalRow);
+            Parallel.For(0, height, VerticalRow);
+        }
+        else
+        {
+            for (var y = 0; y < height; y++) HorizontalRow(y);
+            for (var y = 0; y < height; y++) VerticalRow(y);
         }
 
         return Restore(result, source.Format);
