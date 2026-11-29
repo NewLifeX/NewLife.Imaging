@@ -208,6 +208,7 @@ NewLife is a layered ecosystem of independently versioned open-source projects. 
 | [Performance](Doc/性能测试.md) | Benchmark method and per-round optimization log |
 | [Competitive Analysis](Doc/竞品分析.md) | Comparison with ImageSharp, SkiaSharp, Magick.NET and others |
 | [Usage Guide](Doc/使用规范.md) | Integration rules for upper-layer libraries (Office / Cube / Vision) |
+| [Scenario Guide](Doc/常用场景指南.md) | Runnable recipes for resize, convert, compress, thumbnails, metadata and text |
 | [Change Log](Doc/ChangeLog.md) | Release history |
 | [Samples](Samples/ImagingDemo) | Runnable console sample |
 

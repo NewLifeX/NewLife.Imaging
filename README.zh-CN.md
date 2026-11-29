@@ -208,6 +208,7 @@ NewLife 生态按依赖分层，各项目独立版本、独立发版。下面的
 | [性能测试](Doc/性能测试.md) | 基准方法与逐轮优化记录 |
 | [竞品分析](Doc/竞品分析.md) | 与 ImageSharp、SkiaSharp、Magick.NET 等方案对比 |
 | [使用规范](Doc/使用规范.md) | 面向 Office / Cube / Vision 等上层库的接入约定 |
+| [常用场景指南](Doc/常用场景指南.md) | 缩图、转格式、压缩、缩略图、照片元数据与图上文字的代码示例 |
 | [更新记录](Doc/ChangeLog.md) | 版本发布历史 |
 | [示例](Samples/ImagingDemo) | 可运行的控制台示例 |
 

@@ -210,6 +210,7 @@ NewLife is a layered ecosystem of independently versioned open-source projects. 
 | [Performance](https://github.com/NewLifeX/NewLife.Imaging/blob/master/Doc/性能测试.md) | Benchmark method and per-round optimization log |
 | [Competitive Analysis](https://github.com/NewLifeX/NewLife.Imaging/blob/master/Doc/竞品分析.md) | Comparison with ImageSharp, SkiaSharp, Magick.NET and others |
 | [Usage Guide](https://github.com/NewLifeX/NewLife.Imaging/blob/master/Doc/使用规范.md) | Integration rules for upper-layer libraries (Office / Cube / Vision) |
+| [Scenario Guide](https://github.com/NewLifeX/NewLife.Imaging/blob/master/Doc/常用场景指南.md) | Runnable recipes for resize, convert, compress, thumbnails, metadata and text |
 | [Change Log](https://github.com/NewLifeX/NewLife.Imaging/blob/master/Doc/ChangeLog.md) | Release history |
 | [Samples](https://github.com/NewLifeX/NewLife.Imaging/blob/master/Samples/ImagingDemo) | Runnable console sample |
 

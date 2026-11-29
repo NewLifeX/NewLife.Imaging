@@ -204,6 +204,7 @@ NewLife es un ecosistema por capas de proyectos de código abierto con versionad
 | [Pruebas de compatibilidad](Doc/功能与兼容性测试.md) | Matriz de siete equipos, certificación, comparación con competidores y detección de GPU |
 | [Rendimiento](Doc/性能测试.md) | Método de referencia y registro de optimización por ronda |
 | [Análisis competitivo](Doc/竞品分析.md) | Comparación con ImageSharp, SkiaSharp, Magick.NET y otros |
+| [Guía de escenarios](Doc/常用场景指南.md) | Recetas ejecutables para redimensionar, convertir, comprimir, miniaturas, metadatos y texto |
 | [Registro de cambios](Doc/ChangeLog.md) | Historial de versiones |
 | [Ejemplos](Samples/ImagingDemo) | Ejemplo de consola ejecutable |
 
