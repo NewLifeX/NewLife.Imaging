@@ -376,6 +376,9 @@ public static class PerfCompare
             new MagickCodec(),
         };
 
+        // GDI+ 只有 Windows 上有实现，其它平台不注册
+        if (OperatingSystem.IsWindows()) all.Add(new DrawingCodec());
+
         if (String.IsNullOrEmpty(value)) return all;
 
         var names = value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
