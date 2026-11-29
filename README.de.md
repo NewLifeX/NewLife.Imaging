@@ -36,7 +36,7 @@ var row = frame.GetRowSpan(0);
 row[0] = 255;
 Console.WriteLine(ImageInfo.From(frame));
 
-// JPEG, PNG, WebP oder AVIF über die SIMD-Brücke dekodieren
+// JPEG, PNG, GIF, BMP, TIFF, WebP, ICO, QOI oder PNM dekodieren
 var photo = NewLife.Imaging.Codecs.ImageCodecs.Decode(File.ReadAllBytes("photo.jpg"));
 
 // Captcha für eine Anmeldeseite erzeugen
@@ -48,7 +48,7 @@ Ziele: `net45`, `netstandard2.0`, `netstandard2.1`, `net8.0` und `net10.0`.
 
 ## Funktionen
 
-Die Bibliothek enthält das Pixelmodell, den Codec-Vertrag, die Pixelverarbeitung, Zeichenprimitive und reine Managed-Codecs. JPEG, PNG, GIF, BMP, ICO, QOI und PNM kodieren und dekodieren im Hauptpaket; TIFF- und WebP-Dekodierung ist für v1.1 geplant. Metadaten umfassen EXIF-Ausrichtung/DPI, PNG-Textblöcke, JPEG-Kommentare und rohe ICC-Profile.
+Die Bibliothek enthält das Pixelmodell, den Codec-Vertrag, die Pixelverarbeitung, Zeichenprimitive und reine Managed-Codecs. JPEG, PNG, GIF, BMP, TIFF, WebP, ICO, QOI und PNM kodieren und dekodieren im Hauptpaket; JPEG unterstützt CMYK, TIFF Deflate/LZW/PackBits, 8/16/32-Bit-Float und mehrere Seiten, WebP VP8L/VP8 samt Animation. GIF, ICO, TIFF, WebP und APNG unterstützen mehrere Frames. Metadaten umfassen rohe EXIF/XMP/IPTC/ICC-Blöcke, gängige Tag-Modelle, Ausrichtung, DPI, PNG-Textblöcke und JPEG-Kommentare. Optionale OpenCL- und nvJPEG-Beschleunigung wird zur Laufzeit erkannt und fällt auf die Managed-Pfade zurück.
 
 <details>
 <summary><b>Bildcodecs</b></summary>
@@ -56,18 +56,19 @@ Die Bibliothek enthält das Pixelmodell, den Codec-Vertrag, die Pixelverarbeitun
 | Funktion | Nutzen |
 | --- | --- |
 | Bildrahmenmodell | Ein flacher Puffer, ein Pixelformat und eine Stride-Konvention für alle NewLife-Bibliotheken |
-| Pixelformate | Gray8, Rgb24, Bgr24, Rgba32 und Bgra32 mit explizitem Byte-Layout |
+| Pixelformate | 8-Bit Gray/RGB/BGR/RGBA/BGRA, 16-Bit Gray/RGB/RGBA, Float Gray/RGB/RGBA und CMYK32 mit explizitem Byte-Layout |
 | Codec-Vertrag | `IImageDecoder` / `IImageEncoder` und eine threadsichere `ImageCodecs`-Registrierung für Erweiterungs- und Magic-Byte-Suche |
 | JPEG, PNG, GIF, BMP, ICO, QOI, PNM | Reine Managed-Kodierung und -Dekodierung |
-| WebP, TIFF | Reine Managed-Kodierung implementiert; TIFF als unkomprimierte Basis |
-| Formaterkennung | Magic-Byte-Erkennung über `FindByData` für alle sechs Formate |
+| WebP, TIFF | Vollständige Managed-Kodierung/-Dekodierung: VP8L verlustfrei, VP8 verlustbehaftet mit Animation; TIFF mit Deflate/LZW/PackBits, 8/16/32-Bit und mehreren Seiten |
+| Optionales GPU-JPEG | nvJPEG-Dekodierung bei CUDA 12.x; sonst Rückfall auf den Managed-Decoder |
+| Formaterkennung | Magic-Byte-Erkennung über `FindByData` für alle unterstützten Formate |
 
 </details>
 
 <details>
 <summary><b>Bildverarbeitung</b></summary>
 
-Heute implementiert: Pixelformatkonvertierung, Größenänderung mit Nächster-Nachbar- und bilinearer Abtastung, Zuschneiden, rechtwinklige Drehung, Spiegeln, Graustufen, Otsu-Binarisierung sowie Helligkeits-/Kontrastanpassung. Die übrigen Zeilen sind geplant.
+Heute implementiert: Pixelformatkonvertierung; Größenänderung mit Nächster-Nachbar, bilinear, bikubisch und Flächenmittelung; Zuschneiden und Leinwanderweiterung; rechtwinklige und beliebige Drehung; Spiegeln; Helligkeit, Kontrast, Gamma, Sättigung und Kanäle; Graustufen und Otsu-Binarisierung; Faltung (Weichzeichnen, Gauß, Schärfen, Sobel); Vormultiplizieren und Porter-Duff-Komposition; Histogramm, Auto-Tonwerte und Equalizer; Palettenquantisierung mit Dithering; optionales OpenCL-Gauß-Weichzeichnen.
 
 | Funktion | Nutzen |
 | --- | --- |
@@ -79,19 +80,20 @@ Heute implementiert: Pixelformatkonvertierung, Größenänderung mit Nächster-N
 | Faltung | Mittelwert- und Gauß-Weichzeichnung, Schärfen und Sobel-Kantenerkennung |
 | Alpha-Komposition | Vormultiplizieren, Rückmultiplizieren und gängige Porter-Duff-Modi |
 | Histogramm und Quantisierung | Automatische Tonwerte, Equalizer, Palettenquantisierung und Dithering |
+| GPU-Beschleunigung | Optionales OpenCL-Gauß-Weichzeichnen ab net8.0 mit automatischem CPU-Rückfall |
 
 </details>
 
 <details>
 <summary><b>Zeichenprimitive</b></summary>
 
-Heute implementiert: Leinwand leeren und füllen, Bresenham-Linien, Rechtecke, 8x8-Bitmaptext, Bildblitting und Captcha-Erzeugung. Die übrigen Zeilen sind geplant.
+Heute implementiert: Leinwand leeren und füllen, Bresenham-Linien, Rechtecke, kantengeglättete Formen, Bitmap-Glyphen, Glyphentransformationen, Captcha-Bilder, Verläufe, minimale Pfadfüllung und Wellenverzerrung.
 
 | Funktion | Nutzen |
 | --- | --- |
 | Grundformen | Linien, Rechtecke, Kreise, Ellipsen und Polygone direkt auf einem Rahmen |
 | Kantenglättung | Abdeckungsbasierte Mischung für Linien und Polygonkanten |
-| Bitmaptext | Integrierte 8x16-ASCII-Schrift mit Skalierung und Vorder-/Hintergrundfarben |
+| Bitmaptext | Integrierte 8x8-ASCII-Bitmap-Schrift mit Skalierung (z. B. 8x16-Ausgabe) und Vorder-/Hintergrundfarben |
 | Bildkomposition | Blitting, skaliertes Zeichnen, Alpha-Mischung und deckendes Überschreiben |
 | Captcha-Bilder | Zufälliger Code mit Störlinien und -punkten, bereit für Anmeldeseiten |
 | Clipping und Masken | Rechteckige Clip-Bereiche und Einkanalmasken |
@@ -105,11 +107,11 @@ Heute implementiert: Leinwand leeren und füllen, Bresenham-Linien, Rechtecke, 8
 | Funktion | Nutzen |
 | --- | --- |
 | EXIF | Kamera-, Zeit-, Belichtungs- und GPS-Tags lesen und schreiben |
-| ICC-Profile | Profilbeschreibungen lesen und Rohdaten beim Kodieren einbetten |
-| DPI und physische Größe | Horizontale und vertikale Auflösung mit Einheiten |
+| ICC-Profile | Rohe ICC-Profile aus PNG/JPEG/TIFF/WebP lesen und beim Kodieren in PNG/JPEG/WebP einbetten; kein Farbmanagement |
+| DPI und physische Größe | Horizontale und vertikale Auflösung (DPI), auf Zoll normalisiert |
 | Ausrichtung | EXIF-Ausrichtung lesen und Pixel automatisch drehen |
-| Animationszeit | Frame-Verzögerungen, Schleifenanzahl und Entsorgungsmethoden für GIF und WebP |
-| Textblöcke | PNG tEXt/zTXt/iTXt und JPEG-COM-Marker |
+| Animationszeit | Frame-Verzögerungen und Schleifenanzahl für GIF und WebP; GIF-Entsorgungsmethoden werden beim Dekodieren angewendet |
+| Textblöcke | PNG tEXt/zTXt/iTXt lesen; tEXt und iTXt (XMP) schreiben; JPEG COM lesen und schreiben |
 
 </details>
 
@@ -121,7 +123,7 @@ Heute implementiert: Leinwand leeren und füllen, Bresenham-Linien, Rechtecke, 8
 | System.Drawing | Brücke von `Bitmap` zu `ImageFrame` für Windows-only-Altcode |
 | WPF, WinUI, Avalonia | UI-Bitmap-Brücken in separaten Paketen |
 | SkiaSharp | Brücken für `SKBitmap` und `SKImage` für bestehende Skia-Stacks |
-| Integrierte Codecs | JPEG, PNG, GIF, BMP, ICO, QOI und PNM sind im Hauptpaket enthalten; keine Codec-Abhängigkeit von Drittanbietern |
+| Integrierte Codecs | JPEG, PNG, GIF, BMP, TIFF, WebP, ICO, QOI und PNM sind im Hauptpaket enthalten; keine Codec-Abhängigkeit von Drittanbietern |
 | VideoFrame | Video-Frame-Adapter im Repository NewLife.Video |
 | Office, Cube, Vision | Gemeinsames Pixelmodell für Dokumente, Admin-Oberflächen und Vision-Pipelines |
 
@@ -195,6 +197,8 @@ NewLife ist ein geschichtetes Ökosystem unabhängig versionierter Open-Source-P
 | [Anforderungen](Doc/需求文档.md) | Vision, Kernziele und Modulaufteilung |
 | [Funktionsliste](Doc/模块清单.md) | Status von Implementierung, Tests und Dokumentation |
 | [Architektur](Doc/架构设计.md) | Struktur, Grenzen und zentrale Designentscheidungen |
+| [Kompatibilitätstests](Doc/功能与兼容性测试.md) | Matrix mit sieben Rechnern, Zertifizierung, Wettbewerbsvergleich und GPU-Erkennung |
+| [Leistung](Doc/性能测试.md) | Benchmark-Methode und Optimierungsprotokoll je Runde |
 | [Wettbewerbsanalyse](Doc/竞品分析.md) | Vergleich mit ImageSharp, SkiaSharp, Magick.NET und anderen |
 | [Änderungsprotokoll](Doc/ChangeLog.md) | Versionshistorie |
 | [Beispiele](Samples/ImagingDemo) | Ausführbares Konsolenbeispiel |

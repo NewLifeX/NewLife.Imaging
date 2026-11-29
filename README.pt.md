@@ -36,7 +36,7 @@ var row = frame.GetRowSpan(0);
 row[0] = 255;
 Console.WriteLine(ImageInfo.From(frame));
 
-// Descodifica JPEG, PNG, WebP ou AVIF através da ponte SIMD
+// Descodifica um ficheiro JPEG, PNG, GIF, BMP, TIFF, WebP, ICO, QOI ou PNM
 var photo = NewLife.Imaging.Codecs.ImageCodecs.Decode(File.ReadAllBytes("photo.jpg"));
 
 // Gera um captcha para uma página de início de sessão
@@ -48,7 +48,7 @@ Alvos: `net45`, `netstandard2.0`, `netstandard2.1`, `net8.0` e `net10.0`.
 
 ## Recursos
 
-A biblioteca fornece o modelo de píxeis, o contrato de codec, o processamento de píxeis, as primitivas de desenho e codecs totalmente gerenciados. JPEG, PNG, GIF, BMP, ICO, QOI e PNM codificam e descodificam no pacote principal; a descodificação TIFF e WebP está prevista para v1.1. Os metadados cobrem orientação/DPI EXIF, blocos de texto PNG, comentários JPEG e perfis ICC brutos.
+A biblioteca fornece o modelo de píxeis, o contrato de codec, o processamento de píxeis, as primitivas de desenho e codecs totalmente gerenciados. JPEG, PNG, GIF, BMP, TIFF, WebP, ICO, QOI e PNM codificam e descodificam no pacote principal; JPEG suporta CMYK, TIFF Deflate/LZW/PackBits, 8/16/32 bits e várias páginas, e WebP VP8L/VP8 com animação. GIF, ICO, TIFF, WebP e APNG suportam vários fotogramas. Os metadados cobrem blocos EXIF/XMP/IPTC/ICC brutos, modelos de etiquetas comuns, orientação, DPI, blocos de texto PNG e comentários JPEG. A aceleração opcional OpenCL e nvJPEG é detetada em tempo de execução e recorre aos caminhos gerenciados.
 
 <details>
 <summary><b>Codecs de imagem</b></summary>
@@ -56,18 +56,19 @@ A biblioteca fornece o modelo de píxeis, o contrato de codec, o processamento d
 | Recurso | O que oferece |
 | --- | --- |
 | Modelo de quadro | Um buffer plano, um formato de pixel e uma convenção de stride partilhados por todas as bibliotecas NewLife |
-| Formatos de pixel | Gray8, Rgb24, Bgr24, Rgba32 e Bgra32 com layout de bytes explícito |
+| Formatos de pixel | Gray/RGB/BGR/RGBA/BGRA de 8 bits, Gray/RGB/RGBA de 16 bits, Gray/RGB/RGBA de vírgula flutuante e CMYK32 com layout de bytes explícito |
 | Contrato de codec | `IImageDecoder` / `IImageEncoder` e um registro `ImageCodecs` thread-safe para pesquisa por extensão e número mágico |
 | JPEG, PNG, GIF, BMP, ICO, QOI, PNM | Codificação e descodificação totalmente gerenciadas |
-| WebP, TIFF | Codificação totalmente gerenciada implementada; TIFF é a base sem compressão |
-| Deteção de formato | Deteção por número mágico via `FindByData` para os seis formatos |
+| WebP, TIFF | Codificação e descodificação totalmente gerenciadas: VP8L sem perdas, VP8 com perdas e animação; TIFF com Deflate/LZW/PackBits, 8/16/32 bits e várias páginas |
+| GPU JPEG opcional | Descodificação nvJPEG com CUDA 12.x; caso contrário, recorre ao descodificador gerenciado |
+| Deteção de formato | Deteção por número mágico via `FindByData` para todos os formatos suportados |
 
 </details>
 
 <details>
 <summary><b>Processamento de imagem</b></summary>
 
-Implementado hoje: conversão de formato de pixel, redimensionamento com vizinho mais próximo e bilinear, recorte, rotação em ângulo reto, inversão, escala de cinza, binarização de Otsu e ajuste de brilho/contraste. As demais linhas estão planeadas.
+Implementado hoje: conversão de formato de pixel; redimensionamento com vizinho mais próximo, bilinear, bicúbico e média de área; recorte e expansão da tela; rotação em ângulo reto e arbitrária; inversão; brilho, contraste, gama, saturação e canais; escala de cinza e binarização de Otsu; convolução (desfoque, gaussiano, nitidez e Sobel); pré-multiplicação e composição Porter-Duff; histograma, níveis automáticos e equalização; quantização de paleta com dithering; e desfoque gaussiano OpenCL opcional.
 
 | Recurso | O que oferece |
 | --- | --- |
@@ -79,19 +80,20 @@ Implementado hoje: conversão de formato de pixel, redimensionamento com vizinho
 | Convolução | Desfoque médio e gaussiano, nitidez e deteção de bordas Sobel |
 | Composição alfa | Pré-multiplicação, despré-multiplicação e modos Porter-Duff comuns |
 | Histograma e quantização | Níveis automáticos, equalização, quantização de paleta e dithering |
+| Aceleração GPU | Desfoque gaussiano OpenCL opcional em net8.0+, com retorno automático à CPU |
 
 </details>
 
 <details>
 <summary><b>Primitivas de desenho</b></summary>
 
-Implementado hoje: limpeza e preenchimento da tela, linhas de Bresenham, retângulos, texto bitmap 8x8, blit de imagens e geração de captcha. As demais linhas estão planeadas.
+Implementado hoje: limpeza e preenchimento da tela, linhas de Bresenham, retângulos, formas com antialiasing, glifos bitmap, transformações de glifos, captcha, gradientes, preenchimento mínimo de caminhos e distorção de onda.
 
 | Recurso | O que oferece |
 | --- | --- |
 | Formas básicas | Linhas, retângulos, círculos, elipses e polígonos desenhados diretamente num quadro |
 | Antisserrilhado | Mistura por cobertura para linhas e bordas de polígonos |
-| Texto bitmap | Fonte ASCII 8x16 integrada com escala e cores de primeiro plano/fundo |
+| Texto bitmap | Fonte ASCII bitmap 8x8 integrada com escala (por exemplo, saída 8x16) e cores de primeiro plano/fundo |
 | Composição de imagens | Blit, desenho em escala, mistura alfa e sobrescrita opaca |
 | Imagens captcha | Código aleatório com linhas e pontos de ruído, pronto para páginas de login |
 | Recorte e máscaras | Regiões de recorte retangulares e máscaras de canal único |
@@ -105,11 +107,11 @@ Implementado hoje: limpeza e preenchimento da tela, linhas de Bresenham, retâng
 | Recurso | O que oferece |
 | --- | --- |
 | EXIF | Leitura e gravação de tags de câmara, hora, exposição e GPS |
-| Perfis ICC | Leitura de descrições de perfil e incorporação de dados brutos na codificação |
-| DPI e tamanho físico | Resolução horizontal e vertical com unidades |
+| Perfis ICC | Ler perfis ICC brutos de PNG/JPEG/TIFF/WebP e incorporá-los ao codificar PNG/JPEG/WebP; sem gestão de cor |
+| DPI e tamanho físico | Resolução horizontal e vertical (DPI), normalizada para polegadas |
 | Orientação | Leitura da orientação EXIF e rotação automática dos píxeis |
-| Tempo de animação | Atrasos de quadro, contagem de ciclos e métodos de descarte para GIF e WebP |
-| Blocos de texto | PNG tEXt/zTXt/iTXt e marcadores COM de JPEG |
+| Tempo de animação | Atrasos de quadro e contagens de ciclo para GIF e WebP; os métodos de descarte GIF são aplicados na descodificação |
+| Blocos de texto | Ler PNG tEXt/zTXt/iTXt; escrever tEXt e iTXt (XMP); ler e escrever JPEG COM |
 
 </details>
 
@@ -121,7 +123,7 @@ Implementado hoje: limpeza e preenchimento da tela, linhas de Bresenham, retâng
 | System.Drawing | Ponte de `Bitmap` para `ImageFrame` para código legado apenas Windows |
 | WPF, WinUI, Avalonia | Pontes de bitmap de UI em pacotes separados |
 | SkiaSharp | Pontes `SKBitmap` e `SKImage` para pilhas Skia existentes |
-| Codecs integrados | JPEG, PNG, GIF, BMP, ICO, QOI e PNM estão no pacote principal; sem dependência de codecs de terceiros |
+| Codecs integrados | JPEG, PNG, GIF, BMP, TIFF, WebP, ICO, QOI e PNM estão no pacote principal; sem dependência de codecs de terceiros |
 | VideoFrame | Adaptadores de quadro de vídeo implementados no repositório NewLife.Video |
 | Office, Cube, Vision | Modelo de píxeis partilhado por documentos, painéis administrativos e pipelines de visão |
 
@@ -195,6 +197,8 @@ NewLife é um ecossistema em camadas de projetos open source versionados de form
 | [Requisitos](Doc/需求文档.md) | Visão, objetivos principais e divisão de módulos |
 | [Lista de recursos](Doc/模块清单.md) | Estado de implementação, testes e documentação |
 | [Arquitetura](Doc/架构设计.md) | Estrutura, limites e decisões de design principais |
+| [Testes de compatibilidade](Doc/功能与兼容性测试.md) | Matriz de sete máquinas, certificação, comparação com concorrentes e deteção de GPU |
+| [Desempenho](Doc/性能测试.md) | Método de benchmark e registo de otimização por ronda |
 | [Análise competitiva](Doc/竞品分析.md) | Comparação com ImageSharp, SkiaSharp, Magick.NET e outros |
 | [Registro de alterações](Doc/ChangeLog.md) | Histórico de versões |
 | [Exemplos](Samples/ImagingDemo) | Exemplo de consola executável |

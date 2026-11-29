@@ -36,7 +36,7 @@ var row = frame.GetRowSpan(0);
 row[0] = 255;
 Console.WriteLine(ImageInfo.From(frame));
 
-// SIMD ブリッジ経由で JPEG、PNG、WebP、AVIF をデコード
+// JPEG、PNG、GIF、BMP、TIFF、WebP、ICO、QOI、PNM ファイルをデコード
 var photo = NewLife.Imaging.Codecs.ImageCodecs.Decode(File.ReadAllBytes("photo.jpg"));
 
 // ログインページ用のキャプチャを生成
@@ -48,7 +48,7 @@ File.WriteAllBytes("captcha.png", captcha.ToPng());
 
 ## 機能
 
-ピクセルモデル、コーデック契約、ピクセル処理、描画プリミティブ、純マネージド コーデックを提供します。JPEG、PNG、GIF、BMP、ICO、QOI、PNM はメイン パッケージでエンコードとデコードを行います。TIFF と WebP のデコードは v1.1 で提供予定です。メタデータは EXIF の向き/DPI、PNG テキスト チャンク、JPEG コメント、生の ICC プロファイルを対象とします。
+ピクセルモデル、コーデック契約、ピクセル処理、描画プリミティブ、純マネージド コーデックを提供します。JPEG、PNG、GIF、BMP、TIFF、WebP、ICO、QOI、PNM はメイン パッケージでエンコードとデコードを行います。JPEG は CMYK、TIFF は Deflate/LZW/PackBits・8/16/32 ビット・複数ページ、WebP は VP8L/VP8 とアニメーションに対応します。GIF、ICO、TIFF、WebP、APNG は複数フレームの読み書きに対応します。メタデータは EXIF/XMP/IPTC/ICC の生ブロック、共通タグモデル、向き、DPI、PNG テキスト チャンク、JPEG コメントを対象とします。OpenCL と nvJPEG のオプション加速は実行時に検出され、利用できない場合はマネージド経路に戻ります。
 
 <details>
 <summary><b>画像コーデック</b></summary>
@@ -56,18 +56,19 @@ File.WriteAllBytes("captcha.png", captcha.ToPng());
 | 機能 | 得られる価値 |
 | --- | --- |
 | 画像フレームモデル | すべての NewLife ライブラリで共有する単一のフラットバッファー、ピクセル形式、ストライド規約 |
-| ピクセル形式 | Gray8、Rgb24、Bgr24、Rgba32、Bgra32 と明示的なバイト配置 |
+| ピクセル形式 | 8 ビット Gray/RGB/BGR/RGBA/BGRA、16 ビット Gray/RGB/RGBA、浮動小数点 Gray/RGB/RGBA、CMYK32 と明示的なバイト配置 |
 | コーデック契約 | `IImageDecoder` / `IImageEncoder` とスレッドセーフな `ImageCodecs` レジストリ。拡張子とマジックバイトで検索 |
 | JPEG、PNG、GIF、BMP、ICO、QOI、PNM | 純マネージド エンコードとデコード |
-| WebP、TIFF | 純マネージド エンコードを実装済み。TIFF は無圧縮のベースライン |
-| 形式判別 | `FindByData` による 6 形式のマジックバイト判別 |
+| WebP、TIFF | 純マネージドのエンコードとデコード：VP8L 可逆、VP8 非可逆とアニメーション、TIFF は Deflate/LZW/PackBits・8/16/32 ビット・複数ページ |
+| オプション GPU JPEG | CUDA 12.x がある場合 nvJPEG でデコードし、なければマネージド デコーダーにフォールバック |
+| 形式判別 | `FindByData` によるすべての対応形式のマジックバイト判別 |
 
 </details>
 
 <details>
 <summary><b>画像処理</b></summary>
 
-実装済み：ピクセル形式変換、最近傍・双一次補間による拡大縮小、切り取り、直角回転、反転、グレースケール、Otsu 二値化、明るさ/コントラスト調整。その他の行は計画中です。
+実装済み：ピクセル形式変換、最近傍・双一次・双三次・面積平均による拡大縮小、切り取りとキャンバス拡張、直角および任意角の回転、反転、明るさ・コントラスト・ガンマ・彩度・チャンネル調整、グレースケールと Otsu 二値化、畳み込み（ぼかし・ガウスぼかし・シャープ・Sobel）、乗算済みアルファと Porter-Duff 合成、ヒストグラム・自動レベル・均等化、パレット量子化とディザリング、オプションの OpenCL ガウスぼかし。
 
 | 機能 | 得られる価値 |
 | --- | --- |
@@ -79,19 +80,20 @@ File.WriteAllBytes("captcha.png", captcha.ToPng());
 | 畳み込み | 平均/ガウスぼかし、シャープ化、Sobel エッジ検出 |
 | アルファ合成 | 乗算済み、非乗算、一般的な Porter-Duff モード |
 | ヒストグラムと量子化 | 自動レベル、平坦化、パレット量子化、ディザリング |
+| GPU 加速 | net8.0+ でオプションの OpenCL ガウスぼかし、失敗時は自動で CPU にフォールバック |
 
 </details>
 
 <details>
 <summary><b>描画プリミティブ</b></summary>
 
-実装済み：キャンバスのクリアと塗りつぶし、Bresenham 直線、矩形、8x8 ビットマップ文字、画像ブリット、キャプチャ生成。その他の行は計画中です。
+実装済み：キャンバスのクリアと塗りつぶし、Bresenham 直線、矩形、アンチエイリアス図形、ビットマップ字形、字形変換、キャプチャ、グラデーション、最小パス塗りつぶし、波形歪み。
 
 | 機能 | 得られる価値 |
 | --- | --- |
 | 基本図形 | フレームに直接描く直線、矩形、円、楕円、多角形 |
 | アンチエイリアス | 線と多角形のエッジをカバレッジで混合 |
-| ビットマップ文字 | 組み込み 8x16 ASCII フォント。拡大縮小と前景/背景色に対応 |
+| ビットマップ文字 | 組み込み 8x8 ASCII ビットマップ フォント。拡大縮小（例：8x16 出力）と前景/背景色に対応 |
 | 画像合成 | ブリット、拡大描画、アルファブレンド、不透明上書き |
 | キャプチャ画像 | ランダム文字に妨害線とノイズ点を重ね、管理画面のログインに利用可能 |
 | クリッピングとマスク | 矩形クリップ領域とシングルチャネルマスク |
@@ -105,11 +107,11 @@ File.WriteAllBytes("captcha.png", captcha.ToPng());
 | 機能 | 得られる価値 |
 | --- | --- |
 | EXIF | カメラ、時刻、露出、GPS タグの読み書き |
-| ICC プロファイル | プロファイル記述の読み取りと、エンコード時の生データ埋め込み |
-| DPI と物理サイズ | 単位付きの水平/垂直解像度 |
+| ICC プロファイル | PNG/JPEG/TIFF/WebP の生 ICC プロファイルを読み取り、PNG/JPEG/WebP のエンコード時に埋め込み；カラー管理は行わない |
+| DPI と物理サイズ | 水平/垂直解像度（DPI、インチ換算） |
 | 向き | EXIF の向きを読み取り、ピクセルを自動回転 |
-| アニメーション情報 | GIF と WebP のフレーム遅延、ループ回数、破棄方法 |
-| テキストチャンク | PNG tEXt/zTXt/iTXt と JPEG COM マーカー |
+| アニメーション情報 | GIF と WebP のフレーム遅延とループ回数；GIF の破棄方法はデコード時に適用 |
+| テキストチャンク | PNG tEXt/zTXt/iTXt を読み取り、tEXt と iTXt（XMP）を書き込み；JPEG COM を読み書き |
 
 </details>
 
@@ -121,7 +123,7 @@ File.WriteAllBytes("captcha.png", captcha.ToPng());
 | System.Drawing | Windows 専用の既存コード向け `Bitmap` と `ImageFrame` の相互変換 |
 | WPF、WinUI、Avalonia | 別パッケージでの UI ビットマップ相互変換 |
 | SkiaSharp | 既存の Skia スタック向け `SKBitmap`、`SKImage` 相互変換 |
-| 組み込みコーデック | JPEG、PNG、GIF、BMP、ICO、QOI、PNM はメイン パッケージに含まれ、サードパーティのコーデック依存はありません |
+| 組み込みコーデック | JPEG、PNG、GIF、BMP、TIFF、WebP、ICO、QOI、PNM はメイン パッケージに含まれ、サードパーティのコーデック依存はありません |
 | VideoFrame | NewLife.Video リポジトリで実装するビデオフレームアダプター |
 | Office、Cube、Vision | ドキュメント、管理画面、ビジョンパイプラインで共有するピクセルモデル |
 
@@ -195,6 +197,8 @@ NewLife は、独立したバージョン管理を行うオープンソースプ
 | [要件定義](Doc/需求文档.md) | ビジョン、主要目標、モジュール分割 |
 | [機能一覧](Doc/模块清单.md) | 実装、テスト、ドキュメントの状態 |
 | [アーキテクチャ](Doc/架构设计.md) | 構造、境界、主要な設計判断 |
+| [互換性テスト](Doc/功能与兼容性测试.md) | 7 台の実機マトリクス、認証、競合比較、GPU 検出 |
+| [パフォーマンス](Doc/性能测试.md) | ベンチマーク手法とラウンドごとの最適化ログ |
 | [競合分析](Doc/竞品分析.md) | ImageSharp、SkiaSharp、Magick.NET などとの比較 |
 | [変更履歴](Doc/ChangeLog.md) | バージョン履歴 |
 | [サンプル](Samples/ImagingDemo) | 実行可能なコンソールサンプル |

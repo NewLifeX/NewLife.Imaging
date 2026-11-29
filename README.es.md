@@ -36,7 +36,7 @@ var row = frame.GetRowSpan(0);
 row[0] = 255;
 Console.WriteLine(ImageInfo.From(frame));
 
-// Decodifica JPEG, PNG, WebP o AVIF mediante el puente SIMD
+// Decodifica un archivo JPEG, PNG, GIF, BMP, TIFF, WebP, ICO, QOI o PNM
 var photo = NewLife.Imaging.Codecs.ImageCodecs.Decode(File.ReadAllBytes("photo.jpg"));
 
 // Genera un captcha para una página de inicio de sesión
@@ -48,7 +48,7 @@ Destinos: `net45`, `netstandard2.0`, `netstandard2.1`, `net8.0` y `net10.0`.
 
 ## Características
 
-La biblioteca incluye el modelo de píxeles, el contrato de códecs, el procesamiento de píxeles, las primitivas de dibujo y códecs totalmente administrados. JPEG, PNG, GIF, BMP, ICO, QOI y PNM codifican y decodifican en el paquete principal; la decodificación TIFF y WebP está prevista para v1.1. Los metadatos cubren orientación/DPI EXIF, bloques de texto PNG, comentarios JPEG y perfiles ICC sin procesar.
+La biblioteca incluye el modelo de píxeles, el contrato de códecs, el procesamiento de píxeles, las primitivas de dibujo y códecs totalmente administrados. JPEG, PNG, GIF, BMP, TIFF, WebP, ICO, QOI y PNM codifican y decodifican en el paquete principal; JPEG admite CMYK, TIFF Deflate/LZW/PackBits, 8/16/32 bits y varias páginas, y WebP VP8L/VP8 con animación. GIF, ICO, TIFF, WebP y APNG admiten varios fotogramas. Los metadatos cubren bloques EXIF/XMP/IPTC/ICC sin procesar, modelos de etiquetas comunes, orientación, DPI, bloques de texto PNG y comentarios JPEG. La aceleración opcional OpenCL y nvJPEG se detecta en tiempo de ejecución y recurre a las rutas administradas.
 
 <details>
 <summary><b>Códecs de imagen</b></summary>
@@ -56,18 +56,19 @@ La biblioteca incluye el modelo de píxeles, el contrato de códecs, el procesam
 | Capacidad | Qué aporta |
 | --- | --- |
 | Modelo de fotograma | Un búfer plano, un formato de píxel y una convención de zancada compartidos por todas las bibliotecas NewLife |
-| Formatos de píxel | Gray8, Rgb24, Bgr24, Rgba32 y Bgra32 con diseño de bytes explícito |
+| Formatos de píxel | Gray/RGB/BGR/RGBA/BGRA de 8 bits, Gray/RGB/RGBA de 16 bits, Gray/RGB/RGBA en coma flotante y CMYK32 con diseño de bytes explícito |
 | Contrato de códec | `IImageDecoder` / `IImageEncoder` y un registro `ImageCodecs` seguro para subprocesos con búsqueda por extensión y número mágico |
 | JPEG, PNG, GIF, BMP, ICO, QOI, PNM | Codificación y decodificación totalmente administradas |
-| WebP, TIFF | Codificación totalmente administrada implementada; TIFF es la base sin compresión |
-| Detección de formato | Detección por número mágico con `FindByData` para los seis formatos |
+| WebP, TIFF | Codificación y decodificación totalmente administradas: VP8L sin pérdida, VP8 con pérdida y animación; TIFF con Deflate/LZW/PackBits, 8/16/32 bits y varias páginas |
+| GPU JPEG opcional | Decodificación nvJPEG con CUDA 12.x; si no, vuelve al decodificador administrado |
+| Detección de formato | Detección por número mágico con `FindByData` para todos los formatos compatibles |
 
 </details>
 
 <details>
 <summary><b>Procesamiento de imágenes</b></summary>
 
-Implementado hoy: conversión de formato de píxel, cambio de tamaño con vecino más cercano e interpolación bilineal, recorte, rotación en ángulo recto, volteo, escala de grises, binarización de Otsu y ajuste de brillo/contraste. El resto está planificado.
+Implementado hoy: conversión de formato de píxel; cambio de tamaño con vecino más cercano, bilineal, bicúbico y promedio de área; recorte y expansión del lienzo; rotación en ángulo recto y arbitraria; volteo; brillo, contraste, gamma, saturación y canales; escala de grises y binarización de Otsu; convolución (desenfoque, gaussiano, enfoque y Sobel); premultiplicación y composición Porter-Duff; histograma, niveles automáticos y ecualización; cuantización de paleta con tramado; y desenfoque gaussiano OpenCL opcional.
 
 | Capacidad | Qué aporta |
 | --- | --- |
@@ -79,19 +80,20 @@ Implementado hoy: conversión de formato de píxel, cambio de tamaño con vecino
 | Convolución | Desenfoque medio y gaussiano, nitidez y detección de bordes Sobel |
 | Composición alfa | Premultiplicación, despremultiplicación y modos Porter-Duff comunes |
 | Histograma y cuantización | Niveles automáticos, ecualización, cuantización de paleta y tramado |
+| Aceleración GPU | Desenfoque gaussiano OpenCL opcional en net8.0+, con retorno automático a CPU |
 
 </details>
 
 <details>
 <summary><b>Primitivas de dibujo</b></summary>
 
-Implementado hoy: limpieza y relleno del lienzo, líneas de Bresenham, rectángulos, texto de mapa de bits 8x8, volcado de imágenes y generación de captchas. El resto está planificado.
+Implementado hoy: limpieza y relleno del lienzo, líneas de Bresenham, rectángulos, formas con antialiasing, glifos de mapa de bits, transformaciones de glifos, captchas, degradados, relleno mínimo de trazados y distorsión de onda.
 
 | Capacidad | Qué aporta |
 | --- | --- |
 | Formas básicas | Líneas, rectángulos, círculos, elipses y polígonos dibujados directamente sobre un fotograma |
 | Antialiasing | Mezcla por cobertura para líneas y bordes de polígonos |
-| Texto de mapa de bits | Fuente ASCII 8x16 integrada con escalado y colores de primer plano/fondo |
+| Texto de mapa de bits | Fuente ASCII de mapa de bits 8x8 integrada con escalado (por ejemplo, salida 8x16) y colores de primer plano/fondo |
 | Composición de imágenes | Volcado, dibujo escalado, mezcla alfa y sobrescritura opaca |
 | Captchas | Código aleatorio con líneas y puntos de ruido, listo para páginas de inicio de sesión |
 | Recorte y máscaras | Regiones de recorte rectangulares y máscaras de un solo canal |
@@ -105,11 +107,11 @@ Implementado hoy: limpieza y relleno del lienzo, líneas de Bresenham, rectángu
 | Capacidad | Qué aporta |
 | --- | --- |
 | EXIF | Lectura y escritura de etiquetas de cámara, hora, exposición y GPS |
-| Perfiles ICC | Lectura de descripciones de perfil e inclusión de datos sin procesar al codificar |
-| DPI y tamaño físico | Resolución horizontal y vertical con unidades |
+| Perfiles ICC | Leer perfiles ICC sin procesar de PNG/JPEG/TIFF/WebP e incrustarlos al codificar PNG/JPEG/WebP; sin gestión de color |
+| DPI y tamaño físico | Resolución horizontal y vertical (DPI), normalizada a pulgadas |
 | Orientación | Lectura de la orientación EXIF y rotación automática de píxeles |
-| Sincronización de animación | Retardos de fotograma, recuentos de bucle y métodos de eliminación para GIF y WebP |
-| Bloques de texto | tEXt/zTXt/iTXt de PNG y marcadores COM de JPEG |
+| Sincronización de animación | Retardos de fotograma y recuentos de bucle para GIF y WebP; los métodos de eliminación de GIF se aplican al decodificar |
+| Bloques de texto | Leer PNG tEXt/zTXt/iTXt; escribir tEXt e iTXt (XMP); leer y escribir JPEG COM |
 
 </details>
 
@@ -121,7 +123,7 @@ Implementado hoy: limpieza y relleno del lienzo, líneas de Bresenham, rectángu
 | System.Drawing | Puente de `Bitmap` a `ImageFrame` para código heredado solo de Windows |
 | WPF, WinUI, Avalonia | Puentes de mapas de bits de UI en paquetes independientes |
 | SkiaSharp | Puentes de `SKBitmap` y `SKImage` para pilas Skia existentes |
-| Códecs integrados | JPEG, PNG, GIF, BMP, ICO, QOI y PNM están en el paquete principal; sin dependencia de códecs de terceros |
+| Códecs integrados | JPEG, PNG, GIF, BMP, TIFF, WebP, ICO, QOI y PNM están en el paquete principal; sin dependencia de códecs de terceros |
 | VideoFrame | Adaptadores de fotogramas de vídeo implementados en el repositorio NewLife.Video |
 | Office, Cube, Vision | Modelo de píxeles compartido por documentos, paneles de administración y canalizaciones de visión |
 
@@ -195,6 +197,8 @@ NewLife es un ecosistema por capas de proyectos de código abierto con versionad
 | [Requisitos](Doc/需求文档.md) | Visión, objetivos principales y desglose de módulos |
 | [Lista de funciones](Doc/模块清单.md) | Estado de implementación, pruebas y documentación |
 | [Arquitectura](Doc/架构设计.md) | Estructura, límites y decisiones clave de diseño |
+| [Pruebas de compatibilidad](Doc/功能与兼容性测试.md) | Matriz de siete equipos, certificación, comparación con competidores y detección de GPU |
+| [Rendimiento](Doc/性能测试.md) | Método de referencia y registro de optimización por ronda |
 | [Análisis competitivo](Doc/竞品分析.md) | Comparación con ImageSharp, SkiaSharp, Magick.NET y otros |
 | [Registro de cambios](Doc/ChangeLog.md) | Historial de versiones |
 | [Ejemplos](Samples/ImagingDemo) | Ejemplo de consola ejecutable |

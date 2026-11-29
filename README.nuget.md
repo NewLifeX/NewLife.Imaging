@@ -19,7 +19,7 @@
 
 > English | **[简体中文](https://github.com/NewLifeX/NewLife.Imaging/blob/master/README.zh-CN.md)**
 
-A pure managed .NET imaging foundation library: JPEG, PNG, GIF, BMP, ICO, QOI and PNM codecs, pixel processing, raster drawing and minimal vector fill, plus metadata, with zero native dependencies by default.
+A pure managed .NET imaging foundation library: JPEG, PNG, GIF, BMP, TIFF, WebP, ICO, QOI and PNM codecs, pixel processing, raster drawing and minimal vector fill, plus metadata, with zero native dependencies by default.
 
 Source: https://github.com/NewLifeX/NewLife.Imaging  
 NuGet: `NewLife.Imaging`
@@ -38,7 +38,7 @@ var row = frame.GetRowSpan(0);
 row[0] = 255;
 Console.WriteLine(ImageInfo.From(frame));
 
-// Decode a JPEG, PNG, GIF, BMP, ICO, QOI or PNM file
+// Decode a JPEG, PNG, GIF, BMP, TIFF, WebP, ICO, QOI or PNM file
 var photo = NewLife.Imaging.Codecs.ImageCodecs.Decode(File.ReadAllBytes("photo.jpg"));
 
 // Generate a captcha for a login page
@@ -50,7 +50,7 @@ Targets `net45`, `netstandard2.0`, `netstandard2.1`, `net8.0` and `net10.0`.
 
 ## Features
 
-The library ships the pixel model, the codec contract, pixel processing, drawing primitives and pure managed codecs. JPEG, PNG, GIF, BMP, ICO, QOI, PNM and TIFF (baseline, Deflate/LZW/PackBits, 8/16/32-bit float, CMYK) encode and decode in the main package; WebP supports VP8L lossless encode/decode, VP8 lossy key-frame decoding with alpha, and VP8/VP8L animation; JPEG supports CMYK encode/decode. GIF, ICO, TIFF, WebP and APNG support multi-frame read/write. Metadata covers raw EXIF/XMP/IPTC/ICC blocks plus EXIF/IPTC/XMP common-tag models, orientation, DPI, PNG text chunks and JPEG comments.
+The library ships the pixel model, the codec contract, pixel processing, drawing primitives and pure managed codecs. JPEG, PNG, GIF, BMP, ICO, QOI, PNM and TIFF (baseline, Deflate/LZW/PackBits, 8/16/32-bit float, CMYK) encode and decode in the main package; WebP supports VP8L lossless encode/decode, VP8 lossy key-frame decoding with alpha, and VP8/VP8L animation; JPEG supports CMYK encode/decode. GIF, ICO, TIFF, WebP and APNG support multi-frame read/write. Metadata covers raw EXIF/XMP/IPTC/ICC blocks plus EXIF/IPTC/XMP common-tag models, orientation, DPI, PNG text chunks and JPEG comments. Optional OpenCL and nvJPEG acceleration is detected at runtime and falls back to the managed paths.
 
 <details>
 <summary><b>Image Codecs</b></summary>
@@ -62,6 +62,7 @@ The library ships the pixel model, the codec contract, pixel processing, drawing
 | Codec contract | `IImageDecoder` / `IImageEncoder` with `ImageCodecCapabilities`, plus a thread-safe `ImageCodecs` registry for extension and magic-byte lookup |
 | JPEG, PNG, GIF, BMP, ICO, QOI, PNM, TIFF | Pure managed encoding and decoding; JPEG CMYK, TIFF 8/16/32-bit float and Deflate/LZW/PackBits; GIF/ICO/TIFF/APNG support multiple frames |
 | WebP | Pure managed VP8L lossless encoding, full VP8L decoding, VP8 lossy key-frame decoding with alpha, and VP8/VP8L animation |
+| Optional GPU JPEG | nvJPEG decoding when CUDA 12.x is present; falls back to the managed decoder |
 | Format sniffing | Magic-byte detection through `FindByData` for all decodable formats |
 
 </details>
@@ -69,7 +70,7 @@ The library ships the pixel model, the codec contract, pixel processing, drawing
 <details>
 <summary><b>Image Processing</b></summary>
 
-Implemented today: pixel format conversion, resize with nearest-neighbor and bilinear sampling, crop, right-angle rotation, flip, grayscale, Otsu binarization and brightness/contrast adjustment. The remaining rows are planned.
+Implemented today: pixel format conversion; nearest, bilinear, bicubic and area resize; crop and canvas expansion; right-angle and arbitrary-angle rotation; flip; brightness, contrast, gamma, saturation and per-channel adjustment; grayscale and Otsu binarization; convolution (blur, Gaussian blur, sharpen, Sobel); premultiply and Porter-Duff compositing; histogram, auto-level and equalization; palette quantization with dithering; and optional OpenCL Gaussian blur.
 
 | Capability | What it gives you |
 | --- | --- |
@@ -81,6 +82,7 @@ Implemented today: pixel format conversion, resize with nearest-neighbor and bil
 | Convolution | Mean and Gaussian blur, sharpen and Sobel edge detection |
 | Alpha compositing | Premultiply, unpremultiply and common Porter-Duff modes |
 | Histogram and quantization | Auto levels, equalization, palette quantization and dithering |
+| GPU acceleration | Optional OpenCL Gaussian blur on net8.0+, with automatic CPU fallback |
 
 </details>
 
@@ -110,11 +112,11 @@ Implemented today: canvas clearing and filling, Bresenham lines, rectangles, ant
 | Capability | What it gives you |
 | --- | --- |
 | EXIF | Read and write common camera, time, exposure and GPS tags; raw blocks for other tags |
-| ICC profiles | Read profile descriptions and embed raw profile data on encode |
-| DPI and physical size | Horizontal and vertical resolution with units |
+| ICC profiles | Read raw ICC profiles from PNG/JPEG/TIFF/WebP and embed them on PNG/JPEG/WebP encode; color management is out of scope |
+| DPI and physical size | Horizontal and vertical resolution (DPI), normalized to inches |
 | Orientation | Read EXIF orientation and rotate pixels automatically |
-| Animation timing | Frame delays, loop counts and disposal methods for GIF and WebP |
-| Text chunks | PNG tEXt/zTXt/iTXt and JPEG COM markers |
+| Animation timing | Frame delays and loop counts for GIF and WebP; GIF disposal methods are applied during decoding |
+| Text chunks | Read PNG tEXt/zTXt/iTXt; write tEXt and iTXt (XMP); read and write JPEG COM |
 
 </details>
 
@@ -126,7 +128,7 @@ Implemented today: canvas clearing and filling, Bresenham lines, rectangles, ant
 | System.Drawing | `Bitmap` to `ImageFrame` bridge for Windows-only legacy code |
 | WPF, WinUI, Avalonia | UI bitmap bridges in separate packages |
 | SkiaSharp | `SKBitmap` and `SKImage` bridges for existing Skia stacks |
-| Built-in codecs | JPEG, PNG, GIF, BMP, ICO, QOI and PNM are in the main package; no third-party codec dependency |
+| Built-in codecs | JPEG, PNG, GIF, BMP, TIFF, WebP, ICO, QOI and PNM are in the main package; no third-party codec dependency |
 | VideoFrame | Video frame adapters implemented in the NewLife.Video repository |
 | Office, Cube, Vision | Shared pixel model for documents, admin sites and vision pipelines |
 
@@ -200,6 +202,8 @@ NewLife is a layered ecosystem of independently versioned open-source projects. 
 | [Requirements](https://github.com/NewLifeX/NewLife.Imaging/blob/master/Doc/需求文档.md) | Vision, core goals and module breakdown |
 | [Feature List](https://github.com/NewLifeX/NewLife.Imaging/blob/master/Doc/模块清单.md) | Implementation, test and documentation status |
 | [Architecture](https://github.com/NewLifeX/NewLife.Imaging/blob/master/Doc/架构设计.md) | Structure, boundaries and key design decisions |
+| [Compatibility Testing](https://github.com/NewLifeX/NewLife.Imaging/blob/master/Doc/功能与兼容性测试.md) | Seven-machine matrix, certification, competitor cross-checks and GPU probing |
+| [Performance](https://github.com/NewLifeX/NewLife.Imaging/blob/master/Doc/性能测试.md) | Benchmark method and per-round optimization log |
 | [Competitive Analysis](https://github.com/NewLifeX/NewLife.Imaging/blob/master/Doc/竞品分析.md) | Comparison with ImageSharp, SkiaSharp, Magick.NET and others |
 | [Usage Guide](https://github.com/NewLifeX/NewLife.Imaging/blob/master/Doc/使用规范.md) | Integration rules for upper-layer libraries (Office / Cube / Vision) |
 | [Change Log](https://github.com/NewLifeX/NewLife.Imaging/blob/master/Doc/ChangeLog.md) | Release history |

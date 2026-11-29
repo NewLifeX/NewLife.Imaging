@@ -36,7 +36,7 @@ var row = frame.GetRowSpan(0);
 row[0] = 255;
 Console.WriteLine(ImageInfo.From(frame));
 
-// 解码 JPEG、PNG、GIF、BMP、ICO、QOI 或 PNM 文件
+// 解码 JPEG、PNG、GIF、BMP、TIFF、WebP、ICO、QOI 或 PNM 文件
 var photo = NewLife.Imaging.Codecs.ImageCodecs.Decode(File.ReadAllBytes("photo.jpg"));
 
 // 生成登录页验证码
@@ -48,7 +48,7 @@ File.WriteAllBytes("captcha.png", captcha.ToPng());
 
 ## 主要功能
 
-已落地像素模型、编解码契约、像素处理、绘制原语与纯托管编解码器。JPEG、PNG、GIF、BMP、ICO、QOI、PNM 与 TIFF（baseline、Deflate/LZW/PackBits、8/16/32 位浮点、CMYK）在主包内完成编码与解码；WebP 提供 VP8L 无损编解码、VP8 有损关键帧与 Alpha 解码、以及 VP8/VP8L 动画，JPEG 支持 CMYK 编解码。GIF、ICO、TIFF、WebP 与 APNG 支持多帧读写；元数据覆盖 EXIF/XMP/IPTC/ICC 原始块，EXIF/IPTC/XMP 常用标签模型，以及方向、DPI、PNG 文本块与 JPEG 注释。
+已落地像素模型、编解码契约、像素处理、绘制原语与纯托管编解码器。JPEG、PNG、GIF、BMP、ICO、QOI、PNM 与 TIFF（baseline、Deflate/LZW/PackBits、8/16/32 位浮点、CMYK）在主包内完成编码与解码；WebP 提供 VP8L 无损编解码、VP8 有损关键帧与 Alpha 解码、以及 VP8/VP8L 动画，JPEG 支持 CMYK 编解码。GIF、ICO、TIFF、WebP 与 APNG 支持多帧读写；元数据覆盖 EXIF/XMP/IPTC/ICC 原始块，EXIF/IPTC/XMP 常用标签模型，以及方向、DPI、PNG 文本块与 JPEG 注释。可选 OpenCL 与 nvJPEG 加速在运行时探测，不可用时回退纯托管路径。
 
 <details>
 <summary><b>图像编解码</b></summary>
@@ -58,8 +58,9 @@ File.WriteAllBytes("captcha.png", captcha.ToPng());
 | 图像帧模型 | 一条扁平缓冲区、一种像素格式、一套行跨度约定，所有 NewLife 库共用 |
 | 像素格式 | 8 位 Gray/RGB/BGR/RGBA/BGRA、16 位 Gray/RGB/RGBA、浮点 Gray/RGB/RGBA 与 CMYK32 |
 | 编解码契约 | `IImageDecoder` / `IImageEncoder` 与 `ImageCodecCapabilities`，线程安全的 `ImageCodecs` 注册表 |
-| JPEG、PNG、GIF、BMP、ICO、QOI、PNM、TIFF | 纯托管编码与解码；GIF/ICO/TIFF 支持多帧 |
+| JPEG、PNG、GIF、BMP、ICO、QOI、PNM、TIFF | 纯托管编码与解码；JPEG CMYK、TIFF 8/16/32 位浮点与 Deflate/LZW/PackBits；GIF/ICO/TIFF/APNG 支持多帧 |
 | WebP | 纯托管 VP8L 无损编码、完整 VP8L 解码、VP8 有损关键帧与 Alpha 解码、VP8/VP8L 动画 |
+| 可选 GPU JPEG | 检测到 CUDA 12.x 时用 nvJPEG 解码，否则回退托管解码 |
 | 格式识别 | 通过 `FindByData` 对全部可解码格式做魔数识别 |
 
 </details>
@@ -67,7 +68,7 @@ File.WriteAllBytes("captcha.png", captcha.ToPng());
 <details>
 <summary><b>图像处理</b></summary>
 
-已实现：像素格式转换、最近邻与双线性缩放、裁剪、直角旋转、翻转、灰度化、Otsu 二值化与亮度/对比度调整；其余为规划中。
+已实现：像素格式转换；最近邻、双线性、双三次与面积平均缩放；裁剪与画布扩展；直角与任意角旋转；翻转；亮度/对比度/伽马/饱和度/逐通道调整；灰度化与 Otsu 二值化；卷积（模糊、高斯模糊、锐化、Sobel）；预乘与 Porter-Duff 合成；直方图、自动色阶与均衡化；调色板量化与抖动；可选 OpenCL 高斯模糊。
 
 | 能力 | 带来的价值 |
 | --- | --- |
@@ -79,6 +80,7 @@ File.WriteAllBytes("captcha.png", captcha.ToPng());
 | 卷积 | 均值/高斯模糊、锐化与 Sobel 边缘检测 |
 | Alpha 合成 | 预乘、反预乘与常用 Porter-Duff 模式 |
 | 直方图与量化 | 自动色阶、均衡化、调色板量化与抖动 |
+| GPU 加速 | net8.0+ 可选 OpenCL 高斯模糊，失败自动回退 CPU |
 
 </details>
 
@@ -108,11 +110,11 @@ File.WriteAllBytes("captcha.png", captcha.ToPng());
 | 能力 | 带来的价值 |
 | --- | --- |
 | EXIF | 读写常用相机、时间、曝光与 GPS 标签，其余标签按原始块写入 |
-| ICC 配置文件 | 读取配置描述，编码时可嵌入原始配置数据 |
-| DPI 与物理尺寸 | 带单位的水平与垂直分辨率 |
+| ICC 配置文件 | 读取 PNG/JPEG/TIFF/WebP 原始 ICC 配置，编码时嵌入 PNG/JPEG/WebP；不做色彩管理 |
+| DPI 与物理尺寸 | 水平与垂直分辨率（DPI，统一换算为英寸） |
 | 方向 | 读取 EXIF 方向并自动旋正像素 |
-| 动画信息 | GIF 与 WebP 的帧延时、循环次数与处置方式 |
-| 文本块 | PNG tEXt/zTXt/iTXt 与 JPEG COM 标记 |
+| 动画信息 | GIF 与 WebP 的帧延时与循环次数；GIF 处置方式在解码时应用 |
+| 文本块 | 读取 PNG tEXt/zTXt/iTXt；写入 tEXt 与 iTXt（XMP）；JPEG COM 读写 |
 
 </details>
 
@@ -124,7 +126,7 @@ File.WriteAllBytes("captcha.png", captcha.ToPng());
 | System.Drawing | 面向 Windows 旧代码的 `Bitmap` 与 `ImageFrame` 互转 |
 | WPF、WinUI、Avalonia | 独立包中的 UI 位图互转 |
 | SkiaSharp | 面向既有 Skia 技术栈的 `SKBitmap`、`SKImage` 互转 |
-| 内置编解码器 | JPEG、PNG、GIF、BMP、ICO、QOI、PNM 均在主包内，无第三方编解码依赖 |
+| 内置编解码器 | JPEG、PNG、GIF、BMP、TIFF、WebP、ICO、QOI、PNM 均在主包内，无第三方编解码依赖 |
 | VideoFrame | 视频帧适配实现在 NewLife.Video 仓库 |
 | Office、Cube、Vision | 文档、管理后台与视觉管线共用的像素模型 |
 
@@ -198,6 +200,8 @@ NewLife 生态按依赖分层，各项目独立版本、独立发版。下面的
 | [需求文档](Doc/需求文档.md) | 愿景、核心目标与模块划分 |
 | [功能清单](Doc/模块清单.md) | 实现、测试与注释三维状态 |
 | [架构设计](Doc/架构设计.md) | 工程结构、边界与关键设计决策 |
+| [兼容性测试](Doc/功能与兼容性测试.md) | 七台真机矩阵、认证、竞品对拍与 GPU 探测 |
+| [性能测试](Doc/性能测试.md) | 基准方法与逐轮优化记录 |
 | [竞品分析](Doc/竞品分析.md) | 与 ImageSharp、SkiaSharp、Magick.NET 等方案对比 |
 | [使用规范](Doc/使用规范.md) | 面向 Office / Cube / Vision 等上层库的接入约定 |
 | [更新记录](Doc/ChangeLog.md) | 版本发布历史 |
