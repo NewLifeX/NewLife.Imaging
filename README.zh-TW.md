@@ -63,7 +63,7 @@ File.WriteAllBytes("captcha.png", captcha.ToPng());
 | 像素格式 | Gray8、Rgb24、Bgr24、Rgba32、Bgra32，位元組配置明確 |
 | 編解碼契約 | `IImageDecoder` / `IImageEncoder` 與執行緒安全的 `ImageCodecs` 登錄表，支援副檔名與魔術數字查找 |
 | JPEG、PNG、GIF、BMP、ICO、QOI、PNM、TIFF | 純受控編碼與解碼；JPEG CMYK、TIFF 8/16/32 位元浮點與 Deflate/LZW/PackBits；GIF/ICO/TIFF/APNG 支援多影格 |
-| WebP、TIFF | 純受控編碼與解碼：VP8L 無損、VP8 有損與動畫；TIFF 支援 Deflate/LZW/PackBits、8/16/32 位元與多頁 |
+| WebP、TIFF | 純受控編碼與解碼：VP8L 無損、VP8 有損編解碼與動畫；TIFF 支援 Deflate/LZW/PackBits、8/16/32 位元與多頁 |
 | 選用 GPU JPEG | 偵測到 CUDA 12.x 時以 nvJPEG 解碼，否則回退受控解碼器 |
 | 格式識別 | 透過 `FindByData` 對全部支援格式做魔術數字識別 |
 

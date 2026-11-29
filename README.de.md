@@ -63,7 +63,7 @@ Der Benchmark meldet `NewLife(CPU)` und `NewLife(GPU)` getrennt neben den Wettbe
 | Pixelformate | 8-Bit Gray/RGB/BGR/RGBA/BGRA, 16-Bit Gray/RGB/RGBA, Float Gray/RGB/RGBA und CMYK32 mit explizitem Byte-Layout |
 | Codec-Vertrag | `IImageDecoder` / `IImageEncoder` und eine threadsichere `ImageCodecs`-Registrierung für Erweiterungs- und Magic-Byte-Suche |
 | JPEG, PNG, GIF, BMP, ICO, QOI, PNM | Reine Managed-Kodierung und -Dekodierung |
-| WebP, TIFF | Vollständige Managed-Kodierung/-Dekodierung: VP8L verlustfrei, VP8 verlustbehaftet mit Animation; TIFF mit Deflate/LZW/PackBits, 8/16/32-Bit und mehreren Seiten |
+| WebP, TIFF | Vollständige Managed-Kodierung/-Dekodierung: VP8L verlustfrei, VP8 verlustbehaftet (Kodierung/Dekodierung) mit Animation; TIFF mit Deflate/LZW/PackBits, 8/16/32-Bit und mehreren Seiten |
 | Optionales GPU-JPEG | nvJPEG-Dekodierung bei CUDA 12.x; sonst Rückfall auf den Managed-Decoder |
 | Formaterkennung | Magic-Byte-Erkennung über `FindByData` für alle unterstützten Formate |
 

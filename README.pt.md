@@ -63,7 +63,7 @@ O benchmark reporta `NewLife(CPU)` e `NewLife(GPU)` separadamente face aos conco
 | Formatos de pixel | Gray/RGB/BGR/RGBA/BGRA de 8 bits, Gray/RGB/RGBA de 16 bits, Gray/RGB/RGBA de vírgula flutuante e CMYK32 com layout de bytes explícito |
 | Contrato de codec | `IImageDecoder` / `IImageEncoder` e um registro `ImageCodecs` thread-safe para pesquisa por extensão e número mágico |
 | JPEG, PNG, GIF, BMP, ICO, QOI, PNM | Codificação e descodificação totalmente gerenciadas |
-| WebP, TIFF | Codificação e descodificação totalmente gerenciadas: VP8L sem perdas, VP8 com perdas e animação; TIFF com Deflate/LZW/PackBits, 8/16/32 bits e várias páginas |
+| WebP, TIFF | Codificação e descodificação totalmente gerenciadas: VP8L sem perdas, VP8 com perdas (codificação e descodificação) e animação; TIFF com Deflate/LZW/PackBits, 8/16/32 bits e várias páginas |
 | GPU JPEG opcional | Descodificação nvJPEG com CUDA 12.x; caso contrário, recorre ao descodificador gerenciado |
 | Deteção de formato | Deteção por número mágico via `FindByData` para todos os formatos suportados |
 

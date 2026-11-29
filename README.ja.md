@@ -63,7 +63,7 @@ File.WriteAllBytes("captcha.png", captcha.ToPng());
 | ピクセル形式 | 8 ビット Gray/RGB/BGR/RGBA/BGRA、16 ビット Gray/RGB/RGBA、浮動小数点 Gray/RGB/RGBA、CMYK32 と明示的なバイト配置 |
 | コーデック契約 | `IImageDecoder` / `IImageEncoder` とスレッドセーフな `ImageCodecs` レジストリ。拡張子とマジックバイトで検索 |
 | JPEG、PNG、GIF、BMP、ICO、QOI、PNM | 純マネージド エンコードとデコード |
-| WebP、TIFF | 純マネージドのエンコードとデコード：VP8L 可逆、VP8 非可逆とアニメーション、TIFF は Deflate/LZW/PackBits・8/16/32 ビット・複数ページ |
+| WebP、TIFF | 純マネージドのエンコードとデコード：VP8L 可逆、VP8 非可逆のエンコード/デコードとアニメーション、TIFF は Deflate/LZW/PackBits・8/16/32 ビット・複数ページ |
 | オプション GPU JPEG | CUDA 12.x がある場合 nvJPEG でデコードし、なければマネージド デコーダーにフォールバック |
 | 形式判別 | `FindByData` によるすべての対応形式のマジックバイト判別 |
 

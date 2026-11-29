@@ -63,7 +63,7 @@ File.WriteAllBytes("captcha.png", captcha.ToPng());
 | تنسيقات البكسل | Gray/RGB/BGR/RGBA/BGRA 8 بت، وGray/RGB/RGBA 16 بت، وGray/RGB/RGBA عائمة، وCMYK32 مع تخطيط بايتات صريح |
 | عقد برنامج الترميز | `IImageDecoder` / `IImageEncoder` وسجل `ImageCodecs` آمن للخيوط للبحث بالامتداد والبايت السحري |
 | JPEG وPNG وGIF وBMP وICO وQOI وPNM | ترميز وفك ترميز مُدار بالكامل |
-| WebP وTIFF | ترميز وفك ترميز مُدار بالكامل: VP8L بلا فقد وVP8 مع فقد والرسوم المتحركة؛ TIFF مع Deflate/LZW/PackBits و8/16/32 بت وصفحات متعددة |
+| WebP وTIFF | ترميز وفك ترميز مُدار بالكامل: VP8L بلا فقد وVP8 مع فقد (ترميز وفك ترميز) والرسوم المتحركة؛ TIFF مع Deflate/LZW/PackBits و8/16/32 بت وصفحات متعددة |
 | GPU JPEG اختياري | فك ترميز nvJPEG عند توفر CUDA 12.x، مع الرجوع إلى فك الترميز المُدار |
 | التعرّف على التنسيق | اكتشاف البايت السحري عبر `FindByData` لجميع التنسيقات المدعومة |
 

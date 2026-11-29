@@ -63,7 +63,7 @@ File.WriteAllBytes("captcha.png", captcha.ToPng());
 | 픽셀 형식 | 8비트 Gray/RGB/BGR/RGBA/BGRA, 16비트 Gray/RGB/RGBA, 부동 소수점 Gray/RGB/RGBA, CMYK32와 명시적 바이트 레이아웃 |
 | 코덱 계약 | `IImageDecoder` / `IImageEncoder`과 스레드 안전한 `ImageCodecs` 레지스트리로 확장자 및 매직 바이트 조회 |
 | JPEG, PNG, GIF, BMP, ICO, QOI, PNM | 순수 관리형 인코딩 및 디코딩 |
-| WebP, TIFF | 순수 관리형 인코딩/디코딩: VP8L 무손실, VP8 손실 및 애니메이션, TIFF는 Deflate/LZW/PackBits·8/16/32비트·다중 페이지 |
+| WebP, TIFF | 순수 관리형 인코딩/디코딩: VP8L 무손실, VP8 손실 인코딩/디코딩 및 애니메이션, TIFF는 Deflate/LZW/PackBits·8/16/32비트·다중 페이지 |
 | 선택적 GPU JPEG | CUDA 12.x가 있으면 nvJPEG로 디코딩하고 없으면 관리형 디코더로 대체 |
 | 형식 판별 | `FindByData`로 모든 지원 형식의 매직 바이트 판별 |
 

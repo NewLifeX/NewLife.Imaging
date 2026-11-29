@@ -48,7 +48,7 @@ File.WriteAllBytes("captcha.png", captcha.ToPng());
 
 ## 主要功能
 
-已落地像素模型、编解码契约、像素处理、绘制原语与纯托管编解码器。JPEG、PNG、GIF、BMP、ICO、QOI、PNM 与 TIFF（baseline、Deflate/LZW/PackBits、8/16/32 位浮点、CMYK）在主包内完成编码与解码；WebP 提供 VP8L 无损编解码、VP8 有损关键帧与 Alpha 解码、以及 VP8/VP8L 动画，JPEG 支持 CMYK 编解码。GIF、ICO、TIFF、WebP 与 APNG 支持多帧读写；元数据覆盖 EXIF/XMP/IPTC/ICC 原始块，EXIF/IPTC/XMP 常用标签模型，以及方向、DPI、PNG 文本块与 JPEG 注释。可选 OpenCL 与 nvJPEG 加速在运行时探测，不可用时回退纯托管路径。
+已落地像素模型、编解码契约、像素处理、绘制原语与纯托管编解码器。JPEG、PNG、GIF、BMP、ICO、QOI、PNM 与 TIFF（baseline、Deflate/LZW/PackBits、8/16/32 位浮点、CMYK）在主包内完成编码与解码；WebP 提供 VP8L 无损编解码、VP8 有损关键帧编解码与 Alpha 解码、以及 VP8/VP8L 动画，JPEG 支持 CMYK 编解码。GIF、ICO、TIFF、WebP 与 APNG 支持多帧读写；元数据覆盖 EXIF/XMP/IPTC/ICC 原始块，EXIF/IPTC/XMP 常用标签模型，以及方向、DPI、PNG 文本块与 JPEG 注释。可选 OpenCL 与 nvJPEG 加速在运行时探测，不可用时回退纯托管路径。
 
 ## 性能
 
@@ -63,7 +63,7 @@ File.WriteAllBytes("captcha.png", captcha.ToPng());
 | 像素格式 | 8 位 Gray/RGB/BGR/RGBA/BGRA、16 位 Gray/RGB/RGBA、浮点 Gray/RGB/RGBA 与 CMYK32 |
 | 编解码契约 | `IImageDecoder` / `IImageEncoder` 与 `ImageCodecCapabilities`，线程安全的 `ImageCodecs` 注册表 |
 | JPEG、PNG、GIF、BMP、ICO、QOI、PNM、TIFF | 纯托管编码与解码；JPEG CMYK、TIFF 8/16/32 位浮点与 Deflate/LZW/PackBits；GIF/ICO/TIFF/APNG 支持多帧 |
-| WebP | 纯托管 VP8L 无损编码、完整 VP8L 解码、VP8 有损关键帧与 Alpha 解码、VP8/VP8L 动画 |
+| WebP | 纯托管 VP8L 无损编码、完整 VP8L 解码、VP8 有损关键帧编解码与 Alpha 解码、VP8/VP8L 动画 |
 | 可选 GPU JPEG | 检测到 CUDA 12.x 时用 nvJPEG 解码，否则回退托管解码 |
 | 格式识别 | 通过 `FindByData` 对全部可解码格式做魔数识别 |
 

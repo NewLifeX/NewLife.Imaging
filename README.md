@@ -48,7 +48,7 @@ Targets `net45`, `netstandard2.0`, `netstandard2.1`, `net8.0` and `net10.0`.
 
 ## Features
 
-The library ships the pixel model, the codec contract, pixel processing, drawing primitives and pure managed codecs. JPEG, PNG, GIF, BMP, ICO, QOI, PNM and TIFF (baseline, Deflate/LZW/PackBits, 8/16/32-bit float, CMYK) encode and decode in the main package; WebP supports VP8L lossless encode/decode, VP8 lossy key-frame decoding with alpha, and VP8/VP8L animation; JPEG supports CMYK encode/decode. GIF, ICO, TIFF, WebP and APNG support multi-frame read/write. Metadata covers raw EXIF/XMP/IPTC/ICC blocks plus EXIF/IPTC/XMP common-tag models, orientation, DPI, PNG text chunks and JPEG comments. Optional OpenCL and nvJPEG acceleration is detected at runtime and falls back to the managed paths.
+The library ships the pixel model, the codec contract, pixel processing, drawing primitives and pure managed codecs. JPEG, PNG, GIF, BMP, ICO, QOI, PNM and TIFF (baseline, Deflate/LZW/PackBits, 8/16/32-bit float, CMYK) encode and decode in the main package; WebP supports VP8L lossless encode/decode, VP8 lossy key-frame encoding and decoding with alpha, and VP8/VP8L animation; JPEG supports CMYK encode/decode. GIF, ICO, TIFF, WebP and APNG support multi-frame read/write. Metadata covers raw EXIF/XMP/IPTC/ICC blocks plus EXIF/IPTC/XMP common-tag models, orientation, DPI, PNG text chunks and JPEG comments. Optional OpenCL and nvJPEG acceleration is detected at runtime and falls back to the managed paths.
 
 ## Performance
 
@@ -63,7 +63,7 @@ The benchmark runner reports `NewLife(CPU)` and `NewLife(GPU)` separately agains
 | Pixel formats | 8-bit Gray/RGB/BGR/RGBA/BGRA, 16-bit Gray/RGB/RGBA, float Gray/RGB/RGBA and CMYK32 with explicit byte layout |
 | Codec contract | `IImageDecoder` / `IImageEncoder` with `ImageCodecCapabilities`, plus a thread-safe `ImageCodecs` registry for extension and magic-byte lookup |
 | JPEG, PNG, GIF, BMP, ICO, QOI, PNM, TIFF | Pure managed encoding and decoding; JPEG CMYK, TIFF 8/16/32-bit float and Deflate/LZW/PackBits; GIF/ICO/TIFF/APNG support multiple frames |
-| WebP | Pure managed VP8L lossless encoding, full VP8L decoding, VP8 lossy key-frame decoding with alpha, and VP8/VP8L animation |
+| WebP | Pure managed VP8L lossless encoding, full VP8L decoding, VP8 lossy key-frame encoding and decoding with alpha, and VP8/VP8L animation |
 | Optional GPU JPEG | nvJPEG decoding when CUDA 12.x is present; falls back to the managed decoder |
 | Format sniffing | Magic-byte detection through `FindByData` for all decodable formats |
 
