@@ -66,6 +66,7 @@ The benchmark runner reports `NewLife(CPU)` and `NewLife(GPU)` separately agains
 | Codec contract | `IImageDecoder` / `IImageEncoder` with `ImageCodecCapabilities`, plus a thread-safe `ImageCodecs` registry for extension and magic-byte lookup |
 | JPEG, PNG, GIF, BMP, ICO, QOI, PNM, TIFF | Pure managed encoding and decoding; JPEG CMYK, TIFF 8/16/32-bit float and Deflate/LZW/PackBits; GIF/ICO/TIFF/APNG support multiple frames |
 | WebP | Pure managed VP8L lossless encoding, full VP8L decoding, VP8 lossy key-frame encoding and decoding with alpha, and VP8/VP8L animation |
+| PSD/PSB | Flat PSD/PSB decoding (8-bit RGB, grayscale, CMYK and indexed, uncompressed or RLE) and flat RGB/gray PSD encoding; layers and masks are not parsed |
 | Optional GPU JPEG | nvJPEG decoding when CUDA 12.x is present; falls back to the managed decoder |
 | Format sniffing | Magic-byte detection through `FindByData` for all decodable formats |
 
@@ -132,7 +133,7 @@ Implemented today: canvas clearing and filling, Bresenham lines, rectangles, ant
 | System.Drawing | `Bitmap` to `ImageFrame` bridge for Windows-only legacy code |
 | WPF, WinUI, Avalonia | UI bitmap bridges in separate packages |
 | SkiaSharp | `SKBitmap` and `SKImage` bridges for existing Skia stacks |
-| Built-in codecs | JPEG, PNG, GIF, BMP, TIFF, WebP, ICO, QOI and PNM are in the main package; no third-party codec dependency |
+| Built-in codecs | JPEG, PNG, GIF, BMP, TIFF, WebP, PSD/PSB, ICO, QOI and PNM are in the main package; no third-party codec dependency |
 | VideoFrame | Video frame adapters implemented in the NewLife.Video repository |
 | Office, Cube, Vision | Shared pixel model for documents, admin sites and vision pipelines |
 

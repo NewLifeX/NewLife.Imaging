@@ -64,6 +64,7 @@ File.WriteAllBytes("captcha.png", captcha.ToPng());
 | 编解码契约 | `IImageDecoder` / `IImageEncoder` 与 `ImageCodecCapabilities`，线程安全的 `ImageCodecs` 注册表 |
 | JPEG、PNG、GIF、BMP、ICO、QOI、PNM、TIFF | 纯托管编码与解码；JPEG CMYK、TIFF 8/16/32 位浮点与 Deflate/LZW/PackBits；GIF/ICO/TIFF/APNG 支持多帧 |
 | WebP | 纯托管 VP8L 无损编码、完整 VP8L 解码、VP8 有损关键帧编解码与 Alpha 解码、VP8/VP8L 动画 |
+| PSD/PSB | 纯托管扁平编解码：读取 8 位 RGB/灰度/CMYK/索引色合并图像（未压缩或 RLE），写出扁平 RGB/灰度 PSD；不解析图层与蒙版 |
 | 可选 GPU JPEG | 检测到 CUDA 12.x 时用 nvJPEG 解码，否则回退托管解码 |
 | 格式识别 | 通过 `FindByData` 对全部可解码格式做魔数识别 |
 
@@ -130,7 +131,7 @@ File.WriteAllBytes("captcha.png", captcha.ToPng());
 | System.Drawing | 面向 Windows 旧代码的 `Bitmap` 与 `ImageFrame` 互转 |
 | WPF、WinUI、Avalonia | 独立包中的 UI 位图互转 |
 | SkiaSharp | 面向既有 Skia 技术栈的 `SKBitmap`、`SKImage` 互转 |
-| 内置编解码器 | JPEG、PNG、GIF、BMP、TIFF、WebP、ICO、QOI、PNM 均在主包内，无第三方编解码依赖 |
+| 内置编解码器 | JPEG、PNG、GIF、BMP、TIFF、WebP、PSD/PSB、ICO、QOI、PNM 均在主包内，无第三方编解码依赖 |
 | VideoFrame | 视频帧适配实现在 NewLife.Video 仓库 |
 | Office、Cube、Vision | 文档、管理后台与视觉管线共用的像素模型 |
 

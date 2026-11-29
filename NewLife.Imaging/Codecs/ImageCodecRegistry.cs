@@ -1,3 +1,5 @@
+using NewLife.Imaging.Psd;
+
 namespace NewLife.Imaging.Codecs;
 
 /// <summary>图像编解码器注册表</summary>
@@ -80,6 +82,7 @@ public sealed class ImageCodecRegistry
             Add(new TgaCodec());
             Add(new HdrCodec());
             Add(new ExrCodec());
+            Add(new PsdCodec());
         }
     }
 
