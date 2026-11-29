@@ -66,7 +66,7 @@
       "workDir": "/root/test-matrix/imaging-loongarch64",
       "maxParallelThreads": 1,
       "enabled": false,
-      "note": "用户态 QEMU 被 R_LARCH_TLS_DESC6 阻塞，保留作历史验证记录；系统态虚拟机与真机改用 Tools/TestMatrix/run-loongarch.ps1"
+      "note": "用户态 QEMU 被 R_LARCH_TLS_DESC6 阻塞，保留作历史验证记录；系统态虚拟机用 Tools/TestMatrix/run-loongarch-vm.ps1，真机用 run-loongarch.ps1"
     },
     {
       "name": "LoongArch64-VM",
@@ -78,7 +78,7 @@
       "maxParallelThreads": 1,
       "certOnly": true,
       "enabled": false,
-      "note": "qemu-system-loongarch64 把 22 端口映射到 10022；只跑纯托管认证套件，脚本见 Tools/TestMatrix/run-loongarch.ps1"
+      "note": "本机 WSL 自建系统态虚拟机：pwsh Tools/TestMatrix/run-loongarch-vm.ps1（无需 SSH，跑完自动关机取结果）"
     }
   ]
 }

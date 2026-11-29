@@ -45,7 +45,7 @@ pwsh Tools/TestMatrix/run-loongarch.ps1 -HostName 127.0.0.1 -Port 10022 -Baselin
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory = $true)][String]$HostName,
+    [String]$HostName = '',
     [Int32]$Port = 22,
     [String]$User = 'root',
     [String]$RemoteDir = '/root/test-matrix/imaging',
@@ -53,11 +53,23 @@ param(
     [String]$Baseline = '',
     [String]$ResultDir = '',
     [Switch]$SkipBuild,
-    [Switch]$DryRun
+    [Switch]$DryRun,
+    [Switch]$Vm
 )
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+
+# -Vm：在本机 WSL 里用 QEMU 系统态虚拟机运行，无需外部机器
+if ($Vm) {
+    $Wrapper = Join-Path $PSScriptRoot 'run-loongarch-vm.ps1'
+    & $Wrapper -Framework $Framework -Baseline $Baseline -ResultDir $ResultDir -SkipBuild:$SkipBuild -DryRun:$DryRun
+    exit $LASTEXITCODE
+}
+
+if (-not $HostName) {
+    throw '请给出 -HostName（真机或已装好的 VM），或改用 -Vm 在本机 WSL 自建虚拟机运行'
+}
 
 $RepoRoot = [System.IO.Path]::GetFullPath((Split-Path -Parent (Split-Path -Parent $PSScriptRoot)))
 $PublishDir = Join-Path $RepoRoot '.tmp/test-matrix/loongarch-publish'
