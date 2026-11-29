@@ -61,6 +61,9 @@ jobs:
           10.x
     - name: Test
       run: dotnet test -c Release --nologo --blame-hang-timeout 15m
+    - name: Windows interop tests
+      if: matrix.rid == 'win-x64'
+      run: dotnet test Adapters/NewLife.Imaging.Interop.Windows.Tests/NewLife.Imaging.Interop.Windows.Tests.csproj -c Release --nologo
     - name: Net45 Smoke
       if: matrix.rid == 'win-x64'
       run: dotnet run --project Samples/Net45Smoke/Net45Smoke.csproj -c Release
