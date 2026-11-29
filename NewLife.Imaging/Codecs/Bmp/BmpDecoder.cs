@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.CompilerServices;
 #endif
 
+using NewLife.Imaging.Codecs.Png;
 using NewLife.Imaging.Processing;
 
 namespace NewLife.Imaging.Codecs.Bmp;
@@ -92,6 +93,13 @@ internal static class BmpDecoder
         if (width <= 0 || height <= 0) throw new InvalidDataException("The BMP dimensions are invalid.");
         if ((Int64)width * height * 4 > Int32.MaxValue) throw new InvalidDataException("The BMP image is too large.");
         if (bitCount is not (1 or 2 or 4 or 8 or 16 or 24 or 32)) throw new NotSupportedException($"BMP with {bitCount} bits per pixel is not supported.");
+
+        if (compression == 5)
+        {
+            if (pixelOffset <= 0 || pixelOffset >= data.Length) throw new InvalidDataException("The embedded PNG payload is missing.");
+
+            return PngDecoder.Decode(data.Slice(pixelOffset), target, null, null, outputBuffer);
+        }
 
         var palette = paletteCount > 0 ? ReadPalette(data, paletteOffset, paletteCount, paletteEntrySize) : null;
 

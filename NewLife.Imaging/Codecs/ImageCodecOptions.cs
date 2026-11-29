@@ -272,6 +272,64 @@ public sealed class IcoEncodeOptions : ImageEncodeOptions
     public Int32 HotspotY { get; init; }
 }
 
+/// <summary>BMP 压缩方式</summary>
+public enum BmpCompression
+{
+    /// <summary>未压缩 BI_RGB</summary>
+    Rgb = 0,
+
+    /// <summary>8 位 RLE</summary>
+    Rle8 = 1,
+
+    /// <summary>4 位 RLE</summary>
+    Rle4 = 2,
+
+    /// <summary>16 位 BI_BITFIELDS（5-6-5）</summary>
+    Bitfields = 3,
+}
+
+/// <summary>BMP 编码选项</summary>
+public sealed class BmpEncodeOptions : ImageEncodeOptions
+{
+    /// <summary>输出位深；0 表示自动（无 Alpha 24、有 Alpha 32）。可选 1/2/4/8/16/24/32</summary>
+    public Int32 BitsPerPixel { get; init; }
+
+    /// <summary>压缩方式，默认未压缩</summary>
+    public BmpCompression Compression { get; init; } = BmpCompression.Rgb;
+
+    /// <summary>是否使用 12 字节 OS/2 BITMAPCOREHEADER</summary>
+    public Boolean Os2Header { get; init; }
+
+    /// <summary>是否在 BMP 中嵌入 PNG（BI_PNG），仅支持 32 位头</summary>
+    public Boolean EmbeddedPng { get; init; }
+}
+
+/// <summary>EXR 扫描线压缩方式</summary>
+public enum ExrCompression
+{
+    /// <summary>不压缩</summary>
+    None = 0,
+
+    /// <summary>RLE 压缩，每块 1 行</summary>
+    Rle = 1,
+
+    /// <summary>ZIPS 压缩，每块 1 行</summary>
+    Zips = 2,
+
+    /// <summary>ZIP 压缩，每块 16 行</summary>
+    Zip = 3,
+}
+
+/// <summary>EXR 编码选项</summary>
+public sealed class ExrEncodeOptions : ImageEncodeOptions
+{
+    /// <summary>压缩方式，默认 ZIP</summary>
+    public ExrCompression Compression { get; init; } = ExrCompression.Zip;
+
+    /// <summary>是否写 FLOAT32 通道；默认 false 写 HALF 通道</summary>
+    public Boolean Float32 { get; init; }
+}
+
 /// <summary>ANI 动画光标编码选项</summary>
 public sealed class AniEncodeOptions : ImageEncodeOptions
 {

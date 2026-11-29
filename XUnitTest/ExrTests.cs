@@ -51,6 +51,39 @@ public class ExrTests
         AssertSamples(frame);
     }
 
+    [Theory]
+    [InlineData(ExrCompression.None, false)]
+    [InlineData(ExrCompression.Rle, false)]
+    [InlineData(ExrCompression.Zips, false)]
+    [InlineData(ExrCompression.Zip, false)]
+    [InlineData(ExrCompression.Zip, true)]
+    [DisplayName("EXR 编码可按压缩方式与 HALF/FLOAT32 往返")]
+    public void RoundTripsEncoded(ExrCompression compression, Boolean float32)
+    {
+        var source = ImageFrame.Create(4, 2, PixelFormat.RgbaFloat32);
+        var values = MemoryMarshal.Cast<Byte, Single>(source.GetPixelSpan());
+        for (var y = 0; y < source.Height; y++)
+        {
+            for (var x = 0; x < source.Width; x++)
+            {
+                var i = (y * source.Width + x) * 4;
+                values[i] = x + 1;
+                values[i + 1] = 0.5f;
+                values[i + 2] = -0.25f;
+                values[i + 3] = 1;
+            }
+        }
+
+        var codec = new ExrCodec();
+        var data = codec.Encode(source, new ExrEncodeOptions { Compression = compression, Float32 = float32 });
+        var decoded = codec.Decode(data, new ImageDecodeOptions { Format = PixelFormat.RgbaFloat32 });
+
+        Assert.Equal(source.Width, decoded.Width);
+        Assert.Equal(source.Height, decoded.Height);
+        var actual = MemoryMarshal.Cast<Byte, Single>(decoded.GetPixelSpan());
+        for (var i = 0; i < values.Length; i++) Assert.Equal(values[i], actual[i], 3);
+    }
+
     [Fact]
     [DisplayName("EXR 识别、注册与文件头读取")]
     public void DetectsAndReadsInfo()

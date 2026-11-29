@@ -5,8 +5,8 @@ namespace NewLife.Imaging.Codecs;
 
 /// <summary>BMP 编解码器</summary>
 /// <remarks>
-/// 纯托管实现：解码支持 1/2/4/8/16/24/32 位、BI_RGB/BI_BITFIELDS/BI_ALPHABITFIELDS 与 RLE4/RLE8；
-/// 编码输出 24 位未压缩 BMP（BI_RGB）或 32 位带 Alpha BMP，像素行按 4 字节对齐且自底向上存放。
+/// 纯托管实现：解码支持 1/2/4/8/16/24/32 位、BI_RGB/BI_BITFIELDS/BI_ALPHABITFIELDS/RLE4/RLE8/BI_PNG；
+/// 编码支持 1/2/4/8 位调色板、16 位、24/32 位、RLE4/RLE8、OS/2 头与嵌入 PNG。
 /// </remarks>
 public sealed class BmpCodec : ImageCodec
 {
@@ -70,6 +70,12 @@ public sealed class BmpCodec : ImageCodec
     /// <remarks>32 位输出使用 BI_RGB，行内存放 BGRA，Alpha 放在第 4 字节。</remarks>
     public Byte[] Encode(ImageFrame frame, Boolean keepAlpha) => BmpEncoder.Encode(frame, keepAlpha);
 
+    /// <summary>按 BMP 选项编码图像帧</summary>
+    /// <param name="frame">图像帧</param>
+    /// <param name="options">编码选项</param>
+    /// <returns>BMP 文件字节数组</returns>
+    public Byte[] Encode(ImageFrame frame, BmpEncodeOptions options) => BmpEncoder.Encode(frame, options);
+
     /// <summary>将图像帧编码写入目标缓冲，可选保留 Alpha</summary>
     /// <param name="frame">图像帧</param>
     /// <param name="writer">目标写入器</param>
@@ -87,7 +93,8 @@ public sealed class BmpCodec : ImageCodec
     /// <param name="frame">图像帧</param>
     /// <param name="writer">目标写入器</param>
     /// <param name="options">编码选项</param>
-    public override void Encode(ImageFrame frame, IBufferWriter<Byte> writer, ImageEncodeOptions options = null) => BmpEncoder.Encode(frame, writer, false);
+    public override void Encode(ImageFrame frame, IBufferWriter<Byte> writer, ImageEncodeOptions options = null) =>
+        BmpEncoder.Encode(frame, writer, options as BmpEncodeOptions);
     #endregion
 }
 

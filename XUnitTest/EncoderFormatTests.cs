@@ -75,6 +75,72 @@ public class EncoderFormatTests
         Assert.Equal(PixelFormat.Rgb24, decoded.Format);
         Assert.Equal(TestImages.ToRgb24(frame), decoded.ToArray());
     }
+
+    [Theory]
+    [InlineData(1, PixelFormat.Gray8)]
+    [InlineData(2, PixelFormat.Rgb24)]
+    [InlineData(4, PixelFormat.Rgb24)]
+    [InlineData(8, PixelFormat.Rgb24)]
+    [DisplayName("BMP 调色板位深编码可往返")]
+    public void BmpPaletteBitsRoundTrip(Int32 bits, PixelFormat format)
+    {
+        var frame = TestImages.CreateSolid(5, 3, format, 255, 128, 64);
+        var codec = new BmpCodec();
+        var data = codec.Encode(frame, new BmpEncodeOptions { BitsPerPixel = bits });
+
+        Assert.Equal(bits, BitConverter.ToInt16(data, 28));
+        Assert.Equal(TestImages.ToRgb24(frame), codec.Decode(data).ToArray());
+    }
+
+    [Theory]
+    [InlineData(8, BmpCompression.Rle8)]
+    [InlineData(4, BmpCompression.Rle4)]
+    [DisplayName("BMP RLE8/RLE4 编码可往返")]
+    public void BmpRleRoundTrips(Int32 bits, BmpCompression compression)
+    {
+        var frame = TestImages.CreateSolid(5, 3, PixelFormat.Rgb24, 10, 20, 30);
+        var codec = new BmpCodec();
+        var data = codec.Encode(frame, new BmpEncodeOptions { BitsPerPixel = bits, Compression = compression });
+
+        Assert.Equal((Int32)compression, BitConverter.ToInt32(data, 30));
+        Assert.Equal(TestImages.ToRgb24(frame), codec.Decode(data).ToArray());
+    }
+
+    [Theory]
+    [InlineData(BmpCompression.Rgb)]
+    [InlineData(BmpCompression.Bitfields)]
+    [DisplayName("BMP 16 位 5-5-5 与 5-6-5 编码可解码")]
+    public void Bmp16BitRoundTrips(BmpCompression compression)
+    {
+        var frame = TestImages.CreateSolid(5, 3, PixelFormat.Rgb24, 255, 128, 64);
+        var codec = new BmpCodec();
+        var data = codec.Encode(frame, new BmpEncodeOptions { BitsPerPixel = 16, Compression = compression });
+
+        Assert.Equal(16, BitConverter.ToInt16(data, 28));
+        Assert.Equal((Int32)compression, BitConverter.ToInt32(data, 30));
+
+        var decoded = codec.Decode(data);
+        var pixels = decoded.GetPixelSpan();
+        Assert.InRange(pixels[0], 248, 255);
+        Assert.InRange(pixels[1], 120, 136);
+        Assert.InRange(pixels[2], 56, 72);
+    }
+
+    [Fact]
+    [DisplayName("BMP OS/2 12 字节头与嵌入 PNG 可往返")]
+    public void BmpOs2AndEmbeddedPngRoundTrip()
+    {
+        var frame = TestImages.CreateGradient(5, 3);
+        var codec = new BmpCodec();
+
+        var os2 = codec.Encode(frame, new BmpEncodeOptions { BitsPerPixel = 24, Os2Header = true });
+        Assert.Equal(12, BitConverter.ToInt32(os2, 14));
+        Assert.Equal(frame.ToArray(), codec.Decode(os2).ToArray());
+
+        var png = codec.Encode(frame, new BmpEncodeOptions { EmbeddedPng = true });
+        Assert.Equal(5, BitConverter.ToInt32(png, 30));
+        Assert.Equal(frame.ToArray(), codec.Decode(png).ToArray());
+    }
     #endregion
 
     #region TIFF
