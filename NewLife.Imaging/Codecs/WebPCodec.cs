@@ -680,11 +680,12 @@ public sealed partial class WebPCodec : ImageCodec, IImageFrameDecoder, IImageFr
             }
         }
 
-        // 噪声等不可预测内容上预测只会白增开销，收益不足时放弃
+        // 噪声等不可预测内容上预测只会白增开销，收益不足时放弃；两侧都按有符号幅度比较
         var plainCost = 0L;
         for (var i = 0; i < pixelCount; i++)
         {
-            plainCost += green[i] + redGreen[i] + blueGreen[i] + alpha[i];
+            plainCost += Math.Abs((Int32)unchecked((SByte)green[i])) + Math.Abs((Int32)unchecked((SByte)redGreen[i])) +
+                         Math.Abs((Int32)unchecked((SByte)blueGreen[i])) + Math.Abs((Int32)unchecked((SByte)alpha[i]));
         }
         if (totalCost * 10 >= plainCost) return null;
 
@@ -791,13 +792,8 @@ public sealed partial class WebPCodec : ImageCodec, IImageFrameDecoder, IImageFr
                AbsDiff(blueGreen[position], pb) + AbsDiff(alpha[position], pa);
     }
 
-    /// <summary>两个字节值的绝对差（0~255），不做窄类型转换以避免溢出</summary>
-    private static Int32 AbsDiff(Byte a, Byte b)
-    {
-        var diff = a - b;
-
-        return diff < 0 ? -diff : diff;
-    }
+    /// <summary>残差绝对值：残差按有符号字节解释，255 视为 -1，这样匹配 VP8L 的字节回绕语义</summary>
+    private static Int32 AbsDiff(Byte a, Byte b) => Math.Abs((Int32)unchecked((SByte)(Byte)(a - b)));
     #endregion
 
     #region Huffman 编码
@@ -876,11 +872,50 @@ public sealed partial class WebPCodec : ImageCodec, IImageFrameDecoder, IImageFr
             nodes.Add(new HuffNode { Weight = first.Weight + second.Weight, Symbols = merged });
         }
 
-        // 码长超限时退化为定长码，必要时补齐空符号以保持码表完整
+        // 码长超限：极端稀疏的长尾会把树压得超过 15 位，原先直接退化成定长码代价太大（照片上相当于每通道 7 位）。
+        // 这里按 zlib 的做法，只对码长表做溢出修正，再按频率从低到高重新分配，不再重建整棵树。
         var maxLength = 0;
         foreach (var len in lengths)
         {
             if (len > maxLength) maxLength = len;
+        }
+
+        if (maxLength > maxBits)
+        {
+            var blCount = new Int32[maxLength + 1];
+            foreach (var s in symbols) blCount[lengths[s]]++;
+
+            var overflow = 0;
+            for (var b = maxBits + 1; b <= maxLength; b++) overflow += blCount[b];
+
+            while (overflow > 0)
+            {
+                var bits = maxLength - 1;
+                while (bits > 0 && blCount[bits] == 0) bits--;
+                if (bits == 0) break;
+
+                // 一个叶子下沉一层、另一处补回两个叶子，叶子总数不变
+                blCount[bits]--;
+                blCount[bits + 1] += 2;
+                blCount[maxLength]--;
+                overflow -= 2;
+            }
+
+            var ordered = new List<Int32>(symbols);
+            ordered.Sort((a, b) => freq[a] != freq[b] ? freq[a].CompareTo(b) : a.CompareTo(b));
+
+            Array.Clear(lengths, 0, n);
+            var index = 0;
+            for (var bits = maxLength; bits >= 1 && index < ordered.Count; bits--)
+            {
+                var length = bits > maxBits ? maxBits : bits;
+                for (var k = 0; k < blCount[bits] && index < ordered.Count; k++) lengths[ordered[index++]] = length;
+            }
+
+            // 校验 Kraft 和是否恰好为 1，不满足时往下退化定长码
+            var kraft = 0L;
+            foreach (var s in symbols) kraft += 1L << (maxBits - Math.Min(lengths[s] == 0 ? maxBits : lengths[s], maxBits));
+            if (kraft != 1L << maxBits) maxLength = Int32.MaxValue;
         }
 
         if (maxLength > maxBits)
