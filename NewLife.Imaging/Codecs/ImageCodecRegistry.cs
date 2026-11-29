@@ -77,6 +77,7 @@ public sealed class ImageCodecRegistry
             Add(new IcoCodec());
             Add(new QoiCodec());
             Add(new PnmCodec());
+            Add(new TgaCodec());
         }
     }
 

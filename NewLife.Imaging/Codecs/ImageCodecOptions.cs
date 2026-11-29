@@ -203,6 +203,16 @@ public sealed class PngEncodeOptions : ImageEncodeOptions
     public Boolean Interlaced { get; init; }
 }
 
+/// <summary>TGA 编码选项</summary>
+public sealed class TgaEncodeOptions : ImageEncodeOptions
+{
+    /// <summary>是否使用 RLE 压缩，默认 true</summary>
+    public Boolean Rle { get; init; } = true;
+
+    /// <summary>是否使用左上原点，默认 true；false 时输出左下原点</summary>
+    public Boolean TopOrigin { get; init; } = true;
+}
+
 /// <summary>JPEG 编码选项</summary>
 public sealed class JpegEncodeOptions : ImageEncodeOptions
 {

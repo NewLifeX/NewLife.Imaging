@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using NewLife.Imaging;
+using NewLife.Imaging.Drawing;
 using NewLife.Imaging.Processing;
 using Xunit;
 
@@ -404,7 +405,143 @@ public class ImageProcessorTests
     }
     #endregion
 
+    #region 缩略图与背景铺平
+    [Fact]
+    [DisplayName("缩略图按最大宽高等比缩放")]
+    public void ThumbnailKeepsAspectRatio()
+    {
+        var frame = ImageFrame.Create(100, 50, PixelFormat.Rgb24);
+
+        var thumb = ImageProcessor.CreateThumbnail(frame, 40, 40);
+
+        Assert.Equal(40, thumb.Width);
+        Assert.Equal(20, thumb.Height);
+    }
+
+    [Fact]
+    [DisplayName("缩略图不放大源图")]
+    public void ThumbnailDoesNotUpscale()
+    {
+        var frame = ImageFrame.Create(10, 10, PixelFormat.Rgb24);
+
+        var thumb = ImageProcessor.CreateThumbnail(frame, 40, 40);
+
+        Assert.Equal(10, thumb.Width);
+        Assert.Equal(10, thumb.Height);
+    }
+
+    [Fact]
+    [DisplayName("缩略图可居中填充到底色画布")]
+    public void ThumbnailPadsWithBackground()
+    {
+        var frame = CreateFilled(100, 50, PixelFormat.Rgb24, 200, 100, 50);
+
+        var thumb = ImageProcessor.CreateThumbnail(frame, 40, 40, ImageResizeMode.Area, background: ImageColor.White);
+
+        Assert.Equal(40, thumb.Width);
+        Assert.Equal(40, thumb.Height);
+        Assert.Equal(PixelFormat.Rgba32, thumb.Format);
+        Assert.Equal(((Byte)255, (Byte)255, (Byte)255), ReadPixel(thumb, 0, 0));
+        Assert.Equal(((Byte)200, (Byte)100, (Byte)50), ReadPixel(thumb, 20, 20));
+    }
+
+    [Fact]
+    [DisplayName("缩略图按覆盖缩放并居中裁剪")]
+    public void ThumbnailCoversAndCrops()
+    {
+        var frame = CreateFilled(100, 50, PixelFormat.Rgb24, 10, 200, 30);
+
+        var thumb = ImageProcessor.CreateThumbnail(frame, 40, 40, ImageResizeMode.Area, fill: true);
+
+        Assert.Equal(40, thumb.Width);
+        Assert.Equal(40, thumb.Height);
+        Assert.Equal(((Byte)10, (Byte)200, (Byte)30), ReadPixel(thumb, 0, 0));
+        Assert.Equal(((Byte)10, (Byte)200, (Byte)30), ReadPixel(thumb, 39, 39));
+    }
+
+    [Fact]
+    [DisplayName("缩略图覆盖模式保持比例并居中裁剪")]
+    public void ThumbnailCoverKeepsAspectRatio()
+    {
+        // 100×50 蓝底，在源图 (40,20) 放 8×8 红块；覆盖到 40×40 后红块应落在 (12,16) 附近
+        var frame = CreateFilled(100, 50, PixelFormat.Rgb24, 0, 0, 255);
+        var pixels = frame.GetPixelSpan();
+        for (var y = 20; y < 28; y++)
+        {
+            for (var x = 40; x < 48; x++)
+            {
+                var i = y * frame.Stride + x * 3;
+                pixels[i] = 255;
+                pixels[i + 1] = 0;
+                pixels[i + 2] = 0;
+            }
+        }
+
+        var thumb = ImageProcessor.CreateThumbnail(frame, 40, 40, ImageResizeMode.NearestNeighbor, fill: true);
+
+        Assert.Equal(40, thumb.Width);
+        Assert.Equal(40, thumb.Height);
+        Assert.Equal(((Byte)255, (Byte)0, (Byte)0), ReadPixel(thumb, 12, 16));
+        Assert.Equal(((Byte)0, (Byte)0, (Byte)255), ReadPixel(thumb, 39, 0));
+    }
+
+    [Fact]
+    [DisplayName("缩略图拒绝非法尺寸")]
+    public void ThumbnailRejectsInvalidArguments()
+    {
+        var frame = ImageFrame.Create(4, 4, PixelFormat.Rgb24);
+
+        Assert.Throws<ArgumentNullException>(() => ImageProcessor.CreateThumbnail(null, 4, 4));
+        Assert.Throws<ArgumentOutOfRangeException>(() => ImageProcessor.CreateThumbnail(frame, 0, 4));
+        Assert.Throws<ArgumentOutOfRangeException>(() => ImageProcessor.CreateThumbnail(frame, 4, -1));
+    }
+
+    [Fact]
+    [DisplayName("背景铺平按 Source Over 合成半透明像素")]
+    public void FlattenBlendsSemiTransparentPixel()
+    {
+        var frame = ImageFrame.Create(1, 1, PixelFormat.Rgba32);
+        frame.Data.Span[0] = 255;
+        frame.Data.Span[1] = 0;
+        frame.Data.Span[2] = 0;
+        frame.Data.Span[3] = 128;
+
+        var flat = ImageProcessor.Flatten(frame);
+
+        Assert.Equal(PixelFormat.Rgba32, flat.Format);
+        Assert.Equal(new Byte[] { 255, 127, 127, 255 }, flat.Data.ToArray());
+    }
+
+    [Fact]
+    [DisplayName("背景铺平保留不透明像素并拒绝空帧")]
+    public void FlattenKeepsOpaqueAndRejectsNull()
+    {
+        var frame = CreateFilled(2, 1, PixelFormat.Rgba32, 12, 34, 56);
+
+        var flat = ImageProcessor.Flatten(frame, ImageColor.Black);
+
+        Assert.Equal(new Byte[] { 12, 34, 56, 255, 12, 34, 56, 255 }, flat.Data.ToArray());
+        Assert.Throws<ArgumentNullException>(() => ImageProcessor.Flatten(null));
+    }
+    #endregion
+
     #region 辅助
+    private static ImageFrame CreateFilled(Int32 width, Int32 height, PixelFormat format, Byte r, Byte g, Byte b)
+    {
+        var frame = ImageFrame.Create(width, height, format);
+        var pixels = frame.GetPixelSpan();
+        var bytes = format.GetBytesPerPixel();
+        for (var i = 0; i < pixels.Length; i += bytes)
+        {
+            pixels[i] = r;
+            if (bytes > 1) pixels[i + 1] = g;
+            if (bytes > 2) pixels[i + 2] = b;
+            if (bytes > 3) pixels[i + 3] = 255;
+        }
+
+        return frame;
+    }
+
     private static ImageFrame CreateQuadrants()
     {
         var frame = ImageFrame.Create(2, 2, PixelFormat.Rgb24);
