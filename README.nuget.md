@@ -100,7 +100,7 @@ Implemented today: canvas clearing and filling, Bresenham lines, rectangles, ant
 | Basic shapes | Lines, rectangles, circles, ellipses and polygons drawn directly on a frame |
 | Anti-aliasing | Coverage-based blending for lines, polygon edges and filled paths |
 | Bitmap text | Built-in 8x8 ASCII bitmap font with scaling (for example 8x16 output) and foreground/background colors |
-| Glyph sources | Pluggable `IGlyphSource` coverage glyphs, built-in math symbols and 347 common Chinese bitmap glyphs |
+| Glyph sources | Pluggable `IGlyphSource` coverage glyphs, built-in math symbols and 347 common Chinese bitmap glyphs, plus pure managed TrueType (TTF) rasterization |
 | Text effects | Per-glyph rotation, shear and wave distortion for captcha and watermark use |
 | Image composition | Blit, scaled draw, alpha blend and opaque overwrite |
 | Captcha images | Random code with noise lines, curves and dots, ready for admin login pages |
