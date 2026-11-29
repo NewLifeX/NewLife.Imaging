@@ -94,6 +94,11 @@ internal static class JpegDecoder
                     ParseSof(state, payload, true);
                     break;
 
+                case 0xC3:
+                    state.Lossless = true;
+                    ParseSof(state, payload, false);
+                    break;
+
                 case 0xC4:
                     ParseDht(state, payload);
                     break;
@@ -115,7 +120,9 @@ internal static class JpegDecoder
                     var scan = ParseSos(state, payload);
                     var entropyStart = position + length;
                     var entropyEnd = FindNextMarker(data, entropyStart);
-                    if (state.Progressive)
+                    if (state.Lossless)
+                        DecodeLosslessScan(state, data, entropyStart, entropyEnd, scan);
+                    else if (state.Progressive)
                         DecodeProgressiveScan(state, data, entropyStart, entropyEnd, scan, progress);
                     else
                         DecodeScan(state, data, entropyStart, entropyEnd, scan, progress);
@@ -443,7 +450,11 @@ internal static class JpegDecoder
         var height = ReadU16(payload, 1);
         var width = ReadU16(payload, 3);
         var count = payload[5];
-        if (precision != 8) throw new NotSupportedException($"JPEG precision {precision} is not supported.");
+        if (state.Lossless)
+        {
+            if (precision is < 2 or > 16) throw new NotSupportedException($"Lossless JPEG precision {precision} is not supported.");
+        }
+        else if (precision != 8) throw new NotSupportedException($"JPEG precision {precision} is not supported.");
         if (width <= 0 || height <= 0) throw new InvalidDataException("The JPEG dimensions are invalid.");
         if (count is not (1 or 3 or 4)) throw new NotSupportedException($"JPEG with {count} components is not supported.");
 
@@ -561,8 +572,12 @@ internal static class JpegDecoder
         var ss = payload[position++];
         var se = payload[position++];
         var ahAl = payload[position++];
-        if (!state.Progressive && (ss != 0 || se != 63 || ahAl != 0)) throw new InvalidDataException("Invalid sequential JPEG scan parameters.");
-        if (state.Progressive && (ss > se || se > 63 || (ahAl >> 4) > 13 || (ahAl & 15) > 13)) throw new InvalidDataException("Invalid progressive JPEG scan parameters.");
+        if (state.Lossless)
+        {
+            if (se != 0 || (ahAl >> 4) != 0 || ss is < 1 or > 7 || (ahAl & 15) > 15) throw new InvalidDataException("Invalid lossless JPEG scan parameters.");
+        }
+        else if (!state.Progressive && (ss != 0 || se != 63 || ahAl != 0)) throw new InvalidDataException("Invalid sequential JPEG scan parameters.");
+        else if (state.Progressive && (ss > se || se > 63 || (ahAl >> 4) > 13 || (ahAl & 15) > 13)) throw new InvalidDataException("Invalid progressive JPEG scan parameters.");
 
         state.ScanSs = ss;
         state.ScanSe = se;
@@ -595,6 +610,66 @@ internal static class JpegDecoder
         }
 
         return data.Length;
+    }
+
+    private static void DecodeLosslessScan(JpegState state, ReadOnlySpan<Byte> data, Int32 start, Int32 end, JpegScanComponent[] scan)
+    {
+        if (scan.Length != 1) throw new NotSupportedException("Interleaved lossless JPEG scans are not supported.");
+
+        var item = scan[0];
+        var component = item.Component;
+        var table = state.DcTables[item.DcTableId] ?? throw new InvalidDataException("The lossless JPEG scan references a missing DC table.");
+        var width = component.PlaneWidth;
+        var height = component.PlaneHeight;
+        var samples = new Int32[width * height];
+        var precision = state.Precision;
+        var max = (1 << precision) - 1;
+        var predictor = state.ScanSs;
+        var pointTransform = state.ScanAl;
+        var initial = 1 << (precision - pointTransform - 1);
+
+        var reader = new JpegBitReader(data, start, end);
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                var category = table.Decode(ref reader);
+                if (category > 16) throw new InvalidDataException("The lossless JPEG difference category is invalid.");
+
+                var prediction = x == 0 && y == 0
+                    ? initial
+                    : PredictLossless(samples, width, x, y, predictor, 0);
+                var value = (prediction + reader.ReceiveExtend(category)) & max;
+                samples[y * width + x] = value;
+            }
+        }
+
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                var value = samples[y * width + x];
+                component.Plane[y * component.PlaneWidth + x] = (Byte)((value << pointTransform) * 255 / max);
+            }
+        }
+    }
+
+    private static Int32 PredictLossless(Int32[] samples, Int32 stride, Int32 x, Int32 y, Int32 predictor, Int32 fallback)
+    {
+        var ra = x > 0 ? samples[y * stride + x - 1] : fallback;
+        var rb = y > 0 ? samples[(y - 1) * stride + x] : fallback;
+        var rc = x > 0 && y > 0 ? samples[(y - 1) * stride + x - 1] : fallback;
+        return predictor switch
+        {
+            1 => ra,
+            2 => rb,
+            3 => rc,
+            4 => ra + rb - rc,
+            5 => ra + ((rb - rc) >> 1),
+            6 => rb + ((ra - rc) >> 1),
+            7 => (ra + rb) >> 1,
+            _ => throw new InvalidDataException($"The lossless JPEG predictor {predictor} is invalid."),
+        };
     }
 
     private static void DecodeScan(JpegState state, ReadOnlySpan<Byte> data, Int32 start, Int32 end, JpegScanComponent[] scan, IProgress<ImageProgress> progress)
@@ -1512,6 +1587,7 @@ internal static class JpegDecoder
         public Int32 MaxV = 1;
         public Int32 RestartInterval;
         public Boolean Progressive;
+        public Boolean Lossless;
         public Int32 ScanSs;
         public Int32 ScanSe;
         public Int32 ScanAh;

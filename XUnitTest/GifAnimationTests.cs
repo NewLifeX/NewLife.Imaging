@@ -113,6 +113,43 @@ public class GifAnimationTests
     }
 
     [Fact]
+    [DisplayName("GIF 写入透明色与局部帧偏移")]
+    public void FrameWriterWritesTransparencyAndOffset()
+    {
+        var codec = new GifCodec();
+        var buffer = new System.Buffers.ArrayBufferWriter<Byte>();
+        var source = ImageFrame.Create(4, 4, PixelFormat.Rgba32);
+        for (var y = 0; y < 4; y++)
+        {
+            var row = source.GetRowSpan(y);
+            for (var x = 0; x < 4; x++)
+            {
+                var offset = x * 4;
+                row[offset] = 255;
+                row[offset + 1] = 0;
+                row[offset + 2] = 0;
+                row[offset + 3] = (Byte)(x < 2 ? 0 : 255);
+            }
+        }
+
+        using (var writer = codec.CreateWriter(buffer, new GifEncodeOptions { LoopCount = 0 }))
+        {
+            writer.BeginFrame(4, 4, PixelFormat.Rgba32, new ImageFrameEncodeOptions { X = 1, Y = 0 });
+            writer.WriteRows(source.GetPixelSpan(), 4);
+            writer.CommitFrame();
+            writer.Commit();
+        }
+
+        var frames = GifDecoder.DecodeFrames(buffer.WrittenSpan.ToArray());
+        var frame = Assert.Single(frames);
+        var pixels = frame.GetPixelSpan();
+        Assert.Equal(0, pixels[(0 * frame.Width + 1) * 4 + 3]);
+        Assert.Equal(255, pixels[(0 * frame.Width + 3) * 4 + 3]);
+        Assert.True(pixels[(0 * frame.Width + 3) * 4] > 200);
+        Assert.Equal(0, pixels[3]);
+    }
+
+    [Fact]
     [DisplayName("EncodeAnimation_以NETSCAPE标识开头")]
     public void EncodeAnimation_ContainsNetscapeLoop()
     {

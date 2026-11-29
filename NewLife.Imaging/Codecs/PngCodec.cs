@@ -117,7 +117,7 @@ public sealed partial class PngCodec : ImageCodec, IImageFrameDecoder, IImageFra
         {
             if (png.Interlaced) throw new NotSupportedException("Indexed PNG cannot be interlaced.");
 
-            PngEncoder.EncodeIndexed(frame, writer, metadata, png.Colors, GetCompressionLevel(options));
+            PngEncoder.EncodeIndexed(frame, writer, metadata, png.Colors, GetCompressionLevel(options), png.Dither);
 
             return;
         }

@@ -31,10 +31,13 @@ internal static class GifEncoder
         var row = pool.Rent(width * 3);
         try
         {
-            var (palette, colorCount) = Quantize(source, row, indices, pixelCount, maxColors);
+            var transparent = options is GifEncodeOptions { Transparent: true } && HasTransparency(source);
+            var (palette, colorCount) = Quantize(source, row, indices, pixelCount, transparent ? Math.Max(1, maxColors - 1) : maxColors);
+            var transparentIndex = transparent ? AddTransparentColor(ref palette, ref colorCount, source, indices) : -1;
 
             WriteHeader(writer, width, height, palette, colorCount);
-            WriteFrame(writer, new ReadOnlySpan<Byte>(indices, 0, pixelCount), width, height, colorCount, options is GifEncodeOptions gif && gif.Interlaced);
+            if (transparentIndex >= 0) WriteControlExtension(writer, 0, GifDisposalMethod.Keep, transparentIndex);
+            WriteFrame(writer, new ReadOnlySpan<Byte>(indices, 0, pixelCount), width, height, colorCount, options is GifEncodeOptions gif && gif.Interlaced, 0, 0);
             writer.WriteByteValue(0x3B); // 文件结束符
         }
         finally
@@ -52,7 +55,7 @@ internal static class GifEncoder
     /// <param name="interlaced">是否输出隔行帧</param>
     /// <param name="maxColors">调色板颜色上限</param>
     /// <param name="dither">是否启用误差扩散抖动</param>
-    public static void EncodeAnimation(IReadOnlyList<ImageFrame> frames, IReadOnlyList<Int32> delays, Int32 loopCount, IBufferWriter<Byte> writer, Boolean interlaced = false, Int32 maxColors = 256, Boolean dither = false, IReadOnlyList<GifDisposalMethod>? disposals = null)
+    public static void EncodeAnimation(IReadOnlyList<ImageFrame> frames, IReadOnlyList<Int32> delays, Int32 loopCount, IBufferWriter<Byte> writer, Boolean interlaced = false, Int32 maxColors = 256, Boolean dither = false, IReadOnlyList<GifDisposalMethod>? disposals = null, IReadOnlyList<(Int32 X, Int32 Y)>? offsets = null, Boolean transparent = true)
     {
         if (frames == null) throw new ArgumentNullException(nameof(frames));
         if (delays == null) throw new ArgumentNullException(nameof(delays));
@@ -60,6 +63,7 @@ internal static class GifEncoder
         if (frames.Count == 0) throw new ArgumentException("At least one frame is required", nameof(frames));
         if (delays.Count != frames.Count) throw new ArgumentException("Delays must match frames", nameof(delays));
         if (disposals != null && disposals.Count != frames.Count) throw new ArgumentException("Disposals must match frames", nameof(disposals));
+        if (offsets != null && offsets.Count != frames.Count) throw new ArgumentException("Offsets must match frames", nameof(offsets));
         if (loopCount < 0) throw new ArgumentOutOfRangeException(nameof(loopCount), loopCount, "Loop count must not be negative");
 
         var width = frames[0].Width;
@@ -85,9 +89,12 @@ internal static class GifEncoder
             for (var i = 0; i < frames.Count; i++)
             {
                 var frame = dither ? ImageProcessor.Quantize(frames[i], maxColors, true) : frames[i];
-                var (palette, colorCount) = Quantize(frame, row, indices, pixelCount, maxColors);
-                WriteControlExtension(writer, Math.Max(0, delays[i] / 10), disposals?[i] ?? GifDisposalMethod.Keep);
-                WriteFrameWithPalette(writer, new ReadOnlySpan<Byte>(indices, 0, pixelCount), width, height, colorCount, palette, interlaced);
+                var useTransparent = transparent && HasTransparency(frame);
+                var (palette, colorCount) = Quantize(frame, row, indices, pixelCount, useTransparent ? Math.Max(1, maxColors - 1) : maxColors);
+                var transparentIndex = useTransparent ? AddTransparentColor(ref palette, ref colorCount, frame, indices) : -1;
+                var (x, y) = offsets?[i] ?? (0, 0);
+                WriteControlExtension(writer, Math.Max(0, delays[i] / 10), disposals?[i] ?? GifDisposalMethod.Keep, transparentIndex);
+                WriteFrameWithPalette(writer, new ReadOnlySpan<Byte>(indices, 0, pixelCount), width, height, colorCount, palette, interlaced, x, y);
             }
         }
         finally
@@ -122,12 +129,12 @@ internal static class GifEncoder
         writer.Advance(13 + palette.Length);
     }
 
-    private static void WriteFrame(IBufferWriter<Byte> writer, ReadOnlySpan<Byte> indices, Int32 width, Int32 height, Int32 colorCount, Boolean interlaced)
+    private static void WriteFrame(IBufferWriter<Byte> writer, ReadOnlySpan<Byte> indices, Int32 width, Int32 height, Int32 colorCount, Boolean interlaced, Int32 x, Int32 y)
     {
         var span = writer.GetSpan(10);
         span[0] = 0x2C; // 图像描述符
-        span[1] = 0; span[2] = 0;   // 左边界
-        span[3] = 0; span[4] = 0;   // 上边界
+        span[1] = (Byte)(x & 0xFF); span[2] = (Byte)((x >> 8) & 0xFF);   // 左边界
+        span[3] = (Byte)(y & 0xFF); span[4] = (Byte)((y >> 8) & 0xFF);   // 上边界
         span[5] = (Byte)(width & 0xFF);
         span[6] = (Byte)((width >> 8) & 0xFF);
         span[7] = (Byte)(height & 0xFF);
@@ -175,6 +182,58 @@ internal static class GifEncoder
         if (maxColors >= 256 && TryBuildExactPalette(frame, row, indices, out var palette, out var colorCount)) return (palette, colorCount);
 
         return QuantizeMedianCut(frame, row, indices, pixelCount, maxColors);
+    }
+
+    /// <summary>检查帧是否包含 Alpha 小于 128 的透明像素</summary>
+    private static Boolean HasTransparency(ImageFrame frame)
+    {
+        var bytes = frame.Format.GetBytesPerPixel();
+        if (bytes != 4 && bytes != 8 && bytes != 16) return false;
+
+        var pixels = frame.GetPixelSpan();
+        for (var y = 0; y < frame.Height; y++)
+        {
+            var offset = y * frame.Stride;
+            for (var x = 0; x < frame.Width; x++)
+            {
+                ImagePixels.Read(pixels, offset + x * bytes, frame.Format, out _, out _, out _, out var a);
+                if (a < 128) return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>在调色板末尾追加透明索引，并把透明像素改写成该索引</summary>
+    private static Int32 AddTransparentColor(ref Byte[] palette, ref Int32 colorCount, ImageFrame frame, Byte[] indices)
+    {
+        var index = colorCount < 256 ? colorCount : 255;
+        var entries = palette.Length / 3;
+        if (index >= entries)
+        {
+            var size = 1;
+            while (size <= index) size <<= 1;
+            Array.Resize(ref palette, size * 3);
+        }
+
+        palette[index * 3] = 0;
+        palette[index * 3 + 1] = 0;
+        palette[index * 3 + 2] = 0;
+        if (colorCount <= index) colorCount = index + 1;
+
+        var bytes = frame.Format.GetBytesPerPixel();
+        var pixels = frame.GetPixelSpan();
+        for (var y = 0; y < frame.Height; y++)
+        {
+            var offset = y * frame.Stride;
+            for (var x = 0; x < frame.Width; x++)
+            {
+                ImagePixels.Read(pixels, offset + x * bytes, frame.Format, out _, out _, out _, out var a);
+                if (a < 128) indices[y * frame.Width + x] = (Byte)index;
+            }
+        }
+
+        return index;
     }
 
     /// <summary>颜色数不超过 256 时直接使用精确调色板，避免量化误差</summary>
@@ -658,30 +717,30 @@ internal static class GifEncoder
     }
 
     /// <summary>写入图形控制扩展（处置方式 1，无透明色）</summary>
-    private static void WriteControlExtension(IBufferWriter<Byte> writer, Int32 delay, GifDisposalMethod disposal)
+    private static void WriteControlExtension(IBufferWriter<Byte> writer, Int32 delay, GifDisposalMethod disposal, Int32 transparentIndex = -1)
     {
         var span = writer.GetSpan(8);
         span[0] = 0x21;
         span[1] = 0xF9;
         span[2] = 4;
-        span[3] = (Byte)((Int32)disposal << 2);
+        span[3] = (Byte)(((Int32)disposal << 2) | (transparentIndex >= 0 ? 1 : 0));
         span[4] = (Byte)(delay & 0xFF);
         span[5] = (Byte)((delay >> 8) & 0xFF);
-        span[6] = 0;        // 透明色索引
+        span[6] = (Byte)(transparentIndex >= 0 ? transparentIndex : 0);        // 透明色索引
         span[7] = 0;        // 块结束
         writer.Advance(8);
     }
 
     /// <summary>写入带局部调色板的图像帧</summary>
-    private static void WriteFrameWithPalette(IBufferWriter<Byte> writer, ReadOnlySpan<Byte> indices, Int32 width, Int32 height, Int32 colorCount, Byte[] palette, Boolean interlaced)
+    private static void WriteFrameWithPalette(IBufferWriter<Byte> writer, ReadOnlySpan<Byte> indices, Int32 width, Int32 height, Int32 colorCount, Byte[] palette, Boolean interlaced, Int32 x, Int32 y)
     {
         var bits = 1;
         while ((1 << bits) < colorCount) bits++;
 
         var span = writer.GetSpan(10 + palette.Length);
         span[0] = 0x2C;     // 图像描述符
-        span[1] = 0; span[2] = 0;
-        span[3] = 0; span[4] = 0;
+        span[1] = (Byte)(x & 0xFF); span[2] = (Byte)((x >> 8) & 0xFF);
+        span[3] = (Byte)(y & 0xFF); span[4] = (Byte)((y >> 8) & 0xFF);
         span[5] = (Byte)(width & 0xFF);
         span[6] = (Byte)((width >> 8) & 0xFF);
         span[7] = (Byte)(height & 0xFF);

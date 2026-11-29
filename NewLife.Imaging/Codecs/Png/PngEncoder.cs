@@ -172,7 +172,18 @@ internal static class PngEncoder
     /// <param name="colors">调色板最多颜色数</param>
     /// <param name="compressionLevel">Deflate 压缩级别</param>
     /// <remarks>半透明像素统一按二值透明处理：Alpha 小于 128 的像素写入预留的透明索引，其余不透明。</remarks>
-    public static void EncodeIndexed(ImageFrame frame, IBufferWriter<Byte> writer, ImageMetadata metadata, Int32 colors, CompressionLevel compressionLevel)
+    public static void EncodeIndexed(ImageFrame frame, IBufferWriter<Byte> writer, ImageMetadata metadata, Int32 colors, CompressionLevel compressionLevel) =>
+        EncodeIndexed(frame, writer, metadata, colors, compressionLevel, false);
+
+    /// <summary>编码索引调色板 PNG（颜色类型 3），按颜色数选择 1/2/4/8 位并写入 tRNS 透明色</summary>
+    /// <param name="frame">图像帧</param>
+    /// <param name="writer">目标写入器</param>
+    /// <param name="metadata">元数据</param>
+    /// <param name="colors">调色板最多颜色数</param>
+    /// <param name="compressionLevel">Deflate 压缩级别</param>
+    /// <param name="dither">是否启用 Floyd–Steinberg 误差扩散抖动</param>
+    /// <remarks>半透明像素统一按二值透明处理：Alpha 小于 128 的像素写入预留的透明索引，其余不透明。</remarks>
+    public static void EncodeIndexed(ImageFrame frame, IBufferWriter<Byte> writer, ImageMetadata metadata, Int32 colors, CompressionLevel compressionLevel, Boolean dither)
     {
         if (frame == null) throw new ArgumentNullException(nameof(frame));
         if (writer == null) throw new ArgumentNullException(nameof(writer));
@@ -186,6 +197,7 @@ internal static class PngEncoder
         var source = frame.Format is PixelFormat.Gray8 or PixelFormat.Rgb24 or PixelFormat.Bgr24 or PixelFormat.Rgba32 or PixelFormat.Bgra32
             ? frame
             : ImageProcessor.Convert(frame, PixelFormat.Rgba32);
+        if (dither) source = ImageProcessor.Quantize(source, colors, true);
         var hasAlpha = source.Format is PixelFormat.Rgba32 or PixelFormat.Bgra32 && HasAlpha(source, 128);
 
         var palette = ImageProcessor.BuildPalette(source, hasAlpha && colors > 1 ? colors - 1 : colors);

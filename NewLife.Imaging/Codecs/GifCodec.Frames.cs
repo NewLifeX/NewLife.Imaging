@@ -153,9 +153,12 @@ public sealed partial class GifCodec : IImageFrameDecoder, IImageFrameEncoder
         private readonly List<ImageFrame> _frames = [];
         private readonly List<Int32> _delays = [];
         private readonly List<GifDisposalMethod> _disposals = [];
+        private readonly List<(Int32 X, Int32 Y)> _offsets = [];
         private ImageFrame _current;
         private Int32 _row;
         private Int32 _delay;
+        private Int32 _x;
+        private Int32 _y;
         private GifDisposalMethod _disposal;
         private Boolean _committed;
 
@@ -179,6 +182,8 @@ public sealed partial class GifCodec : IImageFrameDecoder, IImageFrameEncoder
             _row = 0;
             _delay = options?.Duration is { } duration ? (Int32)Math.Max(0, duration.TotalMilliseconds) : 100;
             _disposal = options?.Disposal ?? GifDisposalMethod.Keep;
+            _x = options?.X ?? 0;
+            _y = options?.Y ?? 0;
         }
 
         public void WriteRows(ReadOnlySpan<Byte> rows, Int32 rowCount, Int32 stride = 0)
@@ -208,8 +213,11 @@ public sealed partial class GifCodec : IImageFrameDecoder, IImageFrameEncoder
             _frames.Add(_current);
             _delays.Add(_delay);
             _disposals.Add(_disposal);
+            _offsets.Add((_x, _y));
             _current = null;
             _row = 0;
+            _x = 0;
+            _y = 0;
         }
 
         public void Commit()
@@ -220,7 +228,7 @@ public sealed partial class GifCodec : IImageFrameDecoder, IImageFrameEncoder
 
             var loopCount = _options is GifEncodeOptions gif ? gif.LoopCount : 0;
             var maxColors = GetMaxColors(_options);
-            GifEncoder.EncodeAnimation(_frames, _delays, loopCount, _writer, _options is GifEncodeOptions animated && animated.Interlaced, maxColors, _options is GifEncodeOptions { Dither: true }, _disposals);
+            GifEncoder.EncodeAnimation(_frames, _delays, loopCount, _writer, _options is GifEncodeOptions animated && animated.Interlaced, maxColors, _options is GifEncodeOptions { Dither: true }, _disposals, _offsets, _options is not GifEncodeOptions gifOptions || gifOptions.Transparent);
             _committed = true;
         }
 
@@ -229,6 +237,7 @@ public sealed partial class GifCodec : IImageFrameDecoder, IImageFrameEncoder
             _frames.Clear();
             _delays.Clear();
             _disposals.Clear();
+            _offsets.Clear();
             _current = null;
         }
     }

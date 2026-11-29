@@ -208,6 +208,9 @@ public sealed class PngEncodeOptions : ImageEncodeOptions
 
     /// <summary>索引调色板最多颜色数，默认 256</summary>
     public Int32 Colors { get; init; } = 256;
+
+    /// <summary>索引调色板是否启用 Floyd–Steinberg 误差扩散抖动，默认 false</summary>
+    public Boolean Dither { get; init; }
 }
 
 /// <summary>TGA 编码选项</summary>
@@ -403,6 +406,9 @@ public sealed class GifEncodeOptions : ImageEncodeOptions
 
     /// <summary>是否输出隔行 GIF</summary>
     public Boolean Interlaced { get; init; }
+
+    /// <summary>是否把 Alpha 小于 128 的像素写为透明色，默认 true</summary>
+    public Boolean Transparent { get; init; } = true;
 }
 
 /// <summary>WebP 编码选项</summary>

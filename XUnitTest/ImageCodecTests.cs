@@ -27,6 +27,20 @@ public class ImageCodecTests
     }
 
     [Fact]
+    [DisplayName("PNG 索引调色板支持抖动")]
+    public void PngIndexedDitherRoundTrips()
+    {
+        var frame = CreateGradient(16, 16);
+        var codec = new PngCodec();
+        var data = codec.Encode(frame, new PngEncodeOptions { Indexed = true, Colors = 8, Dither = true });
+        var decoded = codec.Decode(data);
+
+        Assert.Equal(16, decoded.Width);
+        Assert.Equal(16, decoded.Height);
+        Assert.Equal(PixelFormat.Rgb24, decoded.Format);
+    }
+
+    [Fact]
     [DisplayName("JPEG 编码输出 SOI 与 EOI 标记")]
     public void JpegEncodeHasMarkers()
     {
