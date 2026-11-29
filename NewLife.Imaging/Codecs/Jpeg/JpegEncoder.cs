@@ -305,6 +305,76 @@ internal static class JpegEncoder
 
     /// <summary>把一行 24 位 RGB 转成亮度平面的一段；亮度权重之和为 65536，结果必然落在 0~255，无需钳制</summary>
 #if NET8_0_OR_GREATER
+    private static readonly Vector256<Byte> _chromaExpandMask = Vector256.Create(
+        (Byte)0, 1, 2, 0x80, 3, 4, 5, 0x80, 6, 7, 8, 0x80, 9, 10, 11, 0x80,
+        (Byte)0, 1, 2, 0x80, 3, 4, 5, 0x80, 6, 7, 8, 0x80, 9, 10, 11, 0x80);
+    private static readonly Vector256<Int32> _chromaChannel = Vector256.Create(0xFF);
+    private static readonly Vector256<Int32> _chromaRound = Vector256.Create(2);
+    private static readonly Vector256<Int32> _chromaBias = Vector256.Create(8421376);
+    private static readonly Vector256<Int32> _chromaCbR = Vector256.Create(-11059);
+    private static readonly Vector256<Int32> _chromaCbG = Vector256.Create(-21709);
+    private static readonly Vector256<Int32> _chromaCbB = Vector256.Create(32768);
+    private static readonly Vector256<Int32> _chromaCrR = Vector256.Create(32768);
+    private static readonly Vector256<Int32> _chromaCrG = Vector256.Create(-27439);
+    private static readonly Vector256<Int32> _chromaCrB = Vector256.Create(-5329);
+    private static readonly Vector256<Int32> _chromaUpper = Vector256.Create(255);
+
+    /// <summary>一次处理 4 个色度像素：两行各 8 个源像素按 2×2 求平均后转 Cb/Cr</summary>
+    /// <param name="row">当前行 24 位 RGB</param>
+    /// <param name="next">下一行 24 位 RGB</param>
+    /// <param name="byteOffset">本轮起始字节偏移（4 个色度像素等于 8 个源像素）</param>
+    /// <param name="cbWord">输出 4 字节 Cb</param>
+    /// <param name="crWord">输出 4 字节 Cr</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
+    private static void ConvertChroma4(ref Byte row, ref Byte next, Int32 byteOffset, out UInt32 cbWord, out UInt32 crWord)
+    {
+        LoadRgb8(ref row, byteOffset, out var r0, out var g0, out var b0);
+        LoadRgb8(ref next, byteOffset, out var r1, out var g1, out var b1);
+
+        // 先纵向合并两行、再横向合并相邻像素，等价于逐通道四值求和后 >>2
+        var r = Vector256.ShiftRightArithmetic(PairSum(r0 + r1) + _chromaRound, 2);
+        var g = Vector256.ShiftRightArithmetic(PairSum(g0 + g1) + _chromaRound, 2);
+        var b = Vector256.ShiftRightArithmetic(PairSum(b0 + b1) + _chromaRound, 2);
+
+        var cb = Vector256.ShiftRightArithmetic(r * _chromaCbR + g * _chromaCbG + b * _chromaCbB + _chromaBias, 16);
+        var cr = Vector256.ShiftRightArithmetic(r * _chromaCrR + g * _chromaCrG + b * _chromaCrB + _chromaBias, 16);
+        cb = Vector256.Min(Vector256.Max(cb, Vector256<Int32>.Zero), _chromaUpper);
+        cr = Vector256.Min(Vector256.Max(cr, Vector256<Int32>.Zero), _chromaUpper);
+
+        // 4 个 Cb 与 4 个 Cr 各自收窄成 4 字节，落在同一个向量的低 4 与 8~11 字节
+        var zeros = Vector128<Int32>.Zero;
+        var cb16 = Vector128.Narrow(cb.GetLower(), zeros);
+        var cr16 = Vector128.Narrow(cr.GetLower(), zeros);
+        var bytes = Vector128.Narrow(cb16.AsUInt16(), cr16.AsUInt16());
+        cbWord = bytes.AsUInt32().GetElement(0);
+        crWord = bytes.AsUInt32().GetElement(2);
+    }
+
+    /// <summary>装载 8 个 24 位 RGB 像素并拆成三路 32 位通道</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void LoadRgb8(ref Byte source, Int32 byteOffset, out Vector256<Int32> r, out Vector256<Int32> g, out Vector256<Int32> b)
+    {
+        var low = Vector128.LoadUnsafe(ref source, (nuint)byteOffset);
+        var high = Vector128.LoadUnsafe(ref source, (nuint)(byteOffset + 12));
+        var packed = Avx2.Shuffle(Vector256.Create(low, high), _chromaExpandMask).AsInt32();
+        r = packed & _chromaChannel;
+        g = Vector256.ShiftRightLogical(packed, 8) & _chromaChannel;
+        b = Vector256.ShiftRightLogical(packed, 16) & _chromaChannel;
+    }
+
+    /// <summary>把 8 个 32 位通道按相邻成对求和，结果落在低 4 个 32 位槽位</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<Int32> PairSum(Vector256<Int32> value)
+    {
+        var sums = Avx2.HorizontalAdd(value, value);
+
+        // 每个 64 位单元已经装着相邻两像素之和，取第 0、2 个单元即得前 4 组
+        return Avx2.Permute4x64(sums.AsInt64(), 0x08).AsInt32();
+    }
+#endif
+
+    /// <summary>把一行 24 位 RGB 转成亮度平面的一段；亮度权重之和为 65536，结果必然落在 0~255，无需钳制</summary>
+#if NET8_0_OR_GREATER
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
 #endif
     private static void ConvertLumaRow(Byte[] source, Byte[] target, Int32 offset, Int32 width)
@@ -364,7 +434,22 @@ internal static class JpegEncoder
                 // 色度：2×2 块先平均 RGB 再转换，等效于转换后平均（差不超过 1 级），省掉全分辨率色度平面
                 var nextRow = hasNext ? row2 : row;
                 var cOffset = (y >> 1) * chromaWidth;
-                for (var cx = 0; cx < chromaWidth; cx++)
+                var cx = 0;
+#if NET8_0_OR_GREATER
+                if (Avx2.IsSupported)
+                {
+                    ref var rowRef = ref MemoryMarshal.GetReference(row.AsSpan());
+                    ref var nextRef = ref MemoryMarshal.GetReference(nextRow.AsSpan());
+                    // 一次处理 4 个色度像素（8 个源像素），要求这 8 个像素都在水平成对范围内
+                    for (; cx + 4 <= chromaWidth && (cx + 3) * 2 + 1 < width; cx += 4)
+                    {
+                        ConvertChroma4(ref rowRef, ref nextRef, cx * 6, out var cbWord, out var crWord);
+                        Unsafe.WriteUnaligned(ref cbPlane[cOffset + cx], cbWord);
+                        Unsafe.WriteUnaligned(ref crPlane[cOffset + cx], crWord);
+                    }
+                }
+#endif
+                for (; cx < chromaWidth; cx++)
                 {
                     var x0 = cx * 2;
                     var x1 = Math.Min(x0 + 1, width - 1);
