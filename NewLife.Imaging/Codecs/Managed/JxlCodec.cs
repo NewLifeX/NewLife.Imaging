@@ -77,15 +77,10 @@ public sealed class JpegXlCodec : ImageCodec
         if (data.IsEmpty) throw new ArgumentException("Image data is empty", nameof(data));
 
         var target = options?.Format ?? PixelFormat.Rgba32;
-        var peachFormat = ToPeachFormat(target);
         PeachImage.Image source;
         try
         {
-            source = PeachImage.Image.Load(data.Span, new PeachImage.DecoderOptions
-            {
-                TargetPixelFormat = peachFormat,
-                MaxPixels = options?.MaxPixels > 0 ? options.MaxPixels : null,
-            });
+            source = Load(data, target, options);
         }
         catch (InvalidDataException)
         {
@@ -162,6 +157,28 @@ public sealed class JpegXlCodec : ImageCodec
     #endregion
 
     #region 辅助
+    private static PeachImage.Image Load(ReadOnlyMemory<Byte> data, PixelFormat target, ImageDecodeOptions options)
+    {
+        var format = ToPeachFormat(target);
+        try
+        {
+            return PeachImage.Image.Load(data.Span, new PeachImage.DecoderOptions
+            {
+                TargetPixelFormat = format,
+                MaxPixels = options?.MaxPixels > 0 ? options.MaxPixels : null,
+            });
+        }
+        catch (Exception) when (target is PixelFormat.Rgba64 or PixelFormat.RgbaFloat32)
+        {
+            // 无 Alpha 源无法直接转 RGBA64/浮点，先解到 RGB 宽格式，再由 ApplyOptions 补 Alpha
+            return PeachImage.Image.Load(data.Span, new PeachImage.DecoderOptions
+            {
+                TargetPixelFormat = target is PixelFormat.RgbaFloat32 ? PeachImage.PixelFormat.RgbF32 : PeachImage.PixelFormat.Rgb48,
+                MaxPixels = options?.MaxPixels > 0 ? options.MaxPixels : null,
+            });
+        }
+    }
+
     private static PeachImage.PixelFormat ToPeachFormat(PixelFormat format) => format switch
     {
         PixelFormat.Gray8 => PeachImage.PixelFormat.Gray8,

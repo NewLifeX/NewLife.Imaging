@@ -256,6 +256,54 @@ public class ManagedCodecTests
     }
 
     [Fact]
+    [DisplayName("纯托管 AVIF 10 位编码保留高位深")]
+    public void EncodesAvif10Bit()
+    {
+        var source = new ImageFrame(12, 8, PixelFormat.Rgba64);
+        var span = MemoryMarshal.Cast<Byte, UInt16>(source.GetPixelSpan());
+        for (var i = 0; i < span.Length; i += 4)
+        {
+            span[i] = (UInt16)((i / 4 % 12) * 64 * 80);
+            span[i + 1] = (UInt16)((i / 48 % 8) * 64 * 120);
+            span[i + 2] = 32768;
+            span[i + 3] = 65535;
+        }
+
+        var codec = new AvifCodec();
+        var buffer = new ArrayBufferWriter<Byte>();
+        codec.Encode(source, buffer, new AvifEncodeOptions { Lossless = true, BitDepth = 10, Effort = 1 });
+
+        var decoded = codec.Decode(buffer.WrittenMemory, new ImageDecodeOptions { Format = PixelFormat.Rgba64 });
+        Assert.Equal(PixelFormat.Rgba64, decoded.Format);
+        Assert.Equal(source.Width, decoded.Width);
+        Assert.Equal(source.Height, decoded.Height);
+        Assert.Contains(MemoryMarshal.Cast<Byte, UInt16>(decoded.GetPixelSpan()).ToArray(), v => v > 255 && v != 65535);
+    }
+
+    [Fact]
+    [DisplayName("纯托管 JPEG XL 16 位无损往返一致")]
+    public void EncodesJpegXl16Bit()
+    {
+        var source = new ImageFrame(12, 8, PixelFormat.Rgba64);
+        var span = MemoryMarshal.Cast<Byte, UInt16>(source.GetPixelSpan());
+        for (var i = 0; i < span.Length; i += 4)
+        {
+            span[i] = (UInt16)((i / 4 % 12) * 4000);
+            span[i + 1] = (UInt16)((i / 48 % 8) * 7000);
+            span[i + 2] = (UInt16)(i % 65536);
+            span[i + 3] = 65535;
+        }
+
+        var codec = new JpegXlCodec();
+        var buffer = new ArrayBufferWriter<Byte>();
+        codec.Encode(source, buffer, new JxlEncodeOptions { Lossless = true, Effort = 1 });
+
+        var decoded = codec.Decode(buffer.WrittenMemory, new ImageDecodeOptions { Format = PixelFormat.Rgba64 });
+        Assert.Equal(PixelFormat.Rgba64, decoded.Format);
+        Assert.Equal(source.GetPixelSpan().ToArray(), decoded.GetPixelSpan().ToArray());
+    }
+
+    [Fact]
     [DisplayName("默认注册表优先使用纯托管解码器")]
     public void RegistryPrefersManagedDecoders()
     {
