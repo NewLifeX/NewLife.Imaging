@@ -9,6 +9,8 @@
     <File Path="README.md" />
   </Folder>
   <Project Path="NewLife.Imaging/NewLife.Imaging.csproj" />
+  <Project Path="Adapters/NewLife.Imaging.Interop.SkiaSharp/NewLife.Imaging.Interop.SkiaSharp.csproj" />
+  <Project Path="Adapters/NewLife.Imaging.Interop.SystemDrawing/NewLife.Imaging.Interop.SystemDrawing.csproj" />
   <Project Path="XUnitTest/XUnitTest.csproj" />
   <Project Path="Benchmarks/NewLife.Imaging.Benchmarks/NewLife.Imaging.Benchmarks.csproj" />
   <Project Path="Samples/Net45Smoke/Net45Smoke.csproj" />
