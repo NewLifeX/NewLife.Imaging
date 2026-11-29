@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 #if NET8_0_OR_GREATER
 using System.Runtime.Intrinsics;
@@ -55,10 +56,9 @@ internal static class QoiEncoder
         try
         {
             Span<UInt32> index = stackalloc UInt32[64];
+            ref var slots = ref MemoryMarshal.GetReference(index);
             var previous = 255u << 24;   // R=G=B=0, A=255
             var run = 0;
-            var count = width * height;
-            var pixelIndex = 0;
 
             for (var y = 0; y < height; y++)
             {
@@ -76,76 +76,84 @@ internal static class QoiEncoder
                 var pixels = MemoryMarshal.Cast<Byte, UInt32>(source.Slice(0, width * 4));
 
                 var span = writer.GetSpan(width * 5 + 1);
+                ref var destination = ref MemoryMarshal.GetReference(span);
+                ref var pixelRef = ref MemoryMarshal.GetReference(pixels);
                 var offset = 0;
                 for (var x = 0; x < width; x++)
                 {
-                    var px = pixels[x];
+                    var px = Unsafe.Add(ref pixelRef, x);
 
                     if (px == previous)
                     {
-                        run++;
-                        if (run == 62 || pixelIndex == count - 1)
+                        // RUN 长度上限 62，满即冲刷；末尾未满的 RUN 在整幅结束后补写，省掉逐像素的末位判断
+                        if (++run == 62)
                         {
-                            span[offset++] = (Byte)(0xC0 | (run - 1));
+                            Unsafe.Add(ref destination, offset++) = (Byte)(0xC0 | 61);
                             run = 0;
                         }
 
-                        pixelIndex++;
                         continue;
                     }
 
                     if (run > 0)
                     {
-                        span[offset++] = (Byte)(0xC0 | (run - 1));
+                        Unsafe.Add(ref destination, offset++) = (Byte)(0xC0 | (run - 1));
                         run = 0;
                     }
 
                     var slot = (Int32)(((px & 0xFF) * 3 + ((px >> 8) & 0xFF) * 5 + ((px >> 16) & 0xFF) * 7 + (px >> 24) * 11) & 63);
-                    if (index[slot] == px)
+                    if (Unsafe.Add(ref slots, slot) == px)
                     {
-                        span[offset++] = (Byte)slot;
+                        Unsafe.Add(ref destination, offset++) = (Byte)slot;
                     }
                     else
                     {
-                        index[slot] = px;
+                        Unsafe.Add(ref slots, slot) = px;
 
                         var dr = (Int32)(px & 0xFF) - (Int32)(previous & 0xFF);
                         var dg = (Int32)((px >> 8) & 0xFF) - (Int32)((previous >> 8) & 0xFF);
                         var db = (Int32)((px >> 16) & 0xFF) - (Int32)((previous >> 16) & 0xFF);
-                        if (px >> 24 == previous >> 24)
+                        if ((px ^ previous) >> 24 == 0)
                         {
-                            if (dr is >= -2 and <= 1 && dg is >= -2 and <= 1 && db is >= -2 and <= 1)
+                            // 三个差值同时落在 -2~1，用一次位或判定代替三次范围比较
+                            if ((((dr + 2) | (dg + 2) | (db + 2)) & ~3) == 0)
                             {
-                                span[offset++] = (Byte)(0x40 | (dr + 2) << 4 | (dg + 2) << 2 | (db + 2));
+                                Unsafe.Add(ref destination, offset++) = (Byte)(0x40 | (dr + 2) << 4 | (dg + 2) << 2 | (db + 2));
                             }
-                            else if (dg is >= -32 and <= 31 && dr - dg is >= -8 and <= 7 && db - dg is >= -8 and <= 7)
+                            else if ((((dg + 32) & ~63) | ((dr - dg + 8) & ~15) | ((db - dg + 8) & ~15)) == 0)
                             {
-                                span[offset++] = (Byte)(0x80 | (dg + 32));
-                                span[offset++] = (Byte)((dr - dg + 8) << 4 | (db - dg + 8));
+                                Unsafe.Add(ref destination, offset++) = (Byte)(0x80 | (dg + 32));
+                                Unsafe.Add(ref destination, offset++) = (Byte)((dr - dg + 8) << 4 | (db - dg + 8));
                             }
                             else
                             {
-                                span[offset++] = 0xFE;
-                                span[offset++] = (Byte)px;
-                                span[offset++] = (Byte)(px >> 8);
-                                span[offset++] = (Byte)(px >> 16);
+                                Unsafe.Add(ref destination, offset++) = 0xFE;
+                                Unsafe.Add(ref destination, offset++) = (Byte)px;
+                                Unsafe.Add(ref destination, offset++) = (Byte)(px >> 8);
+                                Unsafe.Add(ref destination, offset++) = (Byte)(px >> 16);
                             }
                         }
                         else
                         {
-                            span[offset++] = 0xFF;
-                            span[offset++] = (Byte)px;
-                            span[offset++] = (Byte)(px >> 8);
-                            span[offset++] = (Byte)(px >> 16);
-                            span[offset++] = (Byte)(px >> 24);
+                            Unsafe.Add(ref destination, offset++) = 0xFF;
+                            Unsafe.Add(ref destination, offset++) = (Byte)px;
+                            Unsafe.Add(ref destination, offset++) = (Byte)(px >> 8);
+                            Unsafe.Add(ref destination, offset++) = (Byte)(px >> 16);
+                            Unsafe.Add(ref destination, offset++) = (Byte)(px >> 24);
                         }
                     }
 
                     previous = px;
-                    pixelIndex++;
                 }
 
                 writer.Advance(offset);
+            }
+
+            if (run > 0)
+            {
+                var tail = writer.GetSpan(1);
+                tail[0] = (Byte)(0xC0 | (run - 1));
+                writer.Advance(1);
             }
         }
         finally
