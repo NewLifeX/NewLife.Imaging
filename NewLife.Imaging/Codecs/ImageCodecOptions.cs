@@ -279,8 +279,8 @@ public sealed class GifEncodeOptions : ImageEncodeOptions
 /// <summary>WebP 编码选项</summary>
 public sealed class WebpEncodeOptions : ImageEncodeOptions
 {
-    /// <summary>是否使用无损编码；当前实现只支持无损，显式置 false 会抛 <see cref="NotSupportedException"/></summary>
-    /// <remarks>有损 VP8 编码尚未实现，默认 true 与现有行为一致，不会静默把"要有损"的请求变成无损输出。</remarks>
+    /// <summary>是否使用无损编码，默认 true；置 false 时走 VP8 有损编码</summary>
+    /// <remarks>有损模式按质量参数做 16×16 DC 预测 + 4:2:0 编码，不写 Alpha，也不支持动画。</remarks>
     public Boolean Lossless { get; init; } = true;
 
     /// <summary>压缩投入程度（0~9）</summary>

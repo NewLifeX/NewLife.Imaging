@@ -484,17 +484,26 @@ public class EncoderFormatTests
     }
 
     [Fact]
-    [DisplayName("WebP 显式要求有损编码时抛出 NotSupportedException")]
-    public void WebPRejectsExplicitLossyRequest()
+    [DisplayName("WebP 显式有损输出 VP8 文件，默认仍为 VP8L 无损")]
+    public void WebPLossyRequestProducesVp8()
     {
-        var frame = TestImages.CreateGradient(8, 6);
+        var frame = TestImages.CreateGradient(32, 32);
 
-        Assert.Throws<NotSupportedException>(() => new WebPCodec().Encode(frame, new WebpEncodeOptions { Lossless = false }));
-        Assert.Throws<NotSupportedException>(() => new WebPCodec().CreateWriter(new ArrayBufferWriter<Byte>(), new WebpEncodeOptions { Lossless = false }));
+        var lossy = new WebPCodec().Encode(frame, new WebpEncodeOptions { Lossless = false, Quality = 80 });
+        Assert.Equal((Byte)'V', lossy[12]);
+        Assert.Equal((Byte)'P', lossy[13]);
+        Assert.Equal((Byte)'8', lossy[14]);
+        Assert.Equal((Byte)' ', lossy[15]);
 
-        // 默认与显式无损都能正常输出
-        Assert.NotEmpty(new WebPCodec().Encode(frame, new WebpEncodeOptions()));
-        Assert.NotEmpty(new WebPCodec().Encode(frame, new WebpEncodeOptions { Lossless = true }));
+        var buffer = new ArrayBufferWriter<Byte>();
+        new WebPCodec().Encode(frame, buffer, new WebpEncodeOptions { Lossless = false, Quality = 80 });
+        Assert.Equal((Byte)'8', buffer.WrittenSpan[14]);
+
+        var lossless = new WebPCodec().Encode(frame, new WebpEncodeOptions());
+        Assert.Equal((Byte)'V', lossless[12]);
+        Assert.Equal((Byte)'P', lossless[13]);
+        Assert.Equal((Byte)'8', lossless[14]);
+        Assert.Equal((Byte)'L', lossless[15]);
     }
 
     [Fact]
