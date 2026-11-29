@@ -91,6 +91,9 @@ public sealed class ImageCodecRegistry
             // JPEG 2000 与 JPEG XL 同样只做系统探测：找不到原生库时保留“不支持”的明确报错
             if (OpenJpegDecoder.IsAvailable) Add(new OpenJpegDecoder(), 0);
             if (LibJxlDecoder.IsAvailable) Add(new LibJxlDecoder(), 0);
+
+            // macOS 的 ImageIO 只做兜底：托管实现已经覆盖的格式仍由托管实现先命中
+            if (MacImageIOCodec.IsAvailable) Add(new MacImageIOCodec(), 0);
 #endif
 
 #if WINDOWS
