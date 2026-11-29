@@ -336,6 +336,11 @@ public class MetadataProfileTests
         Assert.Equal(metadata.Cicp, actual.Cicp);
         Assert.Equal(metadata.Mdcv, actual.Mdcv);
         Assert.Equal(metadata.Clli, actual.Clli);
+        Assert.Equal(9, actual.ColorPrimaries);
+        Assert.Equal(16, actual.TransferFunction);
+        Assert.Equal(0, actual.MatrixCoefficients);
+        Assert.True(actual.FullRange);
+        Assert.True(actual.IsHdr);
     }
 
     [Fact]
