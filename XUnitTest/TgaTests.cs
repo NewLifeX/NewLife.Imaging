@@ -103,6 +103,23 @@ public class TgaTests
     }
 
     [Fact]
+    [DisplayName("TGA 16 位 A1R5G5B5 编码可往返")]
+    public void Encodes16BitTrueColor()
+    {
+        var frame = TestImages.CreateSolid(2, 1, PixelFormat.Rgba32, 255, 0, 0, 255);
+
+        var codec = new TgaCodec();
+        var data = codec.Encode(frame, new TgaEncodeOptions { BitsPerPixel = 16 });
+        Assert.Equal(10, data[2]);
+        Assert.Equal(16, data[16]);
+        Assert.Equal(1, data[17] & 0x0F);
+
+        var decoded = codec.Decode(data);
+        Assert.Equal(PixelFormat.Rgba32, decoded.Format);
+        Assert.Equal(new Byte[] { 248, 0, 0, 255, 248, 0, 0, 255 }, decoded.Data.ToArray());
+    }
+
+    [Fact]
     [DisplayName("TGA 解码 16 位真彩色并扩展 5-5-5")]
     public void Decodes16BitTrueColor()
     {

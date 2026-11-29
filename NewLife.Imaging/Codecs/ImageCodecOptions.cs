@@ -218,6 +218,65 @@ public sealed class TgaEncodeOptions : ImageEncodeOptions
 
     /// <summary>是否使用左上原点，默认 true；false 时输出左下原点</summary>
     public Boolean TopOrigin { get; init; } = true;
+
+    /// <summary>输出位深；0 表示自动（灰度 8、无 Alpha 24、有 Alpha 32）。可选 8/16/24/32</summary>
+    /// <remarks>16 位输出 A1R5G5B5 真彩色，Alpha 只保留 1 位。</remarks>
+    public Int32 BitsPerPixel { get; init; }
+}
+
+/// <summary>Netpbm 输出格式</summary>
+public enum PnmFormat
+{
+    /// <summary>自动选择：浮点帧输出 PFM，其余按位深输出 P5/P6，<see cref="PnmEncodeOptions.Ascii"/> 为 true 时输出 P2/P3</summary>
+    Auto,
+
+    /// <summary>黑白位图 PBM</summary>
+    Pbm,
+
+    /// <summary>灰度图 PGM</summary>
+    Pgm,
+
+    /// <summary>真彩色图 PPM</summary>
+    Ppm,
+
+    /// <summary>任意通道 PAM</summary>
+    Pam,
+
+    /// <summary>浮点图 PFM</summary>
+    Pfm,
+}
+
+/// <summary>Netpbm 编码选项</summary>
+public sealed class PnmEncodeOptions : ImageEncodeOptions
+{
+    /// <summary>输出格式，默认自动选择</summary>
+    public PnmFormat Format { get; init; } = PnmFormat.Auto;
+
+    /// <summary>是否使用 ASCII 编码，适用于 PBM/PGM/PPM；PAM 与 PFM 始终为二进制</summary>
+    public Boolean Ascii { get; init; }
+
+    /// <summary>采样最大值；0 表示按帧格式自动选择 255 或 65535。仅 PGM/PPM/PAM 使用，取值 1 到 65535</summary>
+    public Int32 MaxValue { get; init; }
+}
+
+/// <summary>ICO/CUR 编码选项</summary>
+public sealed class IcoEncodeOptions : ImageEncodeOptions
+{
+    /// <summary>是否输出 CUR 光标文件；默认 false 输出 ICO 图标</summary>
+    public Boolean Cursor { get; init; }
+
+    /// <summary>光标热点 X 坐标，仅 CUR 使用</summary>
+    public Int32 HotspotX { get; init; }
+
+    /// <summary>光标热点 Y 坐标，仅 CUR 使用</summary>
+    public Int32 HotspotY { get; init; }
+}
+
+/// <summary>ANI 动画光标编码选项</summary>
+public sealed class AniEncodeOptions : ImageEncodeOptions
+{
+    /// <summary>每帧停留毫秒数，默认 100ms；会换算为 ANI 的 1/60 秒单位</summary>
+    public Int32 RateMilliseconds { get; init; } = 100;
 }
 
 /// <summary>Radiance HDR 编码选项</summary>

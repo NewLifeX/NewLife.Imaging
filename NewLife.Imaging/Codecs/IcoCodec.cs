@@ -5,7 +5,10 @@ using NewLife.Imaging.Codecs.Ico;
 namespace NewLife.Imaging.Codecs;
 
 /// <summary>ICO/CUR 编解码器</summary>
-/// <remarks>解码选择面积最大的条目，支持 PNG 与 DIB 并应用 AND 透明掩码；编码输出 PNG 条目，多尺寸写入器最多 256 个，不做 CUR 编码。</remarks>
+/// <remarks>
+/// 解码选择面积最大的条目，支持 PNG 与 DIB 并应用 AND 透明掩码；
+/// 编码 ICO 输出 PNG 条目，编码 CUR 输出带 AND 掩码的 32 位 DIB 条目，多尺寸写入器最多 256 个。
+/// </remarks>
 public sealed partial class IcoCodec : ImageCodec
 {
     #region 属性
@@ -80,7 +83,36 @@ public sealed partial class IcoCodec : ImageCodec
         if (frame == null) throw new ArgumentNullException(nameof(frame));
         if (writer == null) throw new ArgumentNullException(nameof(writer));
 
-        IcoEncoder.Encode(frame, writer);
+        var ico = options as IcoEncodeOptions;
+        IcoEncoder.Encode(frame, writer, ico?.Cursor == true, ico?.HotspotX ?? 0, ico?.HotspotY ?? 0);
+    }
+
+    /// <summary>编码 CUR 光标数据</summary>
+    /// <param name="frame">图像帧</param>
+    /// <param name="hotspotX">热点 X 坐标</param>
+    /// <param name="hotspotY">热点 Y 坐标</param>
+    /// <returns>CUR 文件字节数组</returns>
+    public Byte[] EncodeCursor(ImageFrame frame, Int32 hotspotX = 0, Int32 hotspotY = 0)
+    {
+        if (frame == null) throw new ArgumentNullException(nameof(frame));
+
+        using var writer = new CodecBufferWriter(1024);
+        EncodeCursor(frame, writer, hotspotX, hotspotY);
+
+        return writer.ToArray();
+    }
+
+    /// <summary>编码 CUR 光标数据写入目标缓冲</summary>
+    /// <param name="frame">图像帧</param>
+    /// <param name="writer">目标写入器</param>
+    /// <param name="hotspotX">热点 X 坐标</param>
+    /// <param name="hotspotY">热点 Y 坐标</param>
+    public void EncodeCursor(ImageFrame frame, IBufferWriter<Byte> writer, Int32 hotspotX = 0, Int32 hotspotY = 0)
+    {
+        if (frame == null) throw new ArgumentNullException(nameof(frame));
+        if (writer == null) throw new ArgumentNullException(nameof(writer));
+
+        IcoEncoder.Encode(frame, writer, true, hotspotX, hotspotY);
     }
     #endregion
 }

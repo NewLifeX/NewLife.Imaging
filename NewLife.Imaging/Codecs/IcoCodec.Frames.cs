@@ -132,6 +132,9 @@ public sealed partial class IcoCodec : IImageFrameDecoder, IImageFrameEncoder
     private sealed class IcoFrameWriter : IImageFrameWriter
     {
         private readonly IBufferWriter<Byte> _writer;
+        private readonly Boolean _cursor;
+        private readonly Int32 _hotspotX;
+        private readonly Int32 _hotspotY;
         private readonly List<ImageFrame> _frames = [];
         private ImageFrame _current;
         private Int32 _row;
@@ -140,8 +143,12 @@ public sealed partial class IcoCodec : IImageFrameDecoder, IImageFrameEncoder
         public IcoFrameWriter(IcoCodec codec, IBufferWriter<Byte> writer, ImageEncodeOptions options)
         {
             _ = codec;
-            _ = options;
             _writer = writer ?? throw new ArgumentNullException(nameof(writer));
+
+            var ico = options as IcoEncodeOptions;
+            _cursor = ico?.Cursor == true;
+            _hotspotX = ico?.HotspotX ?? 0;
+            _hotspotY = ico?.HotspotY ?? 0;
         }
 
         public Boolean IsStreaming => false;
@@ -191,7 +198,7 @@ public sealed partial class IcoCodec : IImageFrameDecoder, IImageFrameEncoder
             if (_current != null) CommitFrame();
             if (_frames.Count == 0) throw new InvalidOperationException("At least one entry is required.");
 
-            IcoEncoder.Encode(_frames, _writer);
+            IcoEncoder.Encode(_frames, _writer, _cursor, _hotspotX, _hotspotY);
             _committed = true;
         }
 

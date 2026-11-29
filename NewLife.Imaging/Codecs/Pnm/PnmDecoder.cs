@@ -44,9 +44,9 @@ internal static class PnmDecoder
             case "P1":
                 return DecodePbmAscii(ref reader, width, height);
             case "P2":
-                return DecodePgmAscii(ref reader, width, height, maxValue);
+                return DecodePgmAscii(ref reader, width, height, maxValue, target, outputBuffer);
             case "P3":
-                return DecodePpmAscii(ref reader, width, height, maxValue);
+                return DecodePpmAscii(ref reader, width, height, maxValue, target, outputBuffer);
             case "P4":
                 reader.SkipOneWhitespace();
                 return DecodePbmRaw(ref reader, width, height);
@@ -106,9 +106,35 @@ internal static class PnmDecoder
         return frame;
     }
 
-    private static ImageFrame DecodePgmAscii(ref PnmReader reader, Int32 width, Int32 height, Int32 maxValue)
+    private static ImageFrame DecodePgmAscii(ref PnmReader reader, Int32 width, Int32 height, Int32 maxValue, PixelFormat? target, Memory<Byte> outputBuffer)
     {
-        var frame = new ImageFrame(width, height, PixelFormat.Gray8);
+        if (target == PixelFormat.Gray16 || target == PixelFormat.Rgba64)
+        {
+            var wide = ImageFrame.CreateDecoded(width, height, target.Value, outputBuffer);
+            for (var y = 0; y < height; y++)
+            {
+                var row = wide.GetRowSpan(y);
+                var samples = MemoryMarshal.Cast<Byte, UInt16>(row);
+                for (var x = 0; x < width; x++)
+                {
+                    var value = (UInt16)Scale16(reader.ReadInt(), maxValue);
+                    if (target == PixelFormat.Gray16)
+                        samples[x] = value;
+                    else
+                    {
+                        var offset = x * 4;
+                        samples[offset] = value;
+                        samples[offset + 1] = value;
+                        samples[offset + 2] = value;
+                        samples[offset + 3] = UInt16.MaxValue;
+                    }
+                }
+            }
+
+            return wide;
+        }
+
+        var frame = ImageFrame.CreateDecoded(width, height, PixelFormat.Gray8, outputBuffer);
         for (var y = 0; y < height; y++)
         {
             var row = frame.GetRowSpan(y);
@@ -118,9 +144,29 @@ internal static class PnmDecoder
         return frame;
     }
 
-    private static ImageFrame DecodePpmAscii(ref PnmReader reader, Int32 width, Int32 height, Int32 maxValue)
+    private static ImageFrame DecodePpmAscii(ref PnmReader reader, Int32 width, Int32 height, Int32 maxValue, PixelFormat? target, Memory<Byte> outputBuffer)
     {
-        var frame = new ImageFrame(width, height, PixelFormat.Rgb24);
+        if (target == PixelFormat.Rgb48 || target == PixelFormat.Rgba64)
+        {
+            var wide = ImageFrame.CreateDecoded(width, height, target.Value, outputBuffer);
+            for (var y = 0; y < height; y++)
+            {
+                var row = wide.GetRowSpan(y);
+                var samples = MemoryMarshal.Cast<Byte, UInt16>(row);
+                for (var x = 0; x < width; x++)
+                {
+                    var offset = target == PixelFormat.Rgb48 ? x * 3 : x * 4;
+                    samples[offset] = (UInt16)Scale16(reader.ReadInt(), maxValue);
+                    samples[offset + 1] = (UInt16)Scale16(reader.ReadInt(), maxValue);
+                    samples[offset + 2] = (UInt16)Scale16(reader.ReadInt(), maxValue);
+                    if (target == PixelFormat.Rgba64) samples[offset + 3] = UInt16.MaxValue;
+                }
+            }
+
+            return wide;
+        }
+
+        var frame = ImageFrame.CreateDecoded(width, height, PixelFormat.Rgb24, outputBuffer);
         for (var y = 0; y < height; y++)
         {
             var row = frame.GetRowSpan(y);
@@ -181,6 +227,32 @@ internal static class PnmDecoder
             return frame;
         }
 
+        if (target == PixelFormat.Gray16 || target == PixelFormat.Rgba64)
+        {
+            var wide = ImageFrame.CreateDecoded(width, height, target.Value, outputBuffer);
+            for (var y = 0; y < height; y++)
+            {
+                var row = wide.GetRowSpan(y);
+                var samples = MemoryMarshal.Cast<Byte, UInt16>(row);
+                for (var x = 0; x < width; x++)
+                {
+                    var value = (UInt16)Scale16(reader.ReadSample(maxValue), maxValue);
+                    if (target == PixelFormat.Gray16)
+                        samples[x] = value;
+                    else
+                    {
+                        var offset = x * 4;
+                        samples[offset] = value;
+                        samples[offset + 1] = value;
+                        samples[offset + 2] = value;
+                        samples[offset + 3] = UInt16.MaxValue;
+                    }
+                }
+            }
+
+            return wide;
+        }
+
         var result = ImageFrame.CreateDecoded(width, height, PixelFormat.Gray8, outputBuffer);
         var table = BuildScaleTable(maxValue);
         for (var y = 0; y < height; y++)
@@ -212,6 +284,26 @@ internal static class PnmDecoder
             var length = width * 3;
             for (var y = 0; y < height; y++) reader.ReadExactly(frame.GetRowSpan(y).Slice(0, length));
             return frame;
+        }
+
+        if (target == PixelFormat.Rgb48 || target == PixelFormat.Rgba64)
+        {
+            var wide = ImageFrame.CreateDecoded(width, height, target.Value, outputBuffer);
+            for (var y = 0; y < height; y++)
+            {
+                var row = wide.GetRowSpan(y);
+                var samples = MemoryMarshal.Cast<Byte, UInt16>(row);
+                for (var x = 0; x < width; x++)
+                {
+                    var offset = target == PixelFormat.Rgb48 ? x * 3 : x * 4;
+                    samples[offset] = (UInt16)Scale16(reader.ReadSample(maxValue), maxValue);
+                    samples[offset + 1] = (UInt16)Scale16(reader.ReadSample(maxValue), maxValue);
+                    samples[offset + 2] = (UInt16)Scale16(reader.ReadSample(maxValue), maxValue);
+                    if (target == PixelFormat.Rgba64) samples[offset + 3] = UInt16.MaxValue;
+                }
+            }
+
+            return wide;
         }
 
         var result = ImageFrame.CreateDecoded(width, height, PixelFormat.Rgb24, outputBuffer);
@@ -331,6 +423,13 @@ internal static class PnmDecoder
         if (maxValue == 255) return (Byte)Math.Min(255, Math.Max(0, value));
 
         return (Byte)Math.Min(255, Math.Max(0, (value * 255 + maxValue / 2) / maxValue));
+    }
+
+    private static Int32 Scale16(Int32 value, Int32 maxValue)
+    {
+        if (maxValue == 65535) return Math.Min(65535, Math.Max(0, value));
+
+        return (Int32)Math.Min(65535, Math.Max(0, ((Int64)value * 65535 + maxValue / 2) / maxValue));
     }
 
     private ref struct PnmReader

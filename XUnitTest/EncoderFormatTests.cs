@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.ComponentModel;
+using System.Runtime.InteropServices;
 using System.Text;
 using NewLife.Imaging;
 using NewLife.Imaging.Codecs;
@@ -188,6 +189,106 @@ public class EncoderFormatTests
 
         Assert.Equal(header, data[..header.Length]);
         Assert.Equal(frame.ToArray(), data[header.Length..]);
+    }
+
+    [Fact]
+    [DisplayName("PFM 浮点灰度往返并翻转到自上而下行序")]
+    public void PfmRoundTripsFloatGray()
+    {
+        var frame = ImageFrame.Create(2, 2, PixelFormat.GrayFloat32);
+        var values = MemoryMarshal.Cast<Byte, Single>(frame.GetPixelSpan());
+        for (var i = 0; i < values.Length; i++) values[i] = i * 0.25f;
+
+        var codec = new PnmCodec();
+        var data = codec.Encode(frame, new PnmEncodeOptions { Format = PnmFormat.Pfm });
+        var header = Encoding.ASCII.GetBytes("Pf\n2 2\n-1.0\n");
+
+        Assert.Equal(header, data[..header.Length]);
+        Assert.Equal("PFM", codec.TryDetectFormat(data, out var format) ? format : null);
+        Assert.Equal(frame.Data.ToArray(), codec.Decode(data).Data.ToArray());
+    }
+
+    [Fact]
+    [DisplayName("PFM 浮点彩色往返并翻转到自上而下行序")]
+    public void PfmRoundTripsFloatRgb()
+    {
+        var frame = ImageFrame.Create(2, 2, PixelFormat.RgbFloat32);
+        var values = MemoryMarshal.Cast<Byte, Single>(frame.GetPixelSpan());
+        for (var i = 0; i < values.Length; i++) values[i] = i * 0.125f;
+
+        var codec = new PnmCodec();
+        var data = codec.Encode(frame, new PnmEncodeOptions { Format = PnmFormat.Pfm });
+        var header = Encoding.ASCII.GetBytes("PF\n2 2\n-1.0\n");
+
+        Assert.Equal(header, data[..header.Length]);
+        Assert.Equal(frame.Data.ToArray(), codec.Decode(data).Data.ToArray());
+    }
+
+    [Fact]
+    [DisplayName("PBM 二进制编码可往返")]
+    public void PnmEncodesBinaryPbm()
+    {
+        var frame = ImageFrame.Create(2, 1, PixelFormat.Gray8);
+        var pixels = frame.GetPixelSpan();
+        pixels[0] = 0;
+        pixels[1] = 255;
+
+        var codec = new PnmCodec();
+        var data = codec.Encode(frame, new PnmEncodeOptions { Format = PnmFormat.Pbm });
+        var header = Encoding.ASCII.GetBytes("P4\n2 1\n");
+
+        Assert.Equal(header, data[..header.Length]);
+        Assert.Equal(0x80, data[header.Length]);
+        Assert.Equal(new Byte[] { 0, 255 }, codec.Decode(data).ToArray());
+    }
+
+    [Fact]
+    [DisplayName("PNM ASCII PPM 编码可往返")]
+    public void PnmEncodesAsciiPpm()
+    {
+        var frame = TestImages.CreateGradient(3, 2);
+        var codec = new PnmCodec();
+        var data = codec.Encode(frame, new PnmEncodeOptions { Format = PnmFormat.Ppm, Ascii = true });
+        var header = Encoding.ASCII.GetBytes("P3\n3 2\n255\n");
+
+        Assert.Equal(header, data[..header.Length]);
+        Assert.Equal(frame.ToArray(), codec.Decode(data).ToArray());
+    }
+
+    [Fact]
+    [DisplayName("PAM 编码保留 RGBA 通道")]
+    public void PnmEncodesPamAlpha()
+    {
+        var frame = TestImages.CreateGradient(2, 2, PixelFormat.Rgba32);
+        var pixels = frame.GetPixelSpan();
+        pixels[3] = 64;
+
+        var codec = new PnmCodec();
+        var data = codec.Encode(frame, new PnmEncodeOptions { Format = PnmFormat.Pam });
+        var header = Encoding.ASCII.GetBytes("P7\nWIDTH 2\nHEIGHT 2\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n");
+
+        Assert.Equal(header, data[..header.Length]);
+        Assert.Equal(frame.Data.ToArray(), codec.Decode(data).Data.ToArray());
+    }
+
+    [Fact]
+    [DisplayName("PNM 16 位灰度编码与解码保持采样")]
+    public void PnmRoundTripsGray16()
+    {
+        var frame = ImageFrame.Create(2, 1, PixelFormat.Gray16);
+        var values = MemoryMarshal.Cast<Byte, UInt16>(frame.GetPixelSpan());
+        values[0] = 0x1234;
+        values[1] = 0xFFFF;
+
+        var codec = new PnmCodec();
+        var data = codec.Encode(frame, new PnmEncodeOptions { Format = PnmFormat.Pgm });
+        var header = Encoding.ASCII.GetBytes("P5\n2 1\n65535\n");
+
+        Assert.Equal(header, data[..header.Length]);
+        Assert.Equal(new Byte[] { 0x12, 0x34, 0xFF, 0xFF }, data[header.Length..]);
+
+        var decoded = codec.Decode(data, new ImageDecodeOptions { Format = PixelFormat.Gray16 });
+        Assert.Equal(frame.Data.ToArray(), decoded.Data.ToArray());
     }
     #endregion
 

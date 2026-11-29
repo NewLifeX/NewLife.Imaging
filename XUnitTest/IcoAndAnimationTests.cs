@@ -98,6 +98,50 @@ public class IcoAndAnimationTests
     }
 
     [Fact]
+    [DisplayName("ANI 多帧编码解码保持帧数与延时")]
+    public void AniRoundTripsFramesAndRate()
+    {
+        var frames = new[]
+        {
+            TestImages.CreateSolid(16, 16, PixelFormat.Rgba32, 255, 0, 0, 255),
+            TestImages.CreateSolid(16, 16, PixelFormat.Rgba32, 0, 0, 255, 255),
+        };
+        var codec = new AniCodec();
+        var data = codec.EncodeFrames(frames, new AniEncodeOptions { RateMilliseconds = 100 });
+
+        Assert.Equal("RIFF", System.Text.Encoding.ASCII.GetString(data, 0, 4));
+        Assert.Equal("ACON", System.Text.Encoding.ASCII.GetString(data, 8, 4));
+
+        using var reader = codec.OpenFrames(data);
+        Assert.Equal(2, reader.FrameCount);
+        Assert.Equal(TimeSpan.FromMilliseconds(100), reader.GetFrameInfo(0).Duration);
+        Assert.Equal(new Byte[] { 255, 0, 0, 255 }, reader.DecodeFrame(0).GetPixelSpan()[..4].ToArray());
+        Assert.Equal(new Byte[] { 0, 0, 255, 255 }, reader.DecodeFrame(1).GetPixelSpan()[..4].ToArray());
+    }
+
+    [Fact]
+    [DisplayName("CUR 光标编码写入热点并通过 DIB 解码")]
+    public void EncodesCurWithHotspot()
+    {
+        var source = TestImages.CreateSolid(4, 3, PixelFormat.Rgba32, 10, 20, 30, 255);
+        source.GetPixelSpan()[3] = 0;
+
+        var codec = new IcoCodec();
+        var data = codec.EncodeCursor(source, 1, 2);
+
+        Assert.Equal(2, data[2]);
+        Assert.Equal(1, data[10] | data[11] << 8);
+        Assert.Equal(2, data[12] | data[13] << 8);
+        Assert.Equal(40, data[22] | data[23] << 8 | data[24] << 16 | data[25] << 24);
+        Assert.Equal(32, data[36] | data[37] << 8);
+
+        var decoded = codec.Decode(data);
+        Assert.Equal(PixelFormat.Rgba32, decoded.Format);
+        Assert.Equal(0, decoded.GetPixelSpan()[3]);
+        Assert.Equal(new Byte[] { 10, 20, 30, 255 }, decoded.GetPixelSpan()[4..8].ToArray());
+    }
+
+    [Fact]
     [DisplayName("ICO DIB 条目应用 AND 透明掩码")]
     public void DecodeIcoDibWithAndMask()
     {

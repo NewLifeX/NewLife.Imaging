@@ -77,6 +77,7 @@ public sealed class ImageCodecRegistry
             Add(new TiffCodec());
             Add(new WebPCodec());
             Add(new IcoCodec());
+            Add(new AniCodec());
             Add(new QoiCodec());
             Add(new PnmCodec());
             Add(new TgaCodec());
