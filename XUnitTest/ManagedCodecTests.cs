@@ -5,6 +5,8 @@ using System.Runtime.InteropServices;
 using NewLife.Imaging;
 using NewLife.Imaging.Codecs;
 using NewLife.Imaging.Processing;
+using SdcbHeif = Sdcb.SimdCodecs.Heif.HeifImageDecoder;
+using SdcbDecodeOptions = Sdcb.SimdCodecs.Abstractions.DecodeOptions;
 using Xunit;
 
 namespace XUnitTest;
@@ -84,6 +86,9 @@ public class ManagedCodecTests
         var managed = decoder.Decode(data);
         Assert.Equal(256, managed.Width);
         Assert.Equal(256, managed.Height);
+
+        var sdcb = DecodeWithSdcbHeif(data);
+        AssertPixelsClose(managed, sdcb, 2);
 
         var avif = ReadFile("libheif-photo.avif");
         Assert.False(decoder.TryDetectFormat(avif, out _));
@@ -329,6 +334,10 @@ public class ManagedCodecTests
         Assert.Equal(source.Width, decoded.Width);
         Assert.Equal(source.Height, decoded.Height);
         AssertPixelsClose(source, decoded, 12);
+
+        // 编码结果再交给 Sdcb 解码，确认两个独立实现互通
+        var sdcb = DecodeWithSdcbHeif(buffer.WrittenSpan.ToArray());
+        AssertPixelsClose(decoded, sdcb, 2);
     }
 
     [Fact]
@@ -427,6 +436,18 @@ public class ManagedCodecTests
         Assert.True(File.Exists(path), $"缺少样本文件：{path}");
 
         return File.ReadAllBytes(path);
+    }
+
+    private static ImageFrame DecodeWithSdcbHeif(Byte[] data)
+    {
+        Assert.True(SdcbHeif.TryDecode(data, out var image, SdcbDecodeOptions.Default, default));
+        using (image)
+        {
+            var frame = new ImageFrame(image.Width, image.Height, PixelFormat.Rgba32);
+            image.ToRgba8().AsSpan(0, frame.GetPixelSpan().Length).CopyTo(frame.GetPixelSpan());
+
+            return frame;
+        }
     }
 
     private static Boolean HasDarkPixels(ImageFrame frame)
