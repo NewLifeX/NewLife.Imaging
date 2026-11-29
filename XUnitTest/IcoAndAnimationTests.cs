@@ -73,6 +73,86 @@ public class IcoAndAnimationTests
     }
     #endregion
 
+    #region CUR 与 DIB
+    [Fact]
+    [DisplayName("CUR 光标文件解码")]
+    public void DecodeCurWithPngEntry()
+    {
+        var png = new PngCodec().Encode(TestImages.CreateSolid(2, 2, PixelFormat.Rgba32, 1, 2, 3, 255));
+        var cur = new Byte[22 + png.Length];
+        cur[2] = 2;
+        cur[4] = 1;
+        cur[6] = 2;
+        cur[7] = 2;
+        WriteU16(cur, 10, 3);
+        WriteU16(cur, 12, 4);
+        WriteU32(cur, 14, png.Length);
+        WriteU32(cur, 18, 22);
+        png.CopyTo(cur, 22);
+
+        var frame = new IcoCodec().Decode(cur);
+
+        Assert.Equal(2, frame.Width);
+        Assert.Equal(2, frame.Height);
+        Assert.Equal(new Byte[] { 1, 2, 3, 255 }, frame.GetPixelSpan()[..4].ToArray());
+    }
+
+    [Fact]
+    [DisplayName("ICO DIB 条目应用 AND 透明掩码")]
+    public void DecodeIcoDibWithAndMask()
+    {
+        const Int32 width = 2;
+        const Int32 height = 1;
+        var dib = new Byte[40 + width * height * 4 + 4];
+        WriteU32(dib, 0, 40);
+        WriteU32(dib, 4, width);
+        WriteU32(dib, 8, height * 2);
+        WriteU16(dib, 12, 1);
+        WriteU16(dib, 14, 32);
+
+        const Int32 xorOffset = 40;
+        dib[xorOffset] = 255;
+        dib[xorOffset + 1] = 0;
+        dib[xorOffset + 2] = 0;
+        dib[xorOffset + 3] = 255;
+        dib[xorOffset + 4] = 0;
+        dib[xorOffset + 5] = 0;
+        dib[xorOffset + 6] = 255;
+        dib[xorOffset + 7] = 255;
+        dib[xorOffset + 8] = 0x40;
+
+        var ico = new Byte[22 + dib.Length];
+        ico[2] = 1;
+        ico[4] = 1;
+        ico[6] = width;
+        ico[7] = height;
+        WriteU32(ico, 14, dib.Length);
+        WriteU32(ico, 18, 22);
+        dib.CopyTo(ico, 22);
+
+        var frame = new IcoCodec().Decode(ico);
+        var pixels = frame.GetPixelSpan();
+
+        Assert.Equal(PixelFormat.Rgba32, frame.Format);
+        Assert.Equal(new Byte[] { 0, 0, 255, 255 }, pixels[..4].ToArray());
+        Assert.Equal(0, pixels[7]);
+    }
+
+    private static void WriteU16(Byte[] data, Int32 offset, Int32 value)
+    {
+        data[offset] = (Byte)value;
+        data[offset + 1] = (Byte)(value >> 8);
+    }
+
+    private static void WriteU32(Byte[] data, Int32 offset, Int32 value)
+    {
+        data[offset] = (Byte)value;
+        data[offset + 1] = (Byte)(value >> 8);
+        data[offset + 2] = (Byte)(value >> 16);
+        data[offset + 3] = (Byte)(value >> 24);
+    }
+    #endregion
+
     #region 动画元数据
     [Fact]
     [DisplayName("TryReadMetadata_单帧GIF_帧数为一")]

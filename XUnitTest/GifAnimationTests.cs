@@ -168,5 +168,64 @@ public class GifAnimationTests
 
         Assert.Equal(0, canvas.GetPixel(12, 4).G);
     }
+    [Fact]
+    [DisplayName("透明 GIF 解码保留透明像素")]
+    public void GifDecodeTransparent()
+    {
+        // 2x1：索引 1（红）不透明，索引 0（黑）为透明色
+        var data = new Byte[]
+        {
+            0x47, 0x49, 0x46, 0x38, 0x39, 0x61,
+            0x02, 0x00, 0x01, 0x00, 0xF0, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0xFF, 0x00, 0x00,
+            0x21, 0xF9, 0x04, 0x01, 0x00, 0x00, 0x00, 0x00,
+            0x2C, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x01, 0x00, 0x00,
+            0x02, 0x02, 0x0C, 0x05, 0x00,
+            0x3B,
+        };
+
+        var frame = new GifCodec().Decode(data, new ImageDecodeOptions { Format = PixelFormat.Rgba32 });
+        var pixels = frame.GetPixelSpan();
+
+        Assert.Equal(PixelFormat.Rgba32, frame.Format);
+        Assert.True(pixels[0] > 200 && pixels[1] < 40 && pixels[2] < 40);
+        Assert.Equal(255, pixels[3]);
+        Assert.Equal(0, pixels[7]);
+    }
+
+    [Fact]
+    [DisplayName("隔行 GIF 解码还原行序")]
+    public void GifDecodeInterlaced()
+    {
+        var source = ImageFrame.Create(4, 4, PixelFormat.Rgb24);
+        for (var y = 0; y < 4; y++)
+        {
+            for (var x = 0; x < 4; x++)
+            {
+                var offset = y * source.Stride + x * 3;
+                var red = x < 2;
+                source.Data.Span[offset] = red ? (Byte)255 : (Byte)0;
+                source.Data.Span[offset + 1] = 0;
+                source.Data.Span[offset + 2] = red ? (Byte)0 : (Byte)255;
+            }
+        }
+
+        var data = new GifCodec().Encode(source, new GifEncodeOptions { Interlaced = true, Colors = 2 });
+        var frame = new GifCodec().Decode(data, new ImageDecodeOptions { Format = PixelFormat.Rgb24 });
+
+        Assert.Equal(4, frame.Width);
+        Assert.Equal(4, frame.Height);
+        for (var y = 0; y < 4; y++)
+        {
+            for (var x = 0; x < 4; x++)
+            {
+                var offset = y * frame.Stride + x * 3;
+                var red = x < 2;
+                Assert.Equal(red ? 255 : 0, frame.Data.Span[offset]);
+                Assert.Equal(red ? 0 : 255, frame.Data.Span[offset + 2]);
+            }
+        }
+    }
+
     #endregion
 }

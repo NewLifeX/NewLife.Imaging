@@ -605,6 +605,68 @@ public class ImageCodecTests
         Assert.Equal(0, frame.Data.Span[1]);
     }
 
+    [Fact]
+    [DisplayName("PNG 2 位灰度解码并按位深缩放到 0-255")]
+    public void PngDecode2BitGray()
+    {
+        var raw = new Byte[] { 0, 0b00011011 };
+        var png = CreatePng(0, 2, 4, 1, raw);
+        var frame = new PngCodec().Decode(png);
+
+        Assert.Equal(PixelFormat.Gray8, frame.Format);
+        Assert.Equal(new Byte[] { 0, 85, 170, 255 }, frame.Data.ToArray());
+    }
+
+    [Fact]
+    [DisplayName("PNG 4 位调色板解码")]
+    public void PngDecode4BitPalette()
+    {
+        var palette = new Byte[] { 255, 0, 0, 0, 255, 0 };
+        var raw = new Byte[] { 0, 0x01 };
+        var png = CreatePng(3, 4, 2, 1, raw, palette);
+        var frame = new PngCodec().Decode(png, new ImageDecodeOptions { Format = PixelFormat.Rgb24 });
+
+        Assert.Equal(PixelFormat.Rgb24, frame.Format);
+        Assert.Equal(new Byte[] { 255, 0, 0, 0, 255, 0 }, frame.Data.ToArray());
+    }
+
+    [Fact]
+    [DisplayName("PNM P1 ASCII 位图解码")]
+    public void PnmDecodesAsciiPbm()
+    {
+        var data = Encoding.ASCII.GetBytes("P1\n3 1\n0 1 0\n");
+        var frame = new PnmCodec().Decode(data, new ImageDecodeOptions { Format = PixelFormat.Gray8 });
+
+        Assert.Equal(PixelFormat.Gray8, frame.Format);
+        Assert.Equal(new Byte[] { 255, 0, 255 }, frame.Data.ToArray());
+    }
+
+    [Fact]
+    [DisplayName("PNM P3 ASCII 真彩色解码")]
+    public void PnmDecodesAsciiPpm()
+    {
+        var data = Encoding.ASCII.GetBytes("P3\n2 1\n255\n255 0 0 0 255 0\n");
+        var frame = new PnmCodec().Decode(data, new ImageDecodeOptions { Format = PixelFormat.Rgb24 });
+
+        Assert.Equal(PixelFormat.Rgb24, frame.Format);
+        Assert.Equal(new Byte[] { 255, 0, 0, 0, 255, 0 }, frame.Data.ToArray());
+    }
+
+    [Fact]
+    [DisplayName("PNM P7 PAM RGBA 解码")]
+    public void PamDecodesRgba()
+    {
+        var header = Encoding.ASCII.GetBytes("P7\nWIDTH 2\nHEIGHT 1\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n");
+        var data = new Byte[header.Length + 8];
+        header.CopyTo(data, 0);
+        new Byte[] { 255, 0, 0, 255, 0, 255, 0, 128 }.CopyTo(data, header.Length);
+
+        var frame = new PnmCodec().Decode(data, new ImageDecodeOptions { Format = PixelFormat.Rgba32 });
+
+        Assert.Equal(PixelFormat.Rgba32, frame.Format);
+        Assert.Equal(new Byte[] { 255, 0, 0, 255, 0, 255, 0, 128 }, frame.Data.ToArray());
+    }
+
     private static Byte[] CreatePng(Byte colorType, Byte bitDepth, Int32 width, Int32 height, Byte[] filtered, Byte[] palette = null, Byte[] trns = null)
     {
         using var output = new CodecBufferWriter();

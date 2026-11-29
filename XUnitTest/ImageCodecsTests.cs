@@ -93,6 +93,36 @@ public class ImageCodecsTests
         Assert.Throws<NotSupportedException>(() => ImageCodecs.Decode(new Byte[] { 1, 2, 3 }));
     }
 
+    [Fact]
+    [DisplayName("内置编解码器暴露正确的能力标志")]
+    public void BuiltInCodecsExposeCapabilities()
+    {
+        var png = new PngCodec();
+        Assert.True(png.Capabilities.HasFlag(ImageCodecCapabilities.Decode));
+        Assert.True(png.Capabilities.HasFlag(ImageCodecCapabilities.Encode));
+        Assert.True(png.Capabilities.HasFlag(ImageCodecCapabilities.Info));
+        Assert.True(png.Capabilities.HasFlag(ImageCodecCapabilities.Metadata));
+        Assert.True(png.Capabilities.HasFlag(ImageCodecCapabilities.DecodeToBuffer));
+        Assert.True(png.Capabilities.HasFlag(ImageCodecCapabilities.Frames));
+
+        var jpeg = new JpegCodec();
+        Assert.True(jpeg.Capabilities.HasFlag(ImageCodecCapabilities.Metadata));
+        Assert.False(jpeg.Capabilities.HasFlag(ImageCodecCapabilities.Frames));
+
+        var webp = new WebPCodec();
+        Assert.True(webp.Capabilities.HasFlag(ImageCodecCapabilities.Metadata));
+        Assert.True(webp.Capabilities.HasFlag(ImageCodecCapabilities.DecodeToBuffer));
+        Assert.True(webp.Capabilities.HasFlag(ImageCodecCapabilities.Frames));
+
+        var bmp = new BmpCodec();
+        Assert.True(bmp.Capabilities.HasFlag(ImageCodecCapabilities.Encode));
+        Assert.False(bmp.Capabilities.HasFlag(ImageCodecCapabilities.Frames));
+
+        var pnm = new PnmCodec();
+        Assert.False(pnm.Capabilities.HasFlag(ImageCodecCapabilities.Metadata));
+        Assert.True(pnm.Capabilities.HasFlag(ImageCodecCapabilities.DecodeToBuffer));
+    }
+
     private sealed class FakeCodec : ImageCodec
     {
         public override String Name => "Fake";

@@ -253,6 +253,28 @@ public class ImageCanvasAdvancedTests
 
         Assert.Equal(destination.ToArray(), result.ToArray());
     }
+
+    [Theory]
+    [DisplayName("Composite_全部混合模式_按参考公式输出")]
+    [InlineData(ImageBlendMode.SourceOver, 120, 90, 85, 255)]
+    [InlineData(ImageBlendMode.Copy, 200, 100, 50, 128)]
+    [InlineData(ImageBlendMode.SourceIn, 200, 100, 50, 128)]
+    [InlineData(ImageBlendMode.SourceOut, 0, 0, 0, 0)]
+    [InlineData(ImageBlendMode.DestinationOver, 40, 80, 120, 255)]
+    [InlineData(ImageBlendMode.DestinationIn, 40, 80, 120, 128)]
+    [InlineData(ImageBlendMode.DestinationOut, 40, 80, 120, 127)]
+    [InlineData(ImageBlendMode.Xor, 120, 90, 85, 127)]
+    [InlineData(ImageBlendMode.Plus, 93, 87, 97, 255)]
+    [InlineData(ImageBlendMode.Clear, 0, 0, 0, 0)]
+    public void Composite_EachMode_MatchesReference(ImageBlendMode mode, Int32 r, Int32 g, Int32 b, Int32 a)
+    {
+        var destination = TestImages.CreateSolid(1, 1, PixelFormat.Rgba32, 40, 80, 120, 255);
+        var source = TestImages.CreateSolid(1, 1, PixelFormat.Rgba32, 200, 100, 50, 128);
+
+        var result = ImageProcessor.Composite(destination, source, 0, 0, mode);
+
+        Assert.Equal(new Byte[] { (Byte)r, (Byte)g, (Byte)b, (Byte)a }, result.GetPixelSpan()[..4].ToArray());
+    }
     #endregion
 
     #region 方向旋正

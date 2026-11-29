@@ -1,7 +1,9 @@
+using System.Buffers.Binary;
 using System.ComponentModel;
 using System.Text;
 using NewLife.Imaging;
 using NewLife.Imaging.Codecs;
+using NewLife.Imaging.Codecs.Png;
 using SixLabors.ImageSharp.PixelFormats;
 using Xunit;
 
@@ -289,6 +291,106 @@ public class MetadataProfileTests
         Assert.True(new JpegCodec().TryReadMetadata(data, out var read));
         Assert.NotNull(read.Exif);
         Assert.NotNull(read.Xmp);
+    }
+
+    [Fact]
+    [DisplayName("EXIF GPS 经纬度解析")]
+    public void ExifProfileReadsGpsCoordinates()
+    {
+        var metadata = new ImageMetadata { Exif = CreateGpsExif() };
+
+        var exif = metadata.ExifProfile;
+
+        Assert.NotNull(exif);
+        Assert.Equal(31.5, exif.GpsLatitude!.Value, 3);
+        Assert.Equal(121.5, exif.GpsLongitude!.Value, 3);
+    }
+
+    [Fact]
+    [DisplayName("TIFF 读取 ICC 原始配置")]
+    public void TiffReadsIccProfile()
+    {
+        var icc = new Byte[] { 1, 2, 3, 4, 5 };
+        var data = TestTiff.CreateWithIcc(icc);
+
+        Assert.True(new TiffCodec().TryReadMetadata(data, out var metadata));
+        Assert.Equal(icc, metadata.IccProfile);
+    }
+
+    [Fact]
+    [DisplayName("PNG zTXt/iTXt 文本块解码")]
+    public void PngReadsCompressedAndInternationalText()
+    {
+        var png = CreateTextPng();
+
+        Assert.True(new PngCodec().TryReadMetadata(png, out var metadata));
+        Assert.Equal("compressed text", metadata.Text["Note"]);
+        Assert.Equal("国际化标题", metadata.Text["Title"]);
+    }
+
+    private static Byte[] CreateGpsExif()
+    {
+        var data = new Byte[128];
+        data[0] = (Byte)'I';
+        data[1] = (Byte)'I';
+        data[2] = 42;
+        data[4] = 8;
+
+        data[8] = 1;
+        WriteEntry(data, 10, 0x8825, 4, 1, 26);
+
+        data[26] = 4;
+        WriteEntry(data, 28, 0x0001, 2, 2, 0x4E);
+        WriteEntry(data, 40, 0x0002, 5, 3, 80);
+        WriteEntry(data, 52, 0x0003, 2, 2, 0x45);
+        WriteEntry(data, 64, 0x0004, 5, 3, 104);
+
+        WriteRational(data, 80, 31, 1);
+        WriteRational(data, 88, 30, 1);
+        WriteRational(data, 96, 0, 1);
+        WriteRational(data, 104, 121, 1);
+        WriteRational(data, 112, 30, 1);
+        WriteRational(data, 120, 0, 1);
+
+        return data;
+    }
+
+    private static void WriteRational(Byte[] data, Int32 offset, Int32 numerator, Int32 denominator)
+    {
+        BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(offset), numerator);
+        BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(offset + 4), denominator);
+    }
+
+    private static Byte[] CreateTextPng()
+    {
+        using var output = new CodecBufferWriter();
+        output.WriteBytes(PngShared.Signature);
+
+        var ihdr = new Byte[13];
+        BinaryPrimitives.WriteInt32BigEndian(ihdr.AsSpan(0), 2);
+        BinaryPrimitives.WriteInt32BigEndian(ihdr.AsSpan(4), 1);
+        ihdr[8] = 8;
+        ihdr[9] = 0;
+        PngShared.WriteChunk(output, PngShared.IhdrType, ihdr);
+
+        var note = Encoding.ASCII.GetBytes("Note");
+        var compressed = PngShared.CompressZlib(Encoding.UTF8.GetBytes("compressed text"));
+        var ztxt = new Byte[note.Length + 2 + compressed.Length];
+        note.CopyTo(ztxt, 0);
+        compressed.CopyTo(ztxt, note.Length + 2);
+        PngShared.WriteChunk(output, Encoding.ASCII.GetBytes("zTXt"), ztxt);
+
+        var title = Encoding.ASCII.GetBytes("Title");
+        var text = Encoding.UTF8.GetBytes("国际化标题");
+        var itxt = new Byte[title.Length + 5 + text.Length];
+        title.CopyTo(itxt, 0);
+        text.CopyTo(itxt, title.Length + 5);
+        PngShared.WriteChunk(output, Encoding.ASCII.GetBytes("iTXt"), itxt);
+
+        PngShared.WriteChunk(output, PngShared.IdatType, PngShared.CompressZlib([0, 0x40, 0x80]));
+        PngShared.WriteChunk(output, PngShared.IendType, ReadOnlySpan<Byte>.Empty);
+
+        return output.ToArray();
     }
 
     private static Byte[] CreateExif()

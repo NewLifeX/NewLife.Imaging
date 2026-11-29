@@ -274,10 +274,10 @@ internal static class PnmDecoder
                 else
                 {
                     var offset = x * 4;
-                    var gray = Scale(reader.ReadSample(pam.MaxValue), pam.MaxValue);
-                    var alpha = Scale(reader.ReadSample(pam.MaxValue), pam.MaxValue);
                     if (pam.Depth == 2)
                     {
+                        var gray = Scale(reader.ReadSample(pam.MaxValue), pam.MaxValue);
+                        var alpha = Scale(reader.ReadSample(pam.MaxValue), pam.MaxValue);
                         row[offset] = gray;
                         row[offset + 1] = gray;
                         row[offset + 2] = gray;
@@ -285,10 +285,10 @@ internal static class PnmDecoder
                     }
                     else
                     {
-                        row[offset] = gray;
+                        row[offset] = Scale(reader.ReadSample(pam.MaxValue), pam.MaxValue);
                         row[offset + 1] = Scale(reader.ReadSample(pam.MaxValue), pam.MaxValue);
                         row[offset + 2] = Scale(reader.ReadSample(pam.MaxValue), pam.MaxValue);
-                        row[offset + 3] = alpha;
+                        row[offset + 3] = Scale(reader.ReadSample(pam.MaxValue), pam.MaxValue);
                     }
                 }
             }

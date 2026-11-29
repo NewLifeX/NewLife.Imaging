@@ -159,4 +159,39 @@ public class ImageCanvasFillTests
         }
         Assert.True(changed > 5);
     }
+
+    [Fact]
+    [DisplayName("DrawPath_对角折线_写入抗锯齿像素")]
+    public void DrawPathDiagonalDrawsCoverage()
+    {
+        var (canvas, _) = CreateCanvas(8, 8);
+        canvas.Clear(ImageColor.Black);
+
+        var path = new ImagePath();
+        path.MoveTo(1, 1);
+        path.LineTo(6, 6);
+        canvas.DrawPath(path, ImageColor.White);
+
+        Assert.True(canvas.GetPixel(1, 1).R > 0);
+        Assert.True(canvas.GetPixel(3, 3).R > 0);
+        Assert.True(canvas.GetPixel(6, 6).R > 0);
+        Assert.Equal(0, canvas.GetPixel(1, 6).R);
+    }
+
+    [Fact]
+    [DisplayName("DrawPath_受裁剪区约束")]
+    public void DrawPathRespectsClip()
+    {
+        var (canvas, _) = CreateCanvas(8, 8);
+        canvas.Clear(ImageColor.Black);
+        canvas.SetClip(0, 0, 4, 4);
+
+        var path = new ImagePath();
+        path.MoveTo(1, 1);
+        path.LineTo(6, 6);
+        canvas.DrawPath(path, ImageColor.White);
+
+        Assert.True(canvas.GetPixel(2, 2).R > 0);
+        Assert.Equal(0, canvas.GetPixel(6, 6).R);
+    }
 }

@@ -36,6 +36,73 @@ public class ImageCodecContractTests
         Assert.Equal("CUR", cur);
         Assert.True(new PnmCodec().TryDetectFormat(Encoding.ASCII.GetBytes("P6\n1 1\n255\n"), out var ppm));
         Assert.Equal("PPM", ppm);
+        Assert.True(new PnmCodec().TryDetectFormat(Encoding.ASCII.GetBytes("P1\n1 1\n0\n"), out var pbm));
+        Assert.Equal("PBM", pbm);
+        Assert.True(new PnmCodec().TryDetectFormat(Encoding.ASCII.GetBytes("P2\n1 1\n255\n"), out var pgm));
+        Assert.Equal("PGM", pgm);
+        Assert.True(new PnmCodec().TryDetectFormat(Encoding.ASCII.GetBytes("P5\n1 1\n255\n"), out var pgmRaw));
+        Assert.Equal("PGM", pgmRaw);
+        Assert.True(new PnmCodec().TryDetectFormat(Encoding.ASCII.GetBytes("P7\nENDHDR\n"), out var pam));
+        Assert.Equal("PAM", pam);
+    }
+    #endregion
+
+    #region 调色板与 YCCK
+    [Fact]
+    [DisplayName("TIFF 调色板解码")]
+    public void TiffDecodesPalette()
+    {
+        var colorMap = new UInt16[768];
+        colorMap[0] = 65535;
+        colorMap[256 + 1] = 65535;
+        var data = TestTiff.CreatePalette([0, 1], colorMap);
+
+        var frame = new TiffCodec().Decode(data);
+
+        Assert.Equal(PixelFormat.Rgb24, frame.Format);
+        Assert.Equal(new Byte[] { 255, 0, 0, 0, 255, 0 }, frame.Data.ToArray());
+    }
+
+    [Fact]
+    [DisplayName("JPEG Adobe YCCK 解码")]
+    public void JpegDecodesAdobeYcck()
+    {
+        var frame = new ImageFrame(16, 16, PixelFormat.Cmyk32);
+        var pixels = frame.GetPixelSpan();
+        for (var i = 0; i < pixels.Length; i += 4)
+        {
+            pixels[i] = 255 - 124;
+            pixels[i + 1] = 255 - 86;
+            pixels[i + 2] = 255 - 182;
+            pixels[i + 3] = 0;
+        }
+
+        var jpeg = new JpegCodec().Encode(frame, 95);
+        var adobe = IndexOf(jpeg, Encoding.ASCII.GetBytes("Adobe"));
+        Assert.True(adobe > 0);
+        jpeg[adobe + 11] = 2;
+
+        var decoded = new JpegCodec().Decode(jpeg);
+        var data = decoded.GetPixelSpan();
+
+        Assert.InRange(data[0], 192, 208);
+        Assert.InRange(data[1], 92, 108);
+        Assert.InRange(data[2], 42, 58);
+    }
+
+    private static Int32 IndexOf(Byte[] data, Byte[] pattern)
+    {
+        for (var i = 0; i + pattern.Length <= data.Length; i++)
+        {
+            var match = true;
+            for (var j = 0; j < pattern.Length; j++)
+            {
+                if (data[i + j] != pattern[j]) { match = false; break; }
+            }
+            if (match) return i;
+        }
+
+        return -1;
     }
     #endregion
 

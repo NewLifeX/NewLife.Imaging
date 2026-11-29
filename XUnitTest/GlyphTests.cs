@@ -119,4 +119,27 @@ public class GlyphTests
         Assert.Equal((Byte)20, pixel.G);
         Assert.Equal((Byte)30, pixel.B);
     }
+
+    [Fact]
+    [DisplayName("内置数学符号提供 8x8 字形")]
+    public void MathSymbolsProvideGlyphs()
+    {
+        foreach (var ch in "×÷±√∑∫π≠≤≥∞")
+        {
+            Assert.True(BitmapFont.GlyphSource.TryGetGlyph(ch, out var glyph), ch.ToString());
+            Assert.Equal(8, glyph.Width);
+            Assert.Equal(8, glyph.Height);
+            Assert.Contains(glyph.Coverage, v => v == 255);
+        }
+    }
+
+    [Fact]
+    [DisplayName("中文字形字符集数量与字形一致")]
+    public void ChineseGlyphCountMatchesSubset()
+    {
+        Assert.Equal(347, ChineseGlyphs.Chars.Length);
+        Assert.Equal(347, ChineseGlyphs.Chars.Distinct().Count());
+        foreach (var ch in ChineseGlyphs.Chars)
+            Assert.True(ChineseGlyphs.GlyphSource.TryGetGlyph(ch, out _), ch.ToString());
+    }
 }
