@@ -30,6 +30,7 @@ internal static class TiffDecoder
         public Int32[] TileOffsets = [];
         public Int32[] TileByteCounts = [];
         public Int32[] ColorMap = [];
+        public Int32 T4Options;
         public Byte[] JpegTables;
         public Int32 Orientation = 1;
         public Double DpiX;
@@ -187,6 +188,7 @@ internal static class TiffDecoder
                 TileOffsets = GetInts(data, tags, 324, little),
                 TileByteCounts = GetInts(data, tags, 325, little),
                 ColorMap = GetInts(data, tags, 320, little),
+                T4Options = GetInt(data, tags, 292, little, 0),
                 JpegTables = GetBytes(data, tags, 347, little),
                 Orientation = GetInt(data, tags, 274, little, 1),
                 DpiX = GetRational(data, tags, 282, little),
@@ -222,6 +224,7 @@ internal static class TiffDecoder
 
     private static ImageFrame DecodePage(ReadOnlySpan<Byte> data, Ifd ifd, PixelFormat? target)
     {
+        if (ifd.Compression is 3 or 4) return DecodeCcitt(data, ifd);
         if (ifd.Compression == 7) return DecodeJpeg(data, ifd);
         if (ifd.PlanarConfig == 2) return DecodePlanar(data, ifd);
         if (ifd.PlanarConfig != 1) throw new NotSupportedException("Planar TIFF is not supported.");
@@ -520,6 +523,28 @@ internal static class TiffDecoder
 
         if (writtenRows < height) throw new InvalidDataException("The TIFF pixel data is truncated.");
         if (ifd.Photometric == 3) return ApplyColorMap(frame, ifd.ColorMap, 1 << bits);
+
+        return frame;
+    }
+
+    private static ImageFrame DecodeCcitt(ReadOnlySpan<Byte> data, Ifd ifd)
+    {
+        var frame = new ImageFrame(ifd.Width, ifd.Height, PixelFormat.Gray8);
+        var target = frame.GetPixelSpan();
+        var written = 0;
+        for (var i = 0; i < ifd.StripOffsets.Length && written < ifd.Height; i++)
+        {
+            var offset = ifd.StripOffsets[i];
+            var length = i < ifd.StripByteCounts.Length ? ifd.StripByteCounts[i] : 0;
+            if (offset < 0 || length <= 0 || offset + length > data.Length) throw new InvalidDataException("The CCITT strip is truncated.");
+
+            var rows = Math.Min(ifd.RowsPerStrip, ifd.Height - written);
+            var block = CcittDecoder.Decode(data.Slice(offset, length), ifd.Width, rows, ifd.Compression == 4, (ifd.T4Options & 1) != 0);
+            block.CopyTo(target.Slice(written * ifd.Width, block.Length));
+            written += rows;
+        }
+
+        if (written < ifd.Height) throw new InvalidDataException("The CCITT data is truncated.");
 
         return frame;
     }

@@ -1,6 +1,8 @@
 using System;
 using System.ComponentModel;
 
+using ImageMagick;
+
 using NewLife.Imaging;
 using NewLife.Imaging.Codecs;
 using Xunit;
@@ -38,6 +40,33 @@ public class TiffAdvancedTests
 
         Assert.Equal(PixelFormat.Rgb24, frame.Format);
         Assert.Equal(new Byte[] { 1, 2, 3, 4, 5, 6 }, frame.Data.ToArray());
+    }
+
+    [Theory]
+    [InlineData("group4")]
+    [InlineData("group3")]
+    [DisplayName("TIFF CCITT G3/G4 解码")]
+    public void DecodesCcitt(String compression)
+    {
+        using var image = new MagickImage(MagickColors.White, 16u, 8u);
+        using (var pixels = image.GetPixels())
+        {
+            for (var y = 2; y < 6; y++)
+            {
+                for (var x = 2; x < 10; x++) pixels.SetPixel(x, y, new Byte[] { 0, 0, 0 });
+            }
+        }
+        image.Settings.SetDefine("tiff:compression", compression);
+        var data = image.ToByteArray(MagickFormat.Tiff);
+
+        var frame = new TiffCodec().Decode(data);
+
+        Assert.Equal(16, frame.Width);
+        Assert.Equal(8, frame.Height);
+        Assert.Equal(255, frame.GetRowSpan(0)[0]);
+        Assert.Equal(0, frame.GetRowSpan(2)[2]);
+        Assert.Equal(255, frame.GetRowSpan(2)[10]);
+        Assert.Equal(0, frame.GetRowSpan(5)[9]);
     }
 
     [Fact]
