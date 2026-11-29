@@ -902,7 +902,7 @@ public sealed partial class WebPCodec : ImageCodec, IImageFrameDecoder, IImageFr
             }
 
             var ordered = new List<Int32>(symbols);
-            ordered.Sort((a, b) => freq[a] != freq[b] ? freq[a].CompareTo(b) : a.CompareTo(b));
+            ordered.Sort((a, b) => freq[a] != freq[b] ? freq[a].CompareTo(freq[b]) : a.CompareTo(b));
 
             Array.Clear(lengths, 0, n);
             var index = 0;
