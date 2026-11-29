@@ -118,6 +118,23 @@ public class OpenJpegTests
     }
 
     [Fact]
+    [DisplayName("16 位灰度 JP2 归一化到 8 位输出")]
+    public void Decodes16BitGray()
+    {
+        if (!OpenJpegDecoder.IsAvailable) return;
+
+        var frame = new OpenJpegDecoder().Decode(ReadFile("openjpeg-16bit.jp2"));
+
+        Assert.Equal(PixelFormat.Gray8, frame.Format);
+        Assert.Equal(2, frame.Width);
+        Assert.Equal(1, frame.Height);
+
+        var row = frame.GetRowSpan(0);
+        Assert.Equal(0, row[0]);
+        Assert.Equal(255, row[1]);
+    }
+
+    [Fact]
     [DisplayName("只有 JP2 签名时给出明确异常")]
     public void RejectsSignatureOnly()
     {

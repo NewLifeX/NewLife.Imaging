@@ -428,6 +428,9 @@ public sealed class OpenJpegDecoder : ImageDecoder
             if (comps == IntPtr.Zero || components <= 0) throw new InvalidDataException("opj_image has no component");
 
             // 未声明色彩空间时按通道数推断：1 通道灰度，3/4 通道按 RGB(A)
+            // 部分编码器给灰度图写 sRGB 色彩盒，这里按实际通道数纠正
+            if (colorSpace == ColorSpaceSrgb && components <= 2) colorSpace = ColorSpaceGray;
+
             if (colorSpace == ColorSpaceUnknown || colorSpace == ColorSpaceUnspecified)
             {
                 colorSpace = components switch
@@ -524,13 +527,12 @@ public sealed class OpenJpegDecoder : ImageDecoder
 
         private static Byte ToByte(Int32 value, Int32 bits, Boolean signed)
         {
-            if (bits <= 0 || bits > 24) bits = 8;
+            if (bits <= 0 || bits > 31) bits = 8;
 
-            var shift = bits - 1;
-            if (signed) value += 1 << shift;
+            var sample = (Int64)value;
+            if (signed) sample += 1L << (bits - 1);
 
-            var max = (1 << bits) - 1;
-            var result = (Int64)value * 255 / max;
+            var result = sample * 255 / ((1L << bits) - 1);
             if (result < 0) result = 0;
             if (result > 255) result = 255;
 
