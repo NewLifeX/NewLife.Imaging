@@ -30,6 +30,12 @@ public static class ImageCodecs
     /// <param name="codec">编解码器实例</param>
     public static void Register(IImageCodecInfo codec) => Default.Register(codec);
 
+    /// <summary>按优先级注册编解码器</summary>
+    /// <param name="codec">编解码器实例</param>
+    /// <param name="priority">优先级，数值越大越优先</param>
+    /// <param name="replace">是否替换同类型的已有注册</param>
+    public static void Register(IImageCodecInfo codec, Int32 priority, Boolean replace = false) => Default.Register(codec, priority, replace);
+
     /// <summary>注册解码器</summary>
     /// <param name="decoder">解码器实例</param>
     /// <param name="priority">优先级</param>

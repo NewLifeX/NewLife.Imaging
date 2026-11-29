@@ -62,7 +62,7 @@ public sealed class ImageCodecRegistry
     #endregion
 
     #region 注册
-    /// <summary>注册内置的纯托管编解码器，重复调用不会重复注册</summary>
+    /// <summary>注册内置编解码器；Windows 目标框架下追加系统图像管线（WIC）实现</summary>
     public void RegisterDefaults()
     {
         lock (_lock)
@@ -91,6 +91,19 @@ public sealed class ImageCodecRegistry
             // JPEG 2000 与 JPEG XL 同样只做系统探测：找不到原生库时保留“不支持”的明确报错
             if (OpenJpegDecoder.IsAvailable) Add(new OpenJpegDecoder(), 0);
             if (LibJxlDecoder.IsAvailable) Add(new LibJxlDecoder(), 0);
+#endif
+
+#if WINDOWS
+            // 系统图像管线与托管实现同优先级：托管先注册，同分时托管优先；HEIC/AVIF 等托管没有的格式由系统承接。
+            // 基准数据确认系统实现更快的格式，再把对应实例的优先级上调。
+            if (WindowsImagingCodec.IsSupported)
+            {
+                foreach (var format in new[] { "jpeg", "png", "bmp", "gif", "tiff", "heic", "avif", "ico" })
+                {
+                    var codec = WindowsImagingCodec.Create(format);
+                    if (codec != null) Add(codec, 0);
+                }
+            }
 #endif
         }
     }

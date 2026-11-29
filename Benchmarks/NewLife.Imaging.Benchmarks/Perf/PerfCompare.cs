@@ -673,6 +673,9 @@ public static class PerfCompare
             ["Stb"] = () => new StbCodec(),
             ["Magick"] = () => new MagickCodec(),
             ["Drawing"] = () => new DrawingCodec(),
+#if WINDOWS
+            ["WIC"] = () => new WicCodec(),
+#endif
         };
 
         // GDI+ 只有 Windows 上有实现，其它平台不注册
