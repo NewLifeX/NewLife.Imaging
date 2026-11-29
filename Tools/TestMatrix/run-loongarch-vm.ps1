@@ -70,7 +70,17 @@ function Invoke-Wsl([String]$Command) {
 
 function ConvertTo-WslPath([String]$Path) {
     $full = [System.IO.Path]::GetFullPath($Path)
-    if ($DryRun) { return $full.Replace('\', '/') }
+    if ($DryRun) {
+        # 与 wslpath -a 一致：C:\x\y → /mnt/c/x/y
+        if ($full -match '^([A-Za-z]):\\?(.*)$') {
+            $drive = $Matches[1].ToLowerInvariant()
+            $rest = $Matches[2].Replace('\', '/')
+
+            return "/mnt/$drive/$rest"
+        }
+
+        return $full.Replace('\', '/')
+    }
 
     $converted = & wsl -d $Distro wslpath -a ($full.Replace('\', '/'))
     if ($LASTEXITCODE -ne 0) { throw "wslpath 转换失败：$full" }
@@ -101,6 +111,12 @@ Invoke-Wsl "bash $scriptPath --check"
 
 Write-Host '==> 注入载荷并启动 QEMU 虚拟机'
 Invoke-Wsl "cd $(ConvertTo-WslPath $RepoRoot) && bash $scriptPath --payload $payload --out $out --timeout $Timeout"
+
+if ($DryRun) {
+    Write-Host ''
+    Write-Host '（DryRun：跳过基线生成与 verify）'
+    exit 0
+}
 
 # 3. 与 x64 基线对比
 if (-not (Test-Path $Baseline)) {
