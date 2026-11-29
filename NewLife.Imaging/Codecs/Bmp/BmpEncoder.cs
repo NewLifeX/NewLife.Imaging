@@ -328,4 +328,3 @@ internal static class BmpEncoder
 
     private static void WriteLE32(Byte[] buffer, Int32 offset, Int32 value) => WriteLE32(buffer.AsSpan(), offset, value);
 }
-

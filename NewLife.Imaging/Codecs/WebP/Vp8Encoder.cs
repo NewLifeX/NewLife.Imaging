@@ -54,7 +54,7 @@ internal static class Vp8Encoder
         return data;
     }
 
-    private static Byte[] EncodeFrame(ImageFrame frame, Int32 quality)
+    internal static Byte[] EncodeFrame(ImageFrame frame, Int32 quality)
     {
         var width = frame.Width;
         var height = frame.Height;

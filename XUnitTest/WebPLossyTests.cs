@@ -31,6 +31,33 @@ public class WebPLossyTests
     }
 
     [Fact]
+    [DisplayName("WebP 有损编码写入 ALPH 并保留 Alpha")]
+    public void LossyKeepsAlpha()
+    {
+        var frame = new ImageFrame(16, 16, PixelFormat.Rgba32);
+        var pixels = frame.GetPixelSpan();
+        for (var y = 0; y < frame.Height; y++)
+        {
+            for (var x = 0; x < frame.Width; x++)
+            {
+                var i = (y * frame.Width + x) * 4;
+                pixels[i] = (Byte)(x * 16);
+                pixels[i + 1] = (Byte)(y * 16);
+                pixels[i + 2] = 80;
+                pixels[i + 3] = (Byte)(x * 16);
+            }
+        }
+
+        var codec = new WebPCodec();
+        var data = codec.Encode(frame, new WebpEncodeOptions { Lossless = false, Quality = 90 });
+        Assert.True(data.AsSpan().IndexOf("ALPH"u8) >= 0);
+
+        var decoded = codec.Decode(data, new ImageDecodeOptions { Format = PixelFormat.Rgba32 });
+        var actual = decoded.GetPixelSpan();
+        for (var i = 3; i < actual.Length; i += 4) Assert.Equal(pixels[i], actual[i]);
+    }
+
+    [Fact]
     [DisplayName("WebP 有损编码可被 ImageSharp 解码")]
     public void LossyIsReadableByImageSharp()
     {

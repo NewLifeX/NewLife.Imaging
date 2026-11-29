@@ -113,6 +113,18 @@ internal static class WebPAnimation
     /// <param name="frameOptions">逐帧选项，可为空</param>
     /// <param name="metadata">元数据，可为空</param>
     public static void Encode(WebPCodec codec, IReadOnlyList<ImageFrame> frames, IReadOnlyList<Int32> delays, Int32 loopCount, IBufferWriter<Byte> writer, IReadOnlyList<ImageFrameEncodeOptions> frameOptions, ImageMetadata metadata = null)
+        => Encode(codec, frames, delays, loopCount, writer, frameOptions, null, metadata);
+
+    /// <summary>编码动画，支持逐帧偏移、混合、处置方式与有损/无损选择</summary>
+    /// <param name="codec">WebP 编码器</param>
+    /// <param name="frames">帧列表</param>
+    /// <param name="delays">各帧延时（毫秒）</param>
+    /// <param name="loopCount">循环次数，0 表示无限</param>
+    /// <param name="writer">目标写入器</param>
+    /// <param name="frameOptions">逐帧选项，可为空</param>
+    /// <param name="encodeOptions">编码选项，可为空（默认无损）</param>
+    /// <param name="metadata">元数据，可为空</param>
+    public static void Encode(WebPCodec codec, IReadOnlyList<ImageFrame> frames, IReadOnlyList<Int32> delays, Int32 loopCount, IBufferWriter<Byte> writer, IReadOnlyList<ImageFrameEncodeOptions> frameOptions, WebpEncodeOptions encodeOptions, ImageMetadata metadata = null)
     {
         if (frames == null) throw new ArgumentNullException(nameof(frames));
         if (frames.Count == 0) throw new ArgumentException("At least one frame is required.", nameof(frames));
@@ -159,8 +171,9 @@ internal static class WebPAnimation
 
             var duration = i < delays.Count ? delays[i] : 100;
             duration = Math.Max(0, Math.Min(0xFFFFFF, duration));
-            var still = codec.Encode(frame, 90);
-            if (still.Length < 20) throw new InvalidDataException("The encoded WebP frame is truncated.");
+            var lossless = encodeOptions?.Lossless ?? true;
+            var frameData = lossless ? codec.Encode(frame, 90).AsSpan(12) : codec.EncodeLossyChunks(frame, encodeOptions?.Quality ?? 90).AsSpan();
+            if (frameData.Length < 8) throw new InvalidDataException("The encoded WebP frame is truncated.");
 
             var dispose = options?.Disposal switch
             {
@@ -170,7 +183,7 @@ internal static class WebPAnimation
             };
             var blend = options?.Blend == false ? 1 : 0;
 
-            var chunk = still.AsSpan(12);
+            var chunk = frameData;
             WriteChunkHeader(body, "ANMF", 16 + chunk.Length);
             WriteU24(body, left / 2);
             WriteU24(body, top / 2);

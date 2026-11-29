@@ -33,14 +33,7 @@ public sealed partial class WebPCodec
     /// <param name="writer">目标写入器</param>
     /// <param name="options">编码选项</param>
     /// <returns>多帧写入器</returns>
-    public IImageFrameWriter CreateWriter(IBufferWriter<Byte> writer, ImageEncodeOptions options = null)
-    {
-        // 与单帧编码一致：显式要求有损直接报错
-        if (options is WebpEncodeOptions { Lossless: false })
-            throw new NotSupportedException("Lossy WebP encoding is not supported yet; use Lossless = true.");
-
-        return new WebPFrameWriter(this, writer, options);
-    }
+    public IImageFrameWriter CreateWriter(IBufferWriter<Byte> writer, ImageEncodeOptions options = null) => new WebPFrameWriter(this, writer, options);
 
     /// <summary>将多帧异步写入流</summary>
     /// <param name="frames">帧列表</param>
@@ -230,8 +223,9 @@ public sealed partial class WebPCodec
             if (_current != null) CommitFrame();
             if (_frames.Count == 0) throw new InvalidOperationException("At least one frame is required.");
 
-            var loopCount = _options is WebpEncodeOptions webp ? webp.LoopCount : 0;
-            WebPAnimation.Encode(_codec, _frames, _delays, loopCount, _writer, _frameOptions, ImageEncoder.ApplyPreservePolicy(_options?.Metadata, _options));
+            var webp = _options as WebpEncodeOptions;
+            var loopCount = webp?.LoopCount ?? 0;
+            WebPAnimation.Encode(_codec, _frames, _delays, loopCount, _writer, _frameOptions, webp, ImageEncoder.ApplyPreservePolicy(_options?.Metadata, _options));
             _committed = true;
         }
 

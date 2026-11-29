@@ -1,6 +1,7 @@
 using System.Buffers;
 
 using NewLife.Imaging.Codecs.WebP;
+using NewLife.Imaging.Processing;
 
 namespace NewLife.Imaging.Codecs;
 
@@ -126,12 +127,108 @@ public sealed partial class WebPCodec : ImageCodec, IImageFrameDecoder, IImageFr
         // 有损请求走 VP8 关键帧编码；无损仍走 VP8L
         if (options is WebpEncodeOptions { Lossless: false } lossy)
         {
-            writer.WriteBytes(Vp8Encoder.Encode(frame, lossy.Quality));
+            var metadata = ImageEncoder.ApplyPreservePolicy(options?.Metadata, options);
+            var hasAlpha = TryGetAlpha(frame, out var alpha);
+            using var extra = WebPEncoder.BuildMetadataChunks(metadata);
+            if (!hasAlpha && (extra == null || extra.Length == 0))
+            {
+                writer.WriteBytes(Vp8Encoder.Encode(frame, lossy.Quality));
+
+                return;
+            }
+
+            using var body = new CodecBufferWriter(frame.Width * frame.Height + 1024);
+            WriteExtendedHeader(body, frame.Width, frame.Height, hasAlpha, metadata);
+            if (hasAlpha) WebPEncoder.WriteChunk(body, "ALPH", BuildAlphaPayload(alpha));
+            WebPEncoder.WriteChunk(body, "VP8 ", Vp8Encoder.EncodeFrame(frame, lossy.Quality));
+            if (extra != null) body.Write(extra.WrittenSpan);
+            WriteRiff(writer, body.WrittenSpan);
 
             return;
         }
 
         WebPEncoder.Encode(frame, writer, ImageEncoder.ApplyPreservePolicy(options?.Metadata, options), GetEffort(options));
+    }
+
+    internal Byte[] EncodeLossyChunks(ImageFrame frame, Int32 quality)
+    {
+        var hasAlpha = TryGetAlpha(frame, out var alpha);
+        using var chunks = new CodecBufferWriter(frame.Width * frame.Height + 1024);
+        if (hasAlpha) WebPEncoder.WriteChunk(chunks, "ALPH", BuildAlphaPayload(alpha));
+        WebPEncoder.WriteChunk(chunks, "VP8 ", Vp8Encoder.EncodeFrame(frame, quality));
+
+        return chunks.ToArray();
+    }
+
+    private static Boolean TryGetAlpha(ImageFrame frame, out Byte[] alpha)
+    {
+        alpha = null;
+        if (frame.Format is not (PixelFormat.Rgba32 or PixelFormat.Bgra32 or PixelFormat.Rgba64 or PixelFormat.RgbaFloat32)) return false;
+
+        var rgba = frame.Format == PixelFormat.Rgba32 ? frame : ImageProcessor.Convert(frame, PixelFormat.Rgba32);
+        var pixels = rgba.GetPixelSpan();
+        var data = new Byte[rgba.Width * rgba.Height];
+        var any = false;
+        for (var y = 0; y < rgba.Height; y++)
+        {
+            var row = pixels.Slice(y * rgba.Stride, rgba.Width * 4);
+            for (var x = 0; x < rgba.Width; x++)
+            {
+                var value = row[x * 4 + 3];
+                data[y * rgba.Width + x] = value;
+                if (value != 255) any = true;
+            }
+        }
+
+        if (!any) return false;
+
+        alpha = data;
+        return true;
+    }
+
+    private static Byte[] BuildAlphaPayload(Byte[] alpha)
+    {
+        var payload = new Byte[alpha.Length + 1];
+        alpha.CopyTo(payload, 1);
+
+        return payload;
+    }
+
+    private static void WriteExtendedHeader(CodecBufferWriter writer, Int32 width, Int32 height, Boolean alpha, ImageMetadata metadata)
+    {
+        var payload = new Byte[10];
+        payload[0] = (Byte)((alpha ? 0x10 : 0)
+            | (metadata?.IccProfile is { Length: > 0 } ? 0x20 : 0)
+            | (metadata?.Exif is { Length: > 0 } ? 0x08 : 0)
+            | (metadata?.Xmp is { Length: > 0 } ? 0x04 : 0));
+        WriteU24(payload, 4, width - 1);
+        WriteU24(payload, 7, height - 1);
+        WebPEncoder.WriteChunk(writer, "VP8X", payload);
+    }
+
+    private static void WriteRiff(IBufferWriter<Byte> writer, ReadOnlySpan<Byte> body)
+    {
+        var header = writer.GetSpan(12);
+        header[0] = (Byte)'R'; header[1] = (Byte)'I'; header[2] = (Byte)'F'; header[3] = (Byte)'F';
+        WriteLE32(header, 4, 4 + body.Length);
+        header[8] = (Byte)'W'; header[9] = (Byte)'E'; header[10] = (Byte)'B'; header[11] = (Byte)'P';
+        writer.Advance(12);
+        writer.WriteBytes(body);
+    }
+
+    private static void WriteU24(Span<Byte> buffer, Int32 offset, Int32 value)
+    {
+        buffer[offset] = (Byte)value;
+        buffer[offset + 1] = (Byte)(value >> 8);
+        buffer[offset + 2] = (Byte)(value >> 16);
+    }
+
+    private static void WriteLE32(Span<Byte> buffer, Int32 offset, Int32 value)
+    {
+        buffer[offset] = (Byte)value;
+        buffer[offset + 1] = (Byte)(value >> 8);
+        buffer[offset + 2] = (Byte)(value >> 16);
+        buffer[offset + 3] = (Byte)(value >> 24);
     }
 
     private static Int32 EstimateCapacity(ImageFrame frame)

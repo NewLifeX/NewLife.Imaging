@@ -67,6 +67,33 @@ public class WebPAnimationTests
     }
 
     [Fact]
+    [DisplayName("WebP 有损动画可自编码自解码并保留 Alpha")]
+    public void EncodeLossyAnimation()
+    {
+        var codec = new WebPCodec();
+        var frames = new[]
+        {
+            CreateFrame(8, 8, 255, 0, 0),
+            CreateFrame(8, 8, 0, 0, 255),
+        };
+        frames[0].GetPixelSpan()[3] = 96;
+
+        var buffer = new ArrayBufferWriter<Byte>();
+        using (var writer = codec.CreateWriter(buffer, new WebpEncodeOptions { Lossless = false, Quality = 90, LoopCount = 2 }))
+        {
+            foreach (var frame in frames) WriteFrame(writer, frame, new ImageFrameEncodeOptions { Duration = TimeSpan.FromMilliseconds(50) });
+            writer.Commit();
+        }
+
+        var data = buffer.WrittenSpan.ToArray();
+        using var reader = codec.OpenFrames(data);
+        Assert.Equal(2, reader.FrameCount);
+        Assert.Equal(2, reader.LoopCount);
+        Assert.Equal(96, reader.DecodeFrame(0).GetPixelSpan()[3]);
+        Assert.Equal(255, reader.DecodeFrame(1).GetPixelSpan()[3]);
+    }
+
+    [Fact]
     [DisplayName("WebP 编码写入 ICC/EXIF/XMP 元数据并可回读")]
     public void EncodeMetadata()
     {
