@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 #if NET8_0_OR_GREATER
 using System.Runtime.Intrinsics;
@@ -244,9 +245,30 @@ internal ref struct JpegBitReader
     /// <summary>查看指定位数但不消费</summary>
     public Int32 PeekBits(Int32 count)
     {
-        while (_count < count) FillByte();
+        if (_count < count)
+        {
+            FillWord();
+            while (_count < count) FillByte();
+        }
 
         return (Int32)((_buffer >> (_count - count)) & ((1UL << count) - 1));
+    }
+
+    /// <summary>一次补入 32 位；遇到 0xFF 填充字节时留给逐字节路径处理</summary>
+    private void FillWord()
+    {
+        while (_count <= 24 && _position + 4 <= _end)
+        {
+            var word = Unsafe.ReadUnaligned<UInt32>(ref Unsafe.Add(ref MemoryMarshal.GetReference(_data), _position));
+
+            // 四字节中只要有 0xFF 就退出，避免破坏 FF00 填充语义
+            var inverse = ~word;
+            if (((inverse - 0x01010101u) & ~inverse & 0x80808080u) != 0) break;
+
+            _buffer = (_buffer << 32) | BinaryPrimitives.ReverseEndianness(word);
+            _position += 4;
+            _count += 32;
+        }
     }
 
     /// <summary>消费指定位数</summary>

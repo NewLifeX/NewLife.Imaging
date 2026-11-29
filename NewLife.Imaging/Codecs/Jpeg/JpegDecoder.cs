@@ -898,7 +898,23 @@ internal static class JpegDecoder
             k++;
         }
 
-        for (var i = 0; i < 64; i++) coefficients[i] *= quantTable[i];
+        // 反量化走向量，64 次乘法压成 8 次
+#if NET8_0_OR_GREATER
+        if (Avx2.IsSupported)
+        {
+            ref var coeffRef = ref MemoryMarshal.GetReference(coefficients);
+            ref var quantRef = ref MemoryMarshal.GetReference(quantTable.AsSpan());
+            for (var i = 0; i < 64; i += 8)
+            {
+                var scaled = Vector256.LoadUnsafe(ref Unsafe.Add(ref coeffRef, i)) * Vector256.LoadUnsafe(ref Unsafe.Add(ref quantRef, i));
+                Vector256.StoreUnsafe(scaled, ref Unsafe.Add(ref coeffRef, i));
+            }
+        }
+        else
+#endif
+        {
+            for (var i = 0; i < 64; i++) coefficients[i] *= quantTable[i];
+        }
 
         JpegDct.Inverse(coefficients, component.Plane, component.PlaneWidth, component.PlaneHeight, blockX, blockY);
     }
@@ -948,9 +964,8 @@ internal static class JpegDecoder
             var crRow = ArrayPool<Int32>.Shared.Rent(width);
 #if NET8_0_OR_GREATER
             // 暂存区与常量向量放在行循环外，避免逐行重复分配栈空间
-            Span<Int32> red = stackalloc Int32[8];
-            Span<Int32> green = stackalloc Int32[8];
-            Span<Int32> blue = stackalloc Int32[8];
+            Span<Int32> rgbScratch = stackalloc Int32[24];
+            var alpha = Vector256.Create(unchecked((Int32)0xFF000000));
             var crR = Vector256.Create(91881);
             var cbG = Vector256.Create(22554);
             var crG = Vector256.Create(46802);
@@ -989,22 +1004,23 @@ internal static class JpegDecoder
                         gv = Vector256.Min(Vector256.Max(gv, Vector256<Int32>.Zero), upper);
                         bv = Vector256.Min(Vector256.Max(bv, Vector256<Int32>.Zero), upper);
 
-                        Vector256.StoreUnsafe(rv, ref red[0]);
-                        Vector256.StoreUnsafe(gv, ref green[0]);
-                        Vector256.StoreUnsafe(bv, ref blue[0]);
-
                         if (rgbaTarget)
                         {
-                            for (var k = 0; k < 8; k++)
-                                row32[x + k] = (UInt32)red[k] | (UInt32)green[k] << 8 | (UInt32)blue[k] << 16 | 0xFF000000u;
+                            // 三通道在向量里就地打包成 32 位整像素，一次存 8 个像素
+                            var packed = rv | (gv << 8) | (bv << 16) | alpha;
+                            Vector256.StoreUnsafe(packed, ref Unsafe.As<UInt32, Int32>(ref MemoryMarshal.GetReference(row32.Slice(x))));
                         }
                         else
                         {
+                            Vector256.StoreUnsafe(rv, ref Unsafe.Add(ref MemoryMarshal.GetReference(rgbScratch), 0));
+                            Vector256.StoreUnsafe(gv, ref Unsafe.Add(ref MemoryMarshal.GetReference(rgbScratch), 8));
+                            Vector256.StoreUnsafe(bv, ref Unsafe.Add(ref MemoryMarshal.GetReference(rgbScratch), 16));
+
                             for (var k = 0; k < 8; k++)
                             {
-                                row[offset] = (Byte)red[k];
-                                row[offset + 1] = (Byte)green[k];
-                                row[offset + 2] = (Byte)blue[k];
+                                row[offset] = (Byte)rgbScratch[k];
+                                row[offset + 1] = (Byte)rgbScratch[k + 8];
+                                row[offset + 2] = (Byte)rgbScratch[k + 16];
                                 offset += 3;
                             }
                         }
