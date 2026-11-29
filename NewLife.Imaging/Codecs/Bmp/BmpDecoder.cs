@@ -1,4 +1,7 @@
 using System.Runtime.InteropServices;
+#if NET8_0_OR_GREATER
+using System.Runtime.CompilerServices;
+#endif
 
 using NewLife.Imaging.Processing;
 
@@ -14,6 +17,9 @@ internal static class BmpDecoder
     /// <summary>解码 BMP 数据，可指定目标像素格式以避免二次转换</summary>
     public static ImageFrame Decode(ReadOnlyMemory<Byte> data, PixelFormat? target, Memory<Byte> outputBuffer = default) => Decode(data.Span, target, outputBuffer);
 
+#if NET8_0_OR_GREATER
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+#endif
     private static ImageFrame Decode(ReadOnlySpan<Byte> data, PixelFormat? target, Memory<Byte> outputBuffer)
     {
         if (data.Length < 26 || data[0] != 'B' || data[1] != 'M') throw new InvalidDataException("Not a BMP file.");
@@ -409,6 +415,7 @@ internal static class BmpDecoder
 
     private static UInt32 ReadLE32U(ReadOnlySpan<Byte> data, Int32 offset) => (UInt32)ReadLE32(data, offset);
 }
+
 
 
 

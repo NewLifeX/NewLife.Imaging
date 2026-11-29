@@ -30,6 +30,9 @@ public static partial class ImageProcessor
     /// <param name="source">RGB 或 BGR 源行，长度为像素数乘 3</param>
     /// <param name="destination">RGBA 或 BGRA 目标行，长度为像素数乘 4</param>
     /// <param name="swapRedBlue">true 表示写入时红蓝互换（BGR→RGBA、RGB→BGRA）</param>
+#if NET8_0_OR_GREATER
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+#endif
     internal static void ExpandToFourChannels(ReadOnlySpan<Byte> source, Span<Byte> destination, Boolean swapRedBlue)
     {
         var i = 0;
@@ -144,3 +147,4 @@ public static partial class ImageProcessor
 #endif
     }
 }
+

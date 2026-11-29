@@ -1,5 +1,8 @@
 using System.Runtime.InteropServices;
 using System.Text;
+#if NET8_0_OR_GREATER
+using System.Runtime.CompilerServices;
+#endif
 
 using NewLife.Imaging.Processing;
 
@@ -15,6 +18,9 @@ internal static class PnmDecoder
     /// <summary>解码 Netpbm 数据，可指定目标像素格式以避免二次转换</summary>
     public static ImageFrame Decode(ReadOnlyMemory<Byte> data, PixelFormat? target, Memory<Byte> outputBuffer = default) => Decode(data.Span, target, outputBuffer);
 
+#if NET8_0_OR_GREATER
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+#endif
     private static ImageFrame Decode(ReadOnlySpan<Byte> data, PixelFormat? target, Memory<Byte> outputBuffer)
     {
         if (data.Length < 2 || data[0] != 'P' || data[1] < '1' || data[1] > '7') throw new InvalidDataException("Not a Netpbm file.");
@@ -446,6 +452,8 @@ internal static class PnmDecoder
         }
     }
 }
+
+
 
 
 
