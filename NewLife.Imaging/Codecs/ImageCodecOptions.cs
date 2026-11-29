@@ -256,7 +256,7 @@ public sealed class WebpEncodeOptions : ImageEncodeOptions
     public Boolean Lossless { get; init; } = true;
 
     /// <summary>压缩投入程度（0~9）</summary>
-    /// <remarks>影响 LZ77 哈希链探测次数与预测模式候选数：0 关闭预测变换只做字面量+短匹配，越大压缩率越高但编码越慢。取值不保证体积单调下降。</remarks>
+    /// <remarks>影响 LZ77 哈希链探测次数与预测模式候选数：0 只试 1/2/12 三个最便宜的预测模式，越大压缩率越高但编码越慢。取值不保证体积单调下降。</remarks>
     public Single Effort { get; init; } = 4;
 
     /// <summary>动画循环次数，0 表示无限循环</summary>

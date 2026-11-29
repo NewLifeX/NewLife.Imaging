@@ -268,8 +268,9 @@ public sealed partial class WebPCodec : ImageCodec, IImageFrameDecoder, IImageFr
     {
         var pixelCount = width * height;
 
-        // 预测变换：仅对足够大的图像启用，逐 16×16 块挑一个代价最小的直接邻居预测模式
-        var predictor = effort > 0 && pixelCount >= 256 ? BuildPredictor(green, redGreen, blueGreen, alpha, width, height, effort) : null;
+        // 预测变换：对足够大的图像始终启用；投入程度只影响候选模式数量，
+        // 最低档也保留 1/2/12 三个最便宜的候选，避免"最快档"体积暴涨两三倍
+        var predictor = pixelCount >= 256 ? BuildPredictor(green, redGreen, blueGreen, alpha, width, height, effort) : null;
 
         using var vp8l = new CodecBufferWriter(pixelCount / 2 + 1024);
         using (var bw = new Vp8LBitWriter(vp8l))
