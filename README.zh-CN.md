@@ -130,7 +130,8 @@ File.WriteAllBytes("captcha.png", captcha.ToPng());
 | --- | --- |
 | System.Drawing | 面向 Windows 旧代码的 `Bitmap` 与 `ImageFrame` 互转 |
 | WinUI 3 | 经 `SoftwareBitmap` 互转；WPF 与 Avalonia 的 UI 桥接不在范围内 |
-| HEIC、AVIF | 可选包：Windows WIC/WinRT（需装 HEIF/AV1 扩展）或系统 libheif（Windows/Linux/macOS） |
+| JPEG 2000、JPEG XL | 主包内置，只做解码：运行时探测系统 OpenJPEG 与 libjxl |
+| HEIC、AVIF | 主包内置：.NET Core 3.0+ 全平台探测系统 libheif；Windows 另有 WIC/WinRT（需装 HEIF/AV1 扩展） |
 | SkiaSharp | 面向既有 Skia 技术栈的 `SKBitmap`、`SKImage` 互转 |
 | 内置编解码器 | JPEG、PNG、GIF、BMP、TIFF、WebP、PSD/PSB、ICO、QOI、PNM 均在主包内，无第三方编解码依赖 |
 | VideoFrame | 视频帧适配实现在 NewLife.Video 仓库 |
