@@ -410,9 +410,13 @@ public static class ImageCodecs
     /// <returns>多帧读取器</returns>
     public static IImageFrameReader OpenFrames(ReadOnlyMemory<Byte> data, ImageDecodeOptions options = null)
     {
-        var decoder = Default.FindDecoder(data.Span) as IImageFrameDecoder ?? throw new NotSupportedException("Unsupported multi-frame image format.");
+        var codec = Default.FindDecoder(data.Span) ?? throw new NotSupportedException("Unsupported image format.");
+        if (codec is IImageFrameDecoder decoder) return decoder.OpenFrames(data, options);
 
-        return decoder.OpenFrames(data, options);
+        var frame = codec.Decode(data, options);
+        var info = codec.TryReadInfo(data.Span, out var fileInfo) ? fileInfo : new ImageFileInfo(frame.Width, frame.Height, codec.Name, 1);
+
+        return new StillFrameReader(frame, info);
     }
 
     /// <summary>从流异步打开多帧读取器</summary>
@@ -483,4 +487,56 @@ public static class ImageCodecs
         return buffer.ToArray();
     }
     #endregion
+}
+
+/// <summary>把单帧解码器适配为逐行读取器</summary>
+internal sealed class StillFrameReader : IImageFrameReader
+{
+    private readonly ImageFrame _frame;
+    private Int32 _row;
+
+    public StillFrameReader(ImageFrame frame, ImageFileInfo info)
+    {
+        _frame = frame ?? throw new ArgumentNullException(nameof(frame));
+        Info = info ?? new ImageFileInfo(frame.Width, frame.Height, null, 1);
+    }
+
+    public ImageFileInfo Info { get; }
+
+    public Int32 FrameCount => 1;
+
+    public Int32? LoopCount => null;
+
+    public ImageFrameInfo GetFrameInfo(Int32 index)
+    {
+        if (index != 0) throw new ArgumentOutOfRangeException(nameof(index), index, "Frame index is out of range.");
+        return new ImageFrameInfo(_frame.Width, _frame.Height, _frame.Format, null);
+    }
+
+    public ImageFrame DecodeFrame(Int32 index, ImageDecodeOptions options = null)
+    {
+        if (index != 0) throw new ArgumentOutOfRangeException(nameof(index), index, "Frame index is out of range.");
+        if (options?.Format != null && options.Format != _frame.Format) return ImageProcessor.Convert(_frame, options.Format);
+
+        return _frame;
+    }
+
+    public Int32 ReadRows(Span<Byte> destination, Int32 rowCount)
+    {
+        if (destination.IsEmpty || rowCount <= 0 || _row >= _frame.Height) return 0;
+
+        var count = Math.Min(rowCount, _frame.Height - _row);
+        var rowBytes = _frame.Width * _frame.Format.GetBytesPerPixel();
+        if (destination.Length < count * rowBytes) throw new ArgumentException("Destination is too small.", nameof(destination));
+
+        for (var i = 0; i < count; i++)
+        {
+            _frame.GetRowSpan(_row + i).CopyTo(destination.Slice(i * rowBytes, rowBytes));
+        }
+
+        _row += count;
+        return count;
+    }
+
+    public void Dispose() { }
 }
