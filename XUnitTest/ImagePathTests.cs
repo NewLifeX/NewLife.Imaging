@@ -68,6 +68,24 @@ public class ImagePathTests
     }
 
     [Fact]
+    [DisplayName("错切矩阵按 Y 偏移 X 并可求逆还原")]
+    public void CreateSkew_ShouldTransformAndInvert()
+    {
+        var skew = ImageMatrix.CreateSkew(MathF.PI / 4, 0);
+        skew.TransformPoint(0, 2, out var x, out var y);
+
+        Assert.Equal(2, x, 3);
+        Assert.Equal(2, y, 3);
+        Assert.True(skew.TryInvert(out var inverse));
+        inverse.TransformPoint(x, y, out var restoredX, out var restoredY);
+        Assert.Equal(0, restoredX, 3);
+        Assert.Equal(2, restoredY, 3);
+
+        var singular = ImageMatrix.CreateSkew(MathF.PI / 4, MathF.PI / 4);
+        Assert.False(singular.TryInvert(out _));
+    }
+
+    [Fact]
     [DisplayName("椭圆路径包围盒接近指定半径")]
     public void EllipseBounds()
     {

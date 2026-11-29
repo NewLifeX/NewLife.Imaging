@@ -53,6 +53,28 @@ public class ApngTests
     }
 
     [Fact]
+    [DisplayName("多帧读取选项 MaxFrames 截断多余帧")]
+    public void DecodeOptionsEnforceMaxFrames()
+    {
+        var codec = new PngCodec();
+        var buffer = new ArrayBufferWriter<Byte>();
+        using (var writer = codec.CreateWriter(buffer))
+        {
+            WriteFrame(writer, CreateFrame(4, 3, 255, 0, 0), null);
+            WriteFrame(writer, CreateFrame(4, 3, 0, 255, 0), null);
+            WriteFrame(writer, CreateFrame(4, 3, 0, 0, 255), null);
+            writer.Commit();
+        }
+
+        using var reader = ImageCodecs.OpenFrames(buffer.WrittenSpan.ToArray(), new ImageDecodeOptions { MaxFrames = 2 });
+
+        Assert.Equal(2, reader.FrameCount);
+        Assert.Equal(3, reader.Info.FrameCount);
+        AssertPixel(reader.DecodeFrame(0), 2, 2, 255, 0, 0, 255);
+        AssertPixel(reader.DecodeFrame(1), 2, 2, 0, 255, 0, 255);
+    }
+
+    [Fact]
     [DisplayName("APNG 写入支持帧偏移、混合与处置方式")]
     public void EncodeFrameOffsets()
     {

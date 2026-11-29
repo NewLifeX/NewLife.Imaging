@@ -123,6 +123,50 @@ public class ImageCodecsTests
         Assert.True(pnm.Capabilities.HasFlag(ImageCodecCapabilities.DecodeToBuffer));
     }
 
+    [Fact]
+    [DisplayName("优先级高的编码器优先返回")]
+    public void RegisterPriority_ShouldOrder()
+    {
+        var registry = new ImageCodecRegistry();
+        var low = new FakeCodec();
+        var high = new FakeCodec();
+        registry.RegisterEncoder(low, 1);
+        registry.RegisterEncoder(high, 10);
+
+        Assert.Same(high, registry.FindEncoder("tst"));
+        Assert.Same(high, registry.Encoders[0]);
+        Assert.Same(low, registry.Encoders[1]);
+    }
+
+    [Fact]
+    [DisplayName("replace 注册替换同类型旧实例并采用新优先级")]
+    public void RegisterReplace_ShouldSwap()
+    {
+        var registry = new ImageCodecRegistry();
+        var first = new FakeCodec();
+        var second = new FakeCodec();
+        registry.Register(first, 1);
+        registry.Register(second, 5, true);
+
+        Assert.Single(registry.Codecs);
+        Assert.Same(second, registry.Codecs[0]);
+        Assert.DoesNotContain(first, registry.Codecs);
+    }
+
+    [Fact]
+    [DisplayName("按 MIME 类型找到对应编码器并识别常用别名")]
+    public void FindEncoderByMimeType_ShouldMatch()
+    {
+        var registry = new ImageCodecRegistry(true);
+
+        Assert.IsType<JpegCodec>(registry.FindEncoderByMimeType("image/jpeg"));
+        Assert.IsType<JpegCodec>(registry.FindEncoderByMimeType("image/pjpeg"));
+        Assert.IsType<PngCodec>(registry.FindEncoderByMimeType("image/png"));
+        Assert.IsType<IcoCodec>(registry.FindEncoderByMimeType("image/x-icon"));
+        Assert.Null(registry.FindEncoderByMimeType("image/unknown"));
+        Assert.Throws<ArgumentNullException>(() => registry.FindEncoderByMimeType(null));
+    }
+
     private sealed class FakeCodec : ImageCodec
     {
         public override String Name => "Fake";

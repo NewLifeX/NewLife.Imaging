@@ -41,6 +41,18 @@ public class BmpDecoderTests
     }
 
     [Fact]
+    [DisplayName("2 位调色板 BMP 每字节展开四个索引")]
+    public void DecodesTwoBitPalette()
+    {
+        var palette = new Byte[] { 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255 };
+        var pixels = new Byte[] { 0b00_01_10_11, 0, 0, 0 };
+        var frame = new BmpCodec().Decode(CreateBmp(4, 1, 2, 0, palette, pixels));
+
+        Assert.Equal(PixelFormat.Rgb24, frame.Format);
+        Assert.Equal(new Byte[] { 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255 }, frame.Data.Span[..12].ToArray());
+    }
+
+    [Fact]
     [DisplayName("8 位调色板 BMP 按索引取色")]
     public void DecodesEightBitPalette()
     {
@@ -83,6 +95,17 @@ public class BmpDecoderTests
 
         Assert.Equal(PixelFormat.Rgba32, frame.Format);
         Assert.Equal(new Byte[] { 30, 20, 10, 128, 60, 50, 40, 255 }, frame.Data.Span[..8].ToArray());
+    }
+
+    [Fact]
+    [DisplayName("32 位 BI_ALPHABITFIELDS 按掩码解码并保留 Alpha")]
+    public void DecodesAlphaBitFields()
+    {
+        var pixels = new Byte[] { 10, 20, 30, 128 };
+        var frame = new BmpCodec().Decode(CreateBmp(1, 1, 32, 6, null, pixels, 0x000000FF, 0x0000FF00, 0x00FF0000, 0xFF000000));
+
+        Assert.Equal(PixelFormat.Rgba32, frame.Format);
+        Assert.Equal(new Byte[] { 10, 20, 30, 128 }, frame.Data.Span[..4].ToArray());
     }
 
     [Fact]
@@ -136,13 +159,13 @@ public class BmpDecoderTests
     }
 
     /// <summary>构造最小 BMP 文件，paletteRgb 为 RGB 三元组，pixels 为紧密排列的像素数据</summary>
-    internal static Byte[] CreateBmp(Int32 width, Int32 height, Int32 bitCount, Int32 compression, Byte[] paletteRgb, Byte[] pixels, UInt32 redMask = 0, UInt32 greenMask = 0, UInt32 blueMask = 0)
+    internal static Byte[] CreateBmp(Int32 width, Int32 height, Int32 bitCount, Int32 compression, Byte[] paletteRgb, Byte[] pixels, UInt32 redMask = 0, UInt32 greenMask = 0, UInt32 blueMask = 0, UInt32 alphaMask = 0)
     {
         const Int32 headerSize = 40;
 
         var entries = paletteRgb == null ? 0 : paletteRgb.Length / 3;
         var paletteBytes = entries * 4;
-        var maskBytes = compression == 3 ? 12 : 0;
+        var maskBytes = compression == 3 ? 12 : compression == 6 ? 16 : 0;
         var pixelOffset = 14 + headerSize + maskBytes + paletteBytes;
 
         var data = new Byte[pixelOffset + pixels.Length];
@@ -164,6 +187,7 @@ public class BmpDecoderTests
             WriteLE32(data, offset, (Int32)redMask);
             WriteLE32(data, offset + 4, (Int32)greenMask);
             WriteLE32(data, offset + 8, (Int32)blueMask);
+            if (compression == 6) WriteLE32(data, offset + 12, (Int32)alphaMask);
             offset += maskBytes;
         }
 
