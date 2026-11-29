@@ -83,6 +83,11 @@ public sealed class ImageCodecRegistry
             Add(new HdrCodec());
             Add(new ExrCodec());
             Add(new PsdCodec());
+
+#if NETCOREAPP3_0_OR_GREATER
+            // 系统 libheif 是 HEIC/AVIF 唯一可用的纯系统路径，探测到就先注册；其他格式由托管实现承接
+            if (LibHeifCodec.IsAvailable) Add(new LibHeifCodec(), 0);
+#endif
         }
     }
 
