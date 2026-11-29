@@ -250,7 +250,7 @@ public sealed class NewLifeCodec : IPerfCodec
     public Boolean CanDecode(PerfFormat format) => true;
 
     /// <summary>是否支持编码</summary>
-    public Boolean CanEncode(PerfFormat format) => format != PerfFormat.WebpLossy;
+    public Boolean CanEncode(PerfFormat format) => true;
 
     /// <summary>解码</summary>
     public Object Decode(Byte[] data) => ImageCodecs.Decode(data, new ImageDecodeOptions { Format = NlPixelFormat.Rgba32, OutputBuffer = _output });
@@ -279,6 +279,7 @@ public sealed class NewLifeCodec : IPerfCodec
             PerfFormat.Gif => "gif",
             PerfFormat.Bmp => "bmp",
             PerfFormat.WebpLossless => "webp",
+            PerfFormat.WebpLossy => "webp",
             PerfFormat.Tiff => "tiff",
             PerfFormat.Qoi => "qoi",
             PerfFormat.Pnm => "pnm",
@@ -288,6 +289,7 @@ public sealed class NewLifeCodec : IPerfCodec
         {
             PerfFormat.Jpeg => new JpegEncodeOptions { Quality = 90, Subsampling = JpegSubsampling.Yuv420 },
             PerfFormat.Tiff => new TiffEncodeOptions { Compression = NlTiffCompression.Deflate },
+            PerfFormat.WebpLossy => new WebpEncodeOptions { Lossless = false, Quality = 90 },
             _ => null,
         };
 
