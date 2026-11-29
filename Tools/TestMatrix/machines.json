@@ -1,0 +1,71 @@
+{
+  "machines": [
+    {
+      "name": "PC(Win10)",
+      "kind": "windows",
+      "rid": "win-x64",
+      "workDir": "C:\\X\\NewLife.Imaging\\.tmp\\test-matrix\\remote\\pc",
+      "maxParallelThreads": 0
+    },
+    {
+      "name": "WSL",
+      "kind": "wsl",
+      "rid": "linux-x64",
+      "workDir": "/root/test-matrix/imaging",
+      "maxParallelThreads": 0
+    },
+    {
+      "name": "10.0.0.1",
+      "kind": "ssh",
+      "host": "root@10.0.0.1",
+      "rid": "linux-x64",
+      "workDir": "/root/test-matrix/imaging",
+      "maxParallelThreads": 0
+    },
+    {
+      "name": "A2",
+      "kind": "ssh",
+      "host": "root@10.0.0.10",
+      "rid": "linux-arm64",
+      "workDir": "/root/test-matrix/imaging",
+      "maxParallelThreads": 1
+    },
+    {
+      "name": "A4",
+      "kind": "ssh",
+      "host": "root@10.0.0.22",
+      "rid": "linux-arm64",
+      "workDir": "/root/test-matrix/imaging",
+      "maxParallelThreads": 1,
+      "runtimeOnly": true,
+      "note": "481 MB 内存，编译型全量测试会触发 OOM；改用预构建测试程序集 + Imaging.XunitRunner"
+    },
+    {
+      "name": "A6",
+      "kind": "ssh",
+      "host": "root@10.0.0.30",
+      "rid": "linux-arm",
+      "workDir": "/root/test-matrix/imaging",
+      "maxParallelThreads": 1,
+      "runtimeOnly": true,
+      "note": "32 位 ARM，系统仅带 .NET 10 运行时；全量 xUnit 使用预构建测试程序集 + Imaging.XunitRunner"
+    },
+    {
+      "name": "sh14.newlifex.com",
+      "kind": "ssh",
+      "host": "root@sh14.newlifex.com",
+      "rid": "linux-x64",
+      "workDir": "/root/test-matrix/imaging",
+      "maxParallelThreads": 0
+    },
+    {
+      "name": "WSL-LoongArch64",
+      "kind": "wsl-qemu",
+      "rid": "linux-loongarch64",
+      "workDir": "/root/test-matrix/imaging-loongarch64",
+      "maxParallelThreads": 1,
+      "enabled": false,
+      "note": "可行性验证通过后再启用；见 Doc/功能与兼容性测试.md"
+    }
+  ]
+}

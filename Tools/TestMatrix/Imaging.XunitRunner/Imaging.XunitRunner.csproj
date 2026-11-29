@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <AssemblyName>Imaging.XunitRunner</AssemblyName>
+    <RootNamespace>Imaging.XunitRunner</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.runner.utility" Version="2.9.3" />
+    <!-- 测试程序集作为依赖带入输出目录，供无 SDK 的 32 位 ARM 设备直接执行。 -->
+    <ProjectReference Include="..\..\..\XUnitTest\XUnitTest.csproj" />
+  </ItemGroup>
+
+</Project>
