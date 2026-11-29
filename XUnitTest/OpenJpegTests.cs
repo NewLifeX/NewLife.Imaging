@@ -66,6 +66,21 @@ public class OpenJpegTests
     }
 
     [Fact]
+    [DisplayName("解码裸 J2K 码流与 JP2 结果一致")]
+    public void DecodesJ2k()
+    {
+        if (!OpenJpegDecoder.IsAvailable) return;
+
+        var decoder = new OpenJpegDecoder();
+        var j2k = decoder.Decode(ReadFile("openjpeg-odd.j2k"));
+        Assert.Equal(17, j2k.Width);
+        Assert.Equal(9, j2k.Height);
+
+        var jp2 = decoder.Decode(ReadFile("openjpeg-odd.jp2"), new ImageDecodeOptions { Format = j2k.Format });
+        Assert.Equal(jp2.Data.ToArray(), j2k.Data.ToArray());
+    }
+
+    [Fact]
     [DisplayName("解码结果可转成指定像素格式")]
     public void ConvertsToRequestedFormat()
     {
@@ -100,6 +115,17 @@ public class OpenJpegTests
         for (var i = 64; i < data.Length; i++) data[i] = 0x5A;
 
         Assert.ThrowsAny<Exception>(() => new OpenJpegDecoder().Decode(data));
+    }
+
+    [Fact]
+    [DisplayName("只有 JP2 签名时给出明确异常")]
+    public void RejectsSignatureOnly()
+    {
+        if (!OpenJpegDecoder.IsAvailable) return;
+
+        Byte[] header = [0, 0, 0, 0x0C, (Byte)'j', (Byte)'P', (Byte)' ', (Byte)' ', 0x0D, 0x0A, 0x87, 0x0A];
+
+        Assert.ThrowsAny<Exception>(() => new OpenJpegDecoder().Decode(header));
     }
 
     [Fact]

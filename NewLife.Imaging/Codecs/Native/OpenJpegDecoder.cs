@@ -71,6 +71,64 @@ public sealed class OpenJpegDecoder : ImageDecoder
     }
     #endregion
 
+    #region 结构校验
+    /// <summary>校验 JP2/J2K 结构，避免把无效数据交给原生库后长时间空转</summary>
+    /// <param name="data">图像数据</param>
+    /// <exception cref="InvalidDataException">结构不完整或不是 JPEG 2000</exception>
+    private static void Validate(ReadOnlySpan<Byte> data)
+    {
+        if (data.Length >= 12 && data[0] == 0 && data[1] == 0 && data[2] == 0 && data[3] == 0x0C &&
+            data[4] == (Byte)'j' && data[5] == (Byte)'P' && data[6] == (Byte)' ' && data[7] == (Byte)' ')
+        {
+            ValidateJp2(data);
+
+            return;
+        }
+
+        // 裸码流必须是 SOC + SIZ 开头
+        if (data.Length < 16 || data[0] != 0xFF || data[1] != 0x4F || data[2] != 0xFF || data[3] != 0x51)
+            throw new InvalidDataException("Not a valid JPEG 2000 codestream.");
+    }
+
+    private static void ValidateJp2(ReadOnlySpan<Byte> data)
+    {
+        var offset = 0L;
+        var hasHeader = false;
+        while (offset + 8 <= data.Length)
+        {
+            var length = ReadUInt32(data, (Int32)offset);
+            var type = data.Slice((Int32)offset + 4, 4);
+            long boxLength;
+            if (length == 1)
+            {
+                if (offset + 16 > data.Length) throw new InvalidDataException("JP2 box length is truncated.");
+
+                boxLength = (Int64)ReadUInt64(data, (Int32)offset + 8);
+                if (boxLength < 16) throw new InvalidDataException("JP2 box length is invalid.");
+            }
+            else
+            {
+                boxLength = length == 0 ? data.Length - offset : length;
+                if (boxLength < 8) throw new InvalidDataException("JP2 box length is invalid.");
+            }
+
+            if (offset + boxLength > data.Length) throw new InvalidDataException("JP2 box is truncated.");
+
+            if (type[0] == (Byte)'j' && type[1] == (Byte)'p' && type[2] == (Byte)'2' && type[3] == (Byte)'h') hasHeader = true;
+
+            offset += boxLength;
+        }
+
+        if (!hasHeader) throw new InvalidDataException("JP2H box is missing; not a valid JP2 file.");
+    }
+
+    private static UInt32 ReadUInt32(ReadOnlySpan<Byte> data, Int32 offset) =>
+        (UInt32)data[offset] << 24 | (UInt32)data[offset + 1] << 16 | (UInt32)data[offset + 2] << 8 | data[offset + 3];
+
+    private static UInt64 ReadUInt64(ReadOnlySpan<Byte> data, Int32 offset) =>
+        (UInt64)ReadUInt32(data, offset) << 32 | ReadUInt32(data, offset + 4);
+    #endregion
+
     #region 解码
     /// <summary>解码为图像帧</summary>
     /// <param name="data">图像数据</param>
@@ -82,6 +140,8 @@ public sealed class OpenJpegDecoder : ImageDecoder
 
         var native = Native.Instance ?? throw new NotSupportedException(
             "OpenJPEG is not available. Install OpenJPEG (Linux: apt install libopenjp2-7; macOS: brew install openjpeg; Windows: ship openjp2.dll next to the app).");
+
+        Validate(data.Span);
 
         var frame = native.Decode(data);
         var format = options?.Format ?? (frame.Format == PixelFormat.Gray8 ? PixelFormat.Gray8 : PixelFormat.Rgba32);
@@ -103,6 +163,8 @@ public sealed class OpenJpegDecoder : ImageDecoder
 
         try
         {
+            Validate(data);
+
             var (width, height) = native.ReadSize(data.ToArray());
             if (width <= 0 || height <= 0) return false;
 
@@ -122,6 +184,7 @@ public sealed class OpenJpegDecoder : ImageDecoder
     {
         private const Int32 CodecJ2k = 0;
         private const Int32 CodecJp2 = 2;
+        private const Int32 ColorSpaceUnknown = 0;
         private const Int32 ColorSpaceUnspecified = 1;
         private const Int32 ColorSpaceSrgb = 2;
         private const Int32 ColorSpaceGray = 3;
@@ -315,7 +378,11 @@ public sealed class OpenJpegDecoder : ImageDecoder
             _setErrorHandler(codec, Marshal.GetFunctionPointerForDelegate(_errorCallback), IntPtr.Zero);
 
             stream = _streamCreate(1);
-            if (stream == IntPtr.Zero) throw new InvalidOperationException("opj_stream_default_create failed");
+            if (stream == IntPtr.Zero)
+            {
+                _destroyCodec(codec);
+                throw new InvalidOperationException("opj_stream_default_create failed");
+            }
 
             var handle = GCHandle.Alloc(state);
             state.Handle = handle;
@@ -325,8 +392,17 @@ public sealed class OpenJpegDecoder : ImageDecoder
             _streamSetSkip(stream, Marshal.GetFunctionPointerForDelegate(_skipCallback));
             _streamSetSeek(stream, Marshal.GetFunctionPointerForDelegate(_seekCallback));
 
+            // 头部解析失败时调用方拿不到 image，这里负责把已创建的原生资源全部释放
             if (!_readHeader(stream, codec, out var image) || image == IntPtr.Zero)
+            {
+                _streamDestroy(stream);
+                _destroyCodec(codec);
+                state.Release();
+                stream = IntPtr.Zero;
+                codec = IntPtr.Zero;
+
                 throw new InvalidDataException("opj_read_header failed.");
+            }
 
             return image;
         }
@@ -352,7 +428,7 @@ public sealed class OpenJpegDecoder : ImageDecoder
             if (comps == IntPtr.Zero || components <= 0) throw new InvalidDataException("opj_image has no component");
 
             // 未声明色彩空间时按通道数推断：1 通道灰度，3/4 通道按 RGB(A)
-            if (colorSpace == ColorSpaceUnspecified)
+            if (colorSpace == ColorSpaceUnknown || colorSpace == ColorSpaceUnspecified)
             {
                 colorSpace = components switch
                 {
@@ -508,6 +584,9 @@ public sealed class OpenJpegDecoder : ImageDecoder
             public Int32 Start { get; }
             public Int32 Length { get; }
             public Int32 Offset { get; set; }
+            public Int64 Reads { get; set; }
+            public Int64 Skips { get; set; }
+            public Int64 Seeks { get; set; }
             public GCHandle Handle { get; set; }
 
             public Boolean IsJp2 => Length >= 12 && Data[Start] == 0 && Data[Start + 1] == 0 && Data[Start + 2] == 0 && Data[Start + 3] == 0x0C &&
