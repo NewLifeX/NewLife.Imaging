@@ -203,7 +203,7 @@ NewLife est un écosystème en couches de projets open source versionnés indép
 | [Architecture](Doc/架构设计.md) | Structure, frontières et décisions de conception clés |
 | [Tests de compatibilité](Doc/功能与兼容性测试.md) | Matrice de sept machines, certification, comparaison concurrentielle et détection GPU |
 | [Performances](Doc/性能测试.md) | Méthode de référence et journal d'optimisation par tour |
-| [Analyse concurrentielle](Doc/竞品分析.md) | Comparaison avec ImageSharp, SkiaSharp, Magick.NET et autres |
+| [Analyse concurrentielle](Doc/竞品分析.md) | Comparaison avec les principales bibliothèques d'images .NET |
 | [Guide des scénarios](Doc/常用场景指南.md) | Recettes exécutables pour redimensionner, convertir, compresser, miniatures, métadonnées et texte |
 | [Journal des modifications](Doc/ChangeLog.md) | Historique des versions |
 | [Exemples](Samples/ImagingDemo) | Exemple console exécutable |
