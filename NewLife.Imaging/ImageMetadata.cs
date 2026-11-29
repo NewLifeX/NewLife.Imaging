@@ -82,6 +82,15 @@ public sealed class ImageMetadata
 
     /// <summary>循环次数，0 表示无限循环；非动画格式为 0</summary>
     public Int32 LoopCount { get; set; }
+
+    /// <summary>PNG cICP 色彩原色/传递函数/矩阵/范围原始 4 字节</summary>
+    public Byte[] Cicp { get; set; }
+
+    /// <summary>PNG mDCV 主显示色域原始 24 字节</summary>
+    public Byte[] Mdcv { get; set; }
+
+    /// <summary>PNG cLLI 内容亮度原始 4 字节</summary>
+    public Byte[] Clli { get; set; }
     #endregion
 
     #region 方法

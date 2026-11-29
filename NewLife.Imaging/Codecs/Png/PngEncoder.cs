@@ -336,6 +336,10 @@ internal static class PngEncoder
 
         if (metadata.Exif != null && metadata.Exif.Length > 0) WriteChunk(writer, "eXIf", metadata.Exif);
 
+        if (metadata.Cicp is { Length: 4 }) WriteChunk(writer, "cICP", metadata.Cicp);
+        if (metadata.Mdcv is { Length: 24 }) WriteChunk(writer, "mDCV", metadata.Mdcv);
+        if (metadata.Clli is { Length: 4 }) WriteChunk(writer, "cLLI", metadata.Clli);
+
         if (metadata.Xmp != null && metadata.Xmp.Length > 0)
         {
             var keyword = Encoding.ASCII.GetBytes("XML:com.adobe.xmp");

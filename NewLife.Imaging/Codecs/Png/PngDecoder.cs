@@ -179,6 +179,18 @@ internal static class PngDecoder
                 case "eXIf":
                     result.Exif = payload;
                     break;
+
+                case "cICP":
+                    if (payload.Length == 4) result.Cicp = payload;
+                    break;
+
+                case "mDCV":
+                    if (payload.Length == 24) result.Mdcv = payload;
+                    break;
+
+                case "cLLI":
+                    if (payload.Length == 4) result.Clli = payload;
+                    break;
             }
 
             if (type == "IEND") break;

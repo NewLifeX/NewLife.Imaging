@@ -318,6 +318,27 @@ public class MetadataProfileTests
     }
 
     [Fact]
+    [DisplayName("PNG cICP/mDCV/cLLI HDR 元数据往返")]
+    public void PngHdrMetadataRoundTrips()
+    {
+        var mdcv = new Byte[24];
+        for (var i = 0; i < mdcv.Length; i++) mdcv[i] = (Byte)(i + 1);
+        var metadata = new ImageMetadata
+        {
+            Cicp = [9, 16, 0, 1],
+            Mdcv = mdcv,
+            Clli = [0x03, 0xE8, 0x01, 0xF4],
+        };
+        var codec = new PngCodec();
+        var data = codec.Encode(TestImages.CreateGradient(4, 3), new PngEncodeOptions { Metadata = metadata });
+
+        Assert.True(codec.TryReadMetadata(data, out var actual));
+        Assert.Equal(metadata.Cicp, actual.Cicp);
+        Assert.Equal(metadata.Mdcv, actual.Mdcv);
+        Assert.Equal(metadata.Clli, actual.Clli);
+    }
+
+    [Fact]
     [DisplayName("PNG zTXt/iTXt 文本块解码")]
     public void PngReadsCompressedAndInternationalText()
     {
