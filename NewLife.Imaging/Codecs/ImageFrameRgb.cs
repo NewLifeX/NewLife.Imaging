@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 using NewLife.Imaging.Processing;
 
 namespace NewLife.Imaging.Codecs;
@@ -12,6 +14,9 @@ internal static class ImageFrameRgb
     /// <param name="y">行号，从 0 开始</param>
     /// <param name="destination">目标行缓冲，长度不小于宽度乘三</param>
     /// <exception cref="NotSupportedException">像素格式无法转换为 RGB24</exception>
+#if NET8_0_OR_GREATER
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+#endif
     public static void ReadRow(ImageFrame frame, Int32 y, Span<Byte> destination)
     {
         var width = frame.Width;

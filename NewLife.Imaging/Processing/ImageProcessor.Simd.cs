@@ -55,6 +55,9 @@ public static partial class ImageProcessor
     /// <param name="source">RGBA 或 BGRA 源行，长度为像素数乘 4</param>
     /// <param name="destination">RGB 或 BGR 目标行，长度为像素数乘 3</param>
     /// <param name="swapRedBlue">true 表示写入时红蓝互换（RGBA→BGR、BGRA→RGB）</param>
+#if NET8_0_OR_GREATER
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+#endif
     internal static void NarrowToThreeChannels(ReadOnlySpan<Byte> source, Span<Byte> destination, Boolean swapRedBlue)
     {
         var i = 0;

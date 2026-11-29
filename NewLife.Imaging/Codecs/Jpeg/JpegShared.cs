@@ -785,6 +785,9 @@ internal static class JpegDct
 #if NET8_0_OR_GREATER
     /// <summary>正向 DCT 的向量化实现：先转置让行变换变成逐通道并行，再转置回行序做列变换</summary>
     /// <remarks>算术与标量版完全一致（同样的定点系数、同样的移位与舍入），编码结果逐字节相同。</remarks>
+#if NET8_0_OR_GREATER
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+#endif
     private static unsafe void ForwardVector(Int32* block)
     {
         var v0 = Vector256.LoadUnsafe(ref *(block + 0));
