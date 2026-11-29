@@ -243,7 +243,7 @@ public sealed class LibJxlDecoder : ImageDecoder
                                 if (status == StatusSuccess || status == StatusNeedMoreInput)
                                     throw new InvalidDataException("libjxl returned no basic info");
 
-                                if (status < 0) throw Error("JxlDecoderProcessInput", status);
+                                throw Error("JxlDecoderProcessInput", status);
                             }
                         }
                     }
@@ -326,8 +326,7 @@ public sealed class LibJxlDecoder : ImageDecoder
                                         throw new InvalidDataException("JXL data is truncated");
 
                                     default:
-                                        if (status < 0) throw Error("JxlDecoderProcessInput", status);
-                                        break;
+                                        throw Error("JxlDecoderProcessInput", status);
                                 }
                             }
                         }
