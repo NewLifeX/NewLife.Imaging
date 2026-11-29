@@ -455,4 +455,62 @@ public class MetadataProfileTests
         data.Add((Byte)bytes.Length);
         data.AddRange(bytes);
     }
+
+    #region 文件头前缀读取
+    [Fact]
+    [DisplayName("文件头前缀读取只消费有限字节")]
+    public async Task ReadInfoStopsAfterPrefix()
+    {
+        var frame = new ImageFrame(64, 32, PixelFormat.Rgba32);
+        var data = new PngCodec().Encode(frame);
+        using var stream = new MemoryStream(data);
+
+        var info = await ImageCodecs.ReadInfoAsync(stream, 64);
+
+        Assert.NotNull(info);
+        Assert.Equal((64, 32), (info.Width, info.Height));
+        Assert.True(stream.Position <= 64, $"position={stream.Position}");
+    }
+
+    [Fact]
+    [DisplayName("前缀不足时回退读取剩余数据")]
+    public async Task ReadInfoFallsBackWhenPrefixTooShort()
+    {
+        var frame = new ImageFrame(16, 8, PixelFormat.Rgba32);
+        var data = new PngCodec().Encode(frame);
+        using var stream = new MemoryStream(data);
+
+        var info = await ImageCodecs.ReadInfoAsync(stream, 8);
+
+        Assert.NotNull(info);
+        Assert.Equal((16, 8), (info.Width, info.Height));
+        Assert.Equal(data.Length, stream.Position);
+    }
+
+    [Fact]
+    [DisplayName("元数据前缀读取命中 JPEG 注释")]
+    public async Task ReadMetadataFromPrefix()
+    {
+        var frame = new ImageFrame(8, 8, PixelFormat.Rgba32);
+        var jpeg = new JpegCodec().Encode(frame, new ImageEncodeOptions { Metadata = new ImageMetadata { Comment = "prefix-comment" } });
+        using var stream = new MemoryStream(jpeg);
+
+        var metadata = await ImageCodecs.ReadMetadataAsync(stream, 4096);
+
+        Assert.NotNull(metadata);
+        Assert.Equal("prefix-comment", metadata.Comment);
+        Assert.True(stream.Position <= 4096, $"position={stream.Position}");
+    }
+
+    [Fact]
+    [DisplayName("前缀读取拒绝非法参数")]
+    public async Task ReadPrefixRejectsInvalidArguments()
+    {
+        using var stream = new MemoryStream(new Byte[16]);
+
+        await Assert.ThrowsAsync<ArgumentNullException>(() => ImageCodecs.ReadInfoAsync(null, 64));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => ImageCodecs.ReadInfoAsync(stream, 0));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => ImageCodecs.ReadMetadataAsync(stream, -1));
+    }
+    #endregion
 }

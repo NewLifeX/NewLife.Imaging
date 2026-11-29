@@ -245,6 +245,25 @@ public static class ImageCodecs
         return TryReadInfo(data, out var info) ? info : null;
     }
 
+    /// <summary>从流异步读取图像文件头信息，只读取有界前缀</summary>
+    /// <param name="stream">图像流，从当前位置开始读取</param>
+    /// <param name="prefixLength">前缀字节数；头部信息落在前缀之外时回退读取剩余数据</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>文件头信息；无法识别时返回空</returns>
+    /// <remarks>尺寸与方向通常在前几十字节内，读前缀即可命中；TIFF 尾部 IFD 等场景自动回退，不会返回错误结果。</remarks>
+    public static async Task<ImageFileInfo> ReadInfoAsync(Stream stream, Int32 prefixLength, CancellationToken cancellationToken = default)
+    {
+        if (stream == null) throw new ArgumentNullException(nameof(stream));
+
+        var data = await ReadPrefixAsync(stream, prefixLength, cancellationToken).ConfigureAwait(false);
+        if (TryReadInfo(data, out var info)) return info;
+
+        // 前缀未命中：头部信息可能在文件尾部（如 TIFF IFD），把剩余数据接上再解析
+        data = await ReadRestAsync(stream, data, cancellationToken).ConfigureAwait(false);
+
+        return TryReadInfo(data, out info) ? info : null;
+    }
+
     /// <summary>读取图像元数据，不解码像素</summary>
     /// <param name="data">图像数据</param>
     /// <param name="metadata">解析得到的元数据</param>
@@ -275,6 +294,24 @@ public static class ImageCodecs
         var data = await ImageDecoder.ReadAllAsync(stream, cancellationToken).ConfigureAwait(false);
 
         return TryReadMetadata(data, out var metadata) ? metadata : null;
+    }
+
+    /// <summary>从流异步读取图像元数据，只读取有界前缀</summary>
+    /// <param name="stream">图像流，从当前位置开始读取</param>
+    /// <param name="prefixLength">前缀字节数；EXIF/XMP 落在前缀之外时回退读取剩余数据</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>元数据；没有或无法识别时返回空</returns>
+    public static async Task<ImageMetadata> ReadMetadataAsync(Stream stream, Int32 prefixLength, CancellationToken cancellationToken = default)
+    {
+        if (stream == null) throw new ArgumentNullException(nameof(stream));
+
+        var data = await ReadPrefixAsync(stream, prefixLength, cancellationToken).ConfigureAwait(false);
+        if (TryReadMetadata(data, out var metadata)) return metadata;
+
+        // 元数据可能在文件尾部（如 PNG 尾部文本块、TIFF 尾部 IFD），把剩余数据接上再解析
+        data = await ReadRestAsync(stream, data, cancellationToken).ConfigureAwait(false);
+
+        return TryReadMetadata(data, out metadata) ? metadata : null;
     }
 
     /// <summary>检测图像格式名称</summary>
@@ -392,5 +429,52 @@ public static class ImageCodecs
 
     #region 辅助
     private static void Report(IProgress<ImageProgress> progress, Int32 processed, Int32 total, String stage) => progress?.Report(new ImageProgress(processed, total, stage));
+
+    /// <summary>从流读取不超过指定长度的前缀</summary>
+    /// <param name="stream">图像流</param>
+    /// <param name="length">最大字节数</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>读到的前缀，可能短于请求长度</returns>
+    private static async Task<Byte[]> ReadPrefixAsync(Stream stream, Int32 length, CancellationToken cancellationToken)
+    {
+        if (length <= 0) throw new ArgumentOutOfRangeException(nameof(length), "Prefix length must be positive.");
+
+        var buffer = new Byte[length];
+        var offset = 0;
+        while (offset < length)
+        {
+            var count = await stream.ReadAsync(buffer, offset, length - offset, cancellationToken).ConfigureAwait(false);
+            if (count <= 0) break;
+            offset += count;
+        }
+
+        if (offset == length) return buffer;
+
+        var partial = new Byte[offset];
+        Buffer.BlockCopy(buffer, 0, partial, 0, offset);
+
+        return partial;
+    }
+
+    /// <summary>把已读前缀与流内剩余数据拼成完整字节</summary>
+    /// <param name="stream">图像流，从当前位置读到末尾</param>
+    /// <param name="prefix">已经读出的前缀</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>完整数据</returns>
+    private static async Task<Byte[]> ReadRestAsync(Stream stream, Byte[] prefix, CancellationToken cancellationToken)
+    {
+        using var buffer = new MemoryStream(prefix.Length + 81920);
+        buffer.Write(prefix, 0, prefix.Length);
+
+        var chunk = new Byte[81920];
+        while (true)
+        {
+            var count = await stream.ReadAsync(chunk, 0, chunk.Length, cancellationToken).ConfigureAwait(false);
+            if (count <= 0) break;
+            buffer.Write(chunk, 0, count);
+        }
+
+        return buffer.ToArray();
+    }
     #endregion
 }
