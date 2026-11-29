@@ -121,7 +121,7 @@ internal static class WebPAnimation
         var height = frames[0].Height;
         if (width > 16_777_216 || height > 16_777_216) throw new ArgumentOutOfRangeException(nameof(frames), "The WebP canvas is too large.");
 
-        using var extra = WebPCodec.BuildMetadataChunks(metadata);
+        using var extra = WebPEncoder.BuildMetadataChunks(metadata);
         using var body = new CodecBufferWriter(width * height);
         WriteChunkHeader(body, "VP8X", 10);
         var flags = 0x12; // animation + alpha
