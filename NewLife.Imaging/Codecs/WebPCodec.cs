@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Runtime.CompilerServices;
 
 using NewLife.Imaging.Codecs.WebP;
 
@@ -225,30 +226,42 @@ public sealed partial class WebPCodec : ImageCodec, IImageFrameDecoder, IImageFr
         var chain = new Int32[pixelCount];
         var distanceCodes = BuildDistanceCodes(width);
 
-        // 第一遍：贪心匹配，统计符号频率
-        Walk(green, redGreen, blueGreen, alpha, pixelCount, effort, null, greenFreq, redFreq, blueFreq, alphaFreq, distFreq, head, chain, distanceCodes);
+        // 四个平面打包成 32 位像素，匹配比较一次一对像素（64 位），比逐平面逐字节比较快数倍
+        var packed = ArrayPool<UInt32>.Shared.Rent(pixelCount);
+        try
+        {
+            for (var i = 0; i < pixelCount; i++)
+                packed[i] = (UInt32)(green[i] | redGreen[i] << 8 | blueGreen[i] << 16 | alpha[i] << 24);
 
-        var greenTree = BuildTree(greenFreq);
-        var redTree = BuildTree(redFreq);
-        var blueTree = BuildTree(blueFreq);
-        var alphaTree = BuildTree(alphaFreq);
-        var distTree = BuildTree(distFreq);
+            // 第一遍：贪心匹配，统计符号频率
+            Walk(packed, pixelCount, effort, null, greenFreq, redFreq, blueFreq, alphaFreq, distFreq, head, chain, distanceCodes);
 
-        // 不使用颜色缓存
-        bw.WriteBits(0, 1);
+            var greenTree = BuildTree(greenFreq);
+            var redTree = BuildTree(redFreq);
+            var blueTree = BuildTree(blueFreq);
+            var alphaTree = BuildTree(alphaFreq);
+            var distTree = BuildTree(distFreq);
 
-        // 只有顶层图像才有 meta Huffman 标志位，子图像（预测图）不写
-        if (topLevel) bw.WriteBits(0, 1);
+            // 不使用颜色缓存
+            bw.WriteBits(0, 1);
 
-        WritePrefixCode(bw, greenTree);
-        WritePrefixCode(bw, redTree);
-        WritePrefixCode(bw, blueTree);
-        WritePrefixCode(bw, alphaTree);
-        WritePrefixCode(bw, distTree);
+            // 只有顶层图像才有 meta Huffman 标志位，子图像（预测图）不写
+            if (topLevel) bw.WriteBits(0, 1);
 
-        // 第二遍：与第一遍完全相同的贪心路径，按频率表输出比特
-        var emit = new Emission(bw, greenTree, redTree, blueTree, alphaTree, distTree, distanceCodes);
-        Walk(green, redGreen, blueGreen, alpha, pixelCount, effort, emit, null, null, null, null, null, head, chain, distanceCodes);
+            WritePrefixCode(bw, greenTree);
+            WritePrefixCode(bw, redTree);
+            WritePrefixCode(bw, blueTree);
+            WritePrefixCode(bw, alphaTree);
+            WritePrefixCode(bw, distTree);
+
+            // 第二遍：与第一遍完全相同的贪心路径，按频率表输出比特
+            var emit = new Emission(bw, greenTree, redTree, blueTree, alphaTree, distTree, distanceCodes);
+            Walk(packed, pixelCount, effort, emit, null, null, null, null, null, head, chain, distanceCodes);
+        }
+        finally
+        {
+            ArrayPool<UInt32>.Shared.Return(packed);
+        }
     }
 
     private static void EncodePlanes(ReadOnlySpan<Byte> green, ReadOnlySpan<Byte> redGreen, ReadOnlySpan<Byte> blueGreen, ReadOnlySpan<Byte> alpha, Int32 width, Int32 height, IBufferWriter<Byte> writer, ImageMetadata metadata, Int32 effort)
@@ -386,12 +399,12 @@ public sealed partial class WebPCodec : ImageCodec, IImageFrameDecoder, IImageFr
             _distanceCodes = distanceCodes;
         }
 
-        public void Literal(Byte g, Byte r, Byte b, Byte a)
+        public void Literal(UInt32 packed)
         {
-            WriteSymbol(_bw, _green, g);
-            WriteSymbol(_bw, _red, r);
-            WriteSymbol(_bw, _blue, b);
-            WriteSymbol(_bw, _alpha, a);
+            WriteSymbol(_bw, _green, (Int32)(packed & 0xFF));
+            WriteSymbol(_bw, _red, (Int32)(packed >> 8) & 0xFF);
+            WriteSymbol(_bw, _blue, (Int32)(packed >> 16) & 0xFF);
+            WriteSymbol(_bw, _alpha, (Int32)(packed >> 24));
         }
 
         public void Match(Int32 length, Int32 distance)
@@ -462,7 +475,7 @@ public sealed partial class WebPCodec : ImageCodec, IImageFrameDecoder, IImageFr
     }
 
     /// <summary>单次贪心 LZ77 遍历；<paramref name="emit"/> 为空时只做频率统计</summary>
-    private static void Walk(ReadOnlySpan<Byte> green, ReadOnlySpan<Byte> redGreen, ReadOnlySpan<Byte> blueGreen, ReadOnlySpan<Byte> alpha, Int32 pixelCount, Int32 effort, Emission emit, Int32[] greenFreq, Int32[] redFreq, Int32[] blueFreq, Int32[] alphaFreq, Int32[] distFreq, Int32[] head, Int32[] chain, Int32[] distanceCodes)
+    private static void Walk(UInt32[] pixels, Int32 pixelCount, Int32 effort, Emission emit, Int32[] greenFreq, Int32[] redFreq, Int32[] blueFreq, Int32[] alphaFreq, Int32[] distFreq, Int32[] head, Int32[] chain, Int32[] distanceCodes)
     {
         // 投入程度决定哈希链最多尝试几个候选
         var probes = 4 + effort * 8;
@@ -471,11 +484,11 @@ public sealed partial class WebPCodec : ImageCodec, IImageFrameDecoder, IImageFr
         var position = 0;
         while (position < pixelCount)
         {
-            var bestLength = FindMatch(green, redGreen, blueGreen, alpha, position, pixelCount, probes, head, chain, out var bestDistance);
+            var bestLength = FindMatch(pixels, position, pixelCount, probes, head, chain, out var bestDistance);
             if (bestLength >= MinMatch && position + 1 < pixelCount)
             {
                 // 惰性匹配：下一个位置有更长的匹配时，先发字面量把位置让给更长的匹配
-                var nextLength = FindMatch(green, redGreen, blueGreen, alpha, position + 1, pixelCount, probes, head, chain, out _);
+                var nextLength = FindMatch(pixels, position + 1, pixelCount, probes, head, chain, out _);
                 if (nextLength > bestLength)
                 {
                     bestLength = 0;
@@ -483,6 +496,7 @@ public sealed partial class WebPCodec : ImageCodec, IImageFrameDecoder, IImageFr
                 }
             }
 
+            var px = pixels[position];
             if (bestLength >= MinMatch)
             {
                 if (emit != null) emit.Match(bestLength, bestDistance);
@@ -492,45 +506,48 @@ public sealed partial class WebPCodec : ImageCodec, IImageFrameDecoder, IImageFr
                     distFreq[DistanceToSymbol(bestDistance, distanceCodes, out _, out _)]++;
                 }
 
-                for (var i = 0; i < bestLength; i++) Insert(green, redGreen, blueGreen, alpha, position + i, head, chain);
+                for (var i = 0; i < bestLength; i++) Insert(pixels, position + i, head, chain);
                 position += bestLength;
             }
             else
             {
-                if (emit != null) emit.Literal(green[position], redGreen[position], blueGreen[position], alpha[position]);
+                if (emit != null) emit.Literal(px);
                 else
                 {
-                    greenFreq[green[position]]++;
-                    redFreq[redGreen[position]]++;
-                    blueFreq[blueGreen[position]]++;
-                    alphaFreq[alpha[position]]++;
+                   greenFreq[px & 0xFF]++;
+                   redFreq[(Int32)(px >> 8) & 0xFF]++;
+                   blueFreq[(Int32)(px >> 16) & 0xFF]++;
+                   alphaFreq[(Int32)(px >> 24)]++;
                 }
 
-                Insert(green, redGreen, blueGreen, alpha, position, head, chain);
+                Insert(pixels, position, head, chain);
                 position++;
             }
         }
     }
 
     /// <summary>在哈希链上找当前位置的最佳匹配</summary>
-    private static Int32 FindMatch(ReadOnlySpan<Byte> green, ReadOnlySpan<Byte> redGreen, ReadOnlySpan<Byte> blueGreen, ReadOnlySpan<Byte> alpha, Int32 position, Int32 pixelCount, Int32 probes, Int32[] head, Int32[] chain, out Int32 distance)
+    private static Int32 FindMatch(UInt32[] pixels, Int32 position, Int32 pixelCount, Int32 probes, Int32[] head, Int32[] chain, out Int32 distance)
     {
         distance = 0;
         if (pixelCount - position < MinMatch) return 0;
 
         var bestLength = 0;
-        var hash = Hash4(green[position], redGreen[position], blueGreen[position], alpha[position]);
+        var px = pixels[position];
+        var hash = Hash4((Byte)px, (Byte)(px >> 8), (Byte)(px >> 16), (Byte)(px >> 24));
         var candidate = head[hash];
         var remaining = pixelCount - position;
+        ref var origin = ref pixels[0];
         for (var probe = 0; probe < probes && candidate >= 0; probe++)
         {
             var length = 0;
             var limit = Math.Min(remaining, Math.Min(pixelCount - candidate, MaxMatchLength));
-            while (length < limit &&
-                   green[candidate + length] == green[position + length] &&
-                   redGreen[candidate + length] == redGreen[position + length] &&
-                   blueGreen[candidate + length] == blueGreen[position + length] &&
-                   alpha[candidate + length] == alpha[position + length]) length++;
+
+            // 一次比较两个像素（64 位），不匹配再逐像素收尾
+            while (length + 2 <= limit &&
+                   Unsafe.ReadUnaligned<UInt64>(ref Unsafe.As<UInt32, Byte>(ref Unsafe.Add(ref origin, candidate + length))) ==
+                   Unsafe.ReadUnaligned<UInt64>(ref Unsafe.As<UInt32, Byte>(ref Unsafe.Add(ref origin, position + length)))) length += 2;
+            while (length < limit && Unsafe.Add(ref origin, candidate + length) == Unsafe.Add(ref origin, position + length)) length++;
 
             if (length > bestLength)
             {
@@ -545,9 +562,10 @@ public sealed partial class WebPCodec : ImageCodec, IImageFrameDecoder, IImageFr
         return bestLength;
     }
 
-    private static void Insert(ReadOnlySpan<Byte> green, ReadOnlySpan<Byte> redGreen, ReadOnlySpan<Byte> blueGreen, ReadOnlySpan<Byte> alpha, Int32 position, Int32[] head, Int32[] chain)
+    private static void Insert(UInt32[] pixels, Int32 position, Int32[] head, Int32[] chain)
     {
-        var hash = Hash4(green[position], redGreen[position], blueGreen[position], alpha[position]);
+        var px = pixels[position];
+        var hash = Hash4((Byte)px, (Byte)(px >> 8), (Byte)(px >> 16), (Byte)(px >> 24));
         chain[position] = head[hash];
         head[hash] = position;
     }
