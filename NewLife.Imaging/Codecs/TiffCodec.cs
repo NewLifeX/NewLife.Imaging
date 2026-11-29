@@ -6,8 +6,8 @@ namespace NewLife.Imaging.Codecs;
 
 /// <summary>TIFF 编解码器</summary>
 /// <remarks>
-/// 纯托管实现：编码输出小端、单条带的基线 TIFF，支持 8/16 位灰度与 RGB、8 位 CMYK、32 位浮点灰度/RGB，可选无压缩或 Deflate/LZW/PackBits，支持多页；
-/// 解码支持无压缩/Deflate/LZW/PackBits、8/16 位灰度/RGB/RGBA/调色板、32 位浮点灰度/RGB、8 位 CMYK 与多页 IFD。
+/// 纯托管实现：编码输出小端 TIFF，支持 8/16 位灰度/RGB/RGBA、8 位 CMYK、32 位浮点灰度/RGB，可选 BigTIFF、无压缩/Deflate/LZW/PackBits 与多页；
+/// 解码支持 BigTIFF、无压缩/Deflate/LZW/PackBits/JPEG、条带与瓦片、Planar、1/2/4 位调色板与灰度、8/16 位灰度/RGB/RGBA、32 位浮点、8 位 CMYK 与多页 IFD。
 /// </remarks>
 public sealed partial class TiffCodec : ImageCodec
 {
@@ -30,9 +30,9 @@ public sealed partial class TiffCodec : ImageCodec
     {
         if (data.Length < 4) return false;
 
-        if (data[0] == 0x49 && data[1] == 0x49 && data[2] == 42 && data[3] == 0) return true;
+        if (data[0] == 0x49 && data[1] == 0x49 && data[2] is 42 or 43 && data[3] == 0) return true;
 
-        return data[0] == 0x4D && data[1] == 0x4D && data[2] == 0 && data[3] == 42;
+        return data[0] == 0x4D && data[1] == 0x4D && data[2] == 0 && data[3] is 42 or 43;
     }
 
     /// <summary>识别实际格式</summary>

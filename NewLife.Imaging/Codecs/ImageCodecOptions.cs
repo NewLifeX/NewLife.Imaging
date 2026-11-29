@@ -375,6 +375,9 @@ public sealed class TiffEncodeOptions : ImageEncodeOptions
 {
     /// <summary>条带压缩方式</summary>
     public TiffCompression Compression { get; init; } = TiffCompression.None;
+
+    /// <summary>是否输出 BigTIFF（64 位偏移）</summary>
+    public Boolean BigTiff { get; init; }
 }
 
 /// <summary>GIF 编码选项</summary>

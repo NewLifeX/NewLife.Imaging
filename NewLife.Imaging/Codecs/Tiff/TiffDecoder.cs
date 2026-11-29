@@ -2,7 +2,9 @@ using System.IO.Compression;
 using System.Runtime.CompilerServices;
 using System.Text;
 
+using NewLife.Imaging.Codecs.Jpeg;
 using NewLife.Imaging.Codecs.Png;
+using NewLife.Imaging.Processing;
 
 namespace NewLife.Imaging.Codecs.Tiff;
 
@@ -23,7 +25,12 @@ internal static class TiffDecoder
         public Int32 PlanarConfig;
         public Int32[] StripOffsets = [];
         public Int32[] StripByteCounts = [];
+        public Int32 TileWidth;
+        public Int32 TileHeight;
+        public Int32[] TileOffsets = [];
+        public Int32[] TileByteCounts = [];
         public Int32[] ColorMap = [];
+        public Byte[] JpegTables;
         public Int32 Orientation = 1;
         public Double DpiX;
         public Double DpiY;
@@ -32,6 +39,22 @@ internal static class TiffDecoder
         public Byte[] Iptc;
         public Boolean LittleEndian;
         public String Comment;
+    }
+
+    private readonly struct TiffTag
+    {
+        public Int32 Type { get; }
+        public Int64 Count { get; }
+        public Int32 ValueOffset { get; }
+        public Boolean BigTiff { get; }
+
+        public TiffTag(Int32 type, Int64 count, Int32 valueOffset, Boolean bigTiff)
+        {
+            Type = type;
+            Count = count;
+            ValueOffset = valueOffset;
+            BigTiff = bigTiff;
+        }
     }
 
     public static ImageFrame Decode(ReadOnlyMemory<Byte> data) => Decode(data, null);
@@ -112,33 +135,38 @@ internal static class TiffDecoder
         if (data.Length < 8) throw new InvalidDataException("The TIFF header is truncated.");
 
         var little = data[0] == 0x49 && data[1] == 0x49;
-        var big = data[0] == 0x4D && data[1] == 0x4D;
-        if (!little && !big) throw new InvalidDataException("The TIFF byte order is invalid.");
+        var bigEndian = data[0] == 0x4D && data[1] == 0x4D;
+        if (!little && !bigEndian) throw new InvalidDataException("The TIFF byte order is invalid.");
 
         var magic = Read16(data, 2, little);
-        if (magic != 42) throw new InvalidDataException("The TIFF magic is invalid.");
+        if (magic is not (42 or 43)) throw new InvalidDataException("The TIFF magic is invalid.");
 
-        var offset = (Int32)Read32(data, 4, little);
+        var bigTiff = magic == 43;
+        if (bigTiff && (data.Length < 16 || Read16(data, 4, little) != 8)) throw new InvalidDataException("The BigTIFF header is invalid.");
+
+        Int64 offset = bigTiff ? (Int64)Read64(data, 8, little) : Read32(data, 4, little);
         var ifds = new List<Ifd>();
-        var visited = new HashSet<Int32>();
+        var visited = new HashSet<Int64>();
 
         while (offset > 0)
         {
-            if (offset < 8 || offset + 2 > data.Length) throw new InvalidDataException("The TIFF IFD offset is invalid.");
+            if (offset < (bigTiff ? 16 : 8) || offset + (bigTiff ? 8 : 2) > data.Length) throw new InvalidDataException("The TIFF IFD offset is invalid.");
             if (!visited.Add(offset)) throw new InvalidDataException("The TIFF IFD chain contains a loop.");
 
-            var count = Read16(data, offset, little);
-            var entries = offset + 2;
-            if (count < 0 || entries + count * 12 + 4 > data.Length) throw new InvalidDataException("The TIFF IFD is truncated.");
+            var count = bigTiff ? (Int64)Read64(data, (Int32)offset, little) : Read16(data, (Int32)offset, little);
+            var entries = offset + (bigTiff ? 8 : 2);
+            var entrySize = bigTiff ? 20 : 12;
+            var nextSize = bigTiff ? 8 : 4;
+            if (count < 0 || entries + count * entrySize + nextSize > data.Length) throw new InvalidDataException("The TIFF IFD is truncated.");
 
-            var tags = new Dictionary<Int32, TiffTag>(count);
+            var tags = new Dictionary<Int32, TiffTag>((Int32)count);
             for (var i = 0; i < count; i++)
             {
-                var entry = entries + i * 12;
+                var entry = (Int32)(entries + i * entrySize);
                 var tag = Read16(data, entry, little);
                 var type = Read16(data, entry + 2, little);
-                var valueCount = (Int32)Read32(data, entry + 4, little);
-                tags[tag] = new TiffTag(type, valueCount, entry + 8);
+                var valueCount = bigTiff ? (Int64)Read64(data, entry + 4, little) : Read32(data, entry + 4, little);
+                tags[tag] = new TiffTag(type, valueCount, entry + (bigTiff ? 12 : 8), bigTiff);
             }
 
             var ifd = new Ifd
@@ -154,7 +182,12 @@ internal static class TiffDecoder
                 PlanarConfig = GetInt(data, tags, 284, little, 1),
                 StripOffsets = GetInts(data, tags, 273, little),
                 StripByteCounts = GetInts(data, tags, 279, little),
+                TileWidth = GetInt(data, tags, 322, little, 0),
+                TileHeight = GetInt(data, tags, 323, little, 0),
+                TileOffsets = GetInts(data, tags, 324, little),
+                TileByteCounts = GetInts(data, tags, 325, little),
                 ColorMap = GetInts(data, tags, 320, little),
+                JpegTables = GetBytes(data, tags, 347, little),
                 Orientation = GetInt(data, tags, 274, little, 1),
                 DpiX = GetRational(data, tags, 282, little),
                 DpiY = GetRational(data, tags, 283, little),
@@ -175,11 +208,13 @@ internal static class TiffDecoder
             if (ifd.Width <= 0 || ifd.Height <= 0) throw new InvalidDataException("The TIFF page dimensions are invalid.");
             if (ifd.SamplesPerPixel <= 0) ifd.SamplesPerPixel = ifd.Photometric == 2 ? 3 : 1;
             if (ifd.RowsPerStrip <= 0) ifd.RowsPerStrip = ifd.Height;
-            if (ifd.StripOffsets.Length == 0 || ifd.StripByteCounts.Length == 0) throw new InvalidDataException("The TIFF strip tags are missing.");
+            if ((ifd.StripOffsets.Length == 0 || ifd.StripByteCounts.Length == 0) &&
+                (ifd.TileOffsets.Length == 0 || ifd.TileByteCounts.Length == 0))
+                throw new InvalidDataException("The TIFF strip or tile tags are missing.");
 
             ifds.Add(ifd);
 
-            offset = (Int32)Read32(data, entries + count * 12, little);
+            offset = bigTiff ? (Int64)Read64(data, (Int32)(entries + count * entrySize), little) : Read32(data, (Int32)(entries + count * entrySize), little);
         }
 
         return ifds;
@@ -187,7 +222,11 @@ internal static class TiffDecoder
 
     private static ImageFrame DecodePage(ReadOnlySpan<Byte> data, Ifd ifd, PixelFormat? target)
     {
+        if (ifd.Compression == 7) return DecodeJpeg(data, ifd);
+        if (ifd.PlanarConfig == 2) return DecodePlanar(data, ifd);
         if (ifd.PlanarConfig != 1) throw new NotSupportedException("Planar TIFF is not supported.");
+        if (ifd.TileOffsets.Length > 0) return DecodeTiles(data, ifd);
+        if (ifd.BitsPerSample is 1 or 2 or 4) return DecodeLowBit(data, ifd);
         if (ifd.BitsPerSample is not (8 or 16 or 32)) throw new NotSupportedException($"TIFF bit depth {ifd.BitsPerSample} is not supported.");
 
         var samples = ifd.SamplesPerPixel;
@@ -280,6 +319,368 @@ internal static class TiffDecoder
             }
         }
         if (indexed) return ApplyColorMap(frame, ifd.ColorMap);
+
+        return frame;
+    }
+
+    private static ImageFrame DecodePlanar(ReadOnlySpan<Byte> data, Ifd ifd)
+    {
+        var bits = ifd.BitsPerSample;
+        if (bits is not (8 or 16 or 32)) throw new NotSupportedException($"Planar TIFF bit depth {bits} is not supported.");
+        if (bits == 32 && ifd.SampleFormat != 3) throw new NotSupportedException("Planar 32-bit integer TIFF is not supported.");
+
+        var samples = ifd.SamplesPerPixel;
+        if (samples is not (1 or 2 or 3 or 4)) throw new NotSupportedException($"Planar TIFF with {samples} samples is not supported.");
+        if (ifd.Photometric == 5 && (samples != 4 || bits != 8)) throw new NotSupportedException("Planar CMYK TIFF must be 8-bit with four samples.");
+
+        var bytesPerSample = bits / 8;
+        var rowBytes = ifd.Width * bytesPerSample;
+        var planeSize = rowBytes * ifd.Height;
+        var stripsPerPlane = (ifd.Height + ifd.RowsPerStrip - 1) / ifd.RowsPerStrip;
+        if (ifd.StripOffsets.Length < stripsPerPlane * samples) throw new InvalidDataException("The planar TIFF strip table is truncated.");
+
+        var planes = new Byte[samples][];
+        for (var plane = 0; plane < samples; plane++)
+        {
+            var bytes = new Byte[planeSize];
+            for (var strip = 0; strip < stripsPerPlane; strip++)
+            {
+                var index = plane * stripsPerPlane + strip;
+                var offset = ifd.StripOffsets[index];
+                var length = index < ifd.StripByteCounts.Length ? ifd.StripByteCounts[index] : 0;
+                if (offset < 0 || length < 0 || offset + length > data.Length) throw new InvalidDataException("The planar TIFF strip is truncated.");
+
+                var block = DecompressStrip(data.Slice(offset, length), ifd.Compression);
+                var row = strip * ifd.RowsPerStrip;
+                var rows = Math.Min(ifd.RowsPerStrip, ifd.Height - row);
+                var count = Math.Min(block.Length, rows * rowBytes);
+                block.AsSpan(0, count).CopyTo(bytes.AsSpan(row * rowBytes, count));
+            }
+            planes[plane] = bytes;
+        }
+
+        var format = ifd.Photometric == 5
+            ? PixelFormat.Cmyk32
+            : bits == 32
+                ? samples switch { 1 => PixelFormat.GrayFloat32, 3 => PixelFormat.RgbFloat32, _ => PixelFormat.RgbaFloat32 }
+                : bits == 16
+                    ? samples switch { 1 => PixelFormat.Gray16, 3 => PixelFormat.Rgb48, _ => PixelFormat.Rgba64 }
+                    : samples switch { 1 => PixelFormat.Gray8, 3 => PixelFormat.Rgb24, _ => PixelFormat.Rgba32 };
+        var frame = new ImageFrame(ifd.Width, ifd.Height, format);
+        var target = frame.GetPixelSpan();
+        var bigEndian = !ifd.LittleEndian;
+        var targetBytes = format.GetBytesPerPixel();
+        var total = ifd.Width * ifd.Height;
+
+        for (var i = 0; i < total; i++)
+        {
+            var d = i * targetBytes;
+            if (ifd.Photometric == 5)
+            {
+                target[d] = planes[0][i];
+                target[d + 1] = planes[1][i];
+                target[d + 2] = planes[2][i];
+                target[d + 3] = planes[3][i];
+                continue;
+            }
+
+            if (bits == 8)
+            {
+                if (samples == 1)
+                {
+                    target[d] = planes[0][i];
+                    continue;
+                }
+
+                var gray = planes[0][i];
+                target[d] = samples is 3 or 4 ? planes[0][i] : gray;
+                target[d + 1] = samples is 3 or 4 ? planes[1][i] : gray;
+                target[d + 2] = samples is 3 or 4 ? planes[2][i] : gray;
+                if (samples is 2 or 4) target[d + 3] = planes[samples - 1][i];
+                continue;
+            }
+
+            var size = bits / 8;
+            var offset0 = i * size;
+            if (bits == 16)
+            {
+                if (samples == 1)
+                {
+                    WriteSample(target, d, ReadSample(planes[0].AsSpan(), offset0, bigEndian));
+                    continue;
+                }
+
+                var gray = ReadSample(planes[0].AsSpan(), offset0, bigEndian);
+                WriteSample(target, d, gray);
+                WriteSample(target, d + 2, samples is 3 or 4 ? ReadSample(planes[1].AsSpan(), offset0, bigEndian) : gray);
+                WriteSample(target, d + 4, samples is 3 or 4 ? ReadSample(planes[2].AsSpan(), offset0, bigEndian) : gray);
+                WriteSample(target, d + 6, samples is 2 or 4 ? ReadSample(planes[samples - 1].AsSpan(), offset0, bigEndian) : UInt16.MaxValue);
+                continue;
+            }
+
+            var gray32 = ReadFloat(planes[0].AsSpan(), offset0, bigEndian);
+            if (samples == 1)
+            {
+                WriteFloat(target, d, gray32);
+                continue;
+            }
+
+            WriteFloat(target, d, gray32);
+            WriteFloat(target, d + 4, samples is 3 or 4 ? ReadFloat(planes[1].AsSpan(), offset0, bigEndian) : gray32);
+            WriteFloat(target, d + 8, samples is 3 or 4 ? ReadFloat(planes[2].AsSpan(), offset0, bigEndian) : gray32);
+            WriteFloat(target, d + 12, samples is 2 or 4 ? ReadFloat(planes[samples - 1].AsSpan(), offset0, bigEndian) : 1f);
+        }
+
+        return frame;
+    }
+
+    private static void WriteSample(Span<Byte> target, Int32 offset, UInt16 value)
+    {
+        target[offset] = (Byte)value;
+        target[offset + 1] = (Byte)(value >> 8);
+    }
+
+    private static Single ReadFloat(ReadOnlySpan<Byte> data, Int32 offset, Boolean bigEndian)
+    {
+        Span<Byte> bytes = stackalloc Byte[4];
+        if (bigEndian)
+        {
+            bytes[0] = data[offset + 3];
+            bytes[1] = data[offset + 2];
+            bytes[2] = data[offset + 1];
+            bytes[3] = data[offset];
+        }
+        else
+        {
+            bytes[0] = data[offset];
+            bytes[1] = data[offset + 1];
+            bytes[2] = data[offset + 2];
+            bytes[3] = data[offset + 3];
+        }
+        return BitConverter.ToSingle(bytes.ToArray(), 0);
+    }
+
+    private static void WriteFloat(Span<Byte> target, Int32 offset, Single value)
+    {
+        var bytes = BitConverter.GetBytes(value);
+        target[offset] = bytes[0];
+        target[offset + 1] = bytes[1];
+        target[offset + 2] = bytes[2];
+        target[offset + 3] = bytes[3];
+    }
+
+    private static ImageFrame DecodeLowBit(ReadOnlySpan<Byte> data, Ifd ifd)
+    {
+        if (ifd.SamplesPerPixel != 1) throw new NotSupportedException("Low-bit TIFF requires one sample per pixel.");
+        if (ifd.Photometric is not (0 or 1 or 3)) throw new NotSupportedException($"Low-bit TIFF photometric {ifd.Photometric} is not supported.");
+
+        var width = ifd.Width;
+        var height = ifd.Height;
+        var bits = ifd.BitsPerSample;
+        var rowBytes = (width * bits + 7) / 8;
+        var frame = new ImageFrame(width, height, PixelFormat.Gray8);
+        var pixels = frame.GetPixelSpan();
+        var writtenRows = 0;
+
+        for (var i = 0; i < ifd.StripOffsets.Length && writtenRows < height; i++)
+        {
+            var offset = ifd.StripOffsets[i];
+            var length = i < ifd.StripByteCounts.Length ? ifd.StripByteCounts[i] : 0;
+            if (offset < 0 || length < 0 || offset + length > data.Length) throw new InvalidDataException("The TIFF strip is truncated.");
+
+            var strip = DecompressStrip(data.Slice(offset, length), ifd.Compression);
+            var rows = Math.Min(height - writtenRows, Math.Max(1, ifd.RowsPerStrip));
+            var available = Math.Min(rows, strip.Length / rowBytes);
+            for (var row = 0; row < available; row++)
+            {
+                var source = strip.AsSpan(row * rowBytes, rowBytes);
+                var target = pixels.Slice((writtenRows + row) * width, width);
+                for (var x = 0; x < width; x++)
+                {
+                    var bit = x * bits;
+                    var value = source[bit / 8] >> (8 - bits - bit % 8) & ((1 << bits) - 1);
+                    if (ifd.Photometric == 3)
+                        target[x] = (Byte)value;
+                    else
+                    {
+                        var gray = bits switch
+                        {
+                            1 => value == 0 ? (Byte)0 : (Byte)255,
+                            2 => (Byte)(value * 85),
+                            _ => (Byte)(value * 17),
+                        };
+                        if (ifd.Photometric == 0) gray = (Byte)(255 - gray);
+                        target[x] = gray;
+                    }
+                }
+            }
+
+            writtenRows += available;
+        }
+
+        if (writtenRows < height) throw new InvalidDataException("The TIFF pixel data is truncated.");
+        if (ifd.Photometric == 3) return ApplyColorMap(frame, ifd.ColorMap, 1 << bits);
+
+        return frame;
+    }
+
+    private static ImageFrame DecodeJpeg(ReadOnlySpan<Byte> data, Ifd ifd)
+    {
+        var blocks = new List<(Int32 X, Int32 Y, Int32 Width, Int32 Height, Byte[] Data)>();
+        if (ifd.TileOffsets.Length > 0)
+        {
+            if (ifd.TileWidth <= 0 || ifd.TileHeight <= 0) throw new InvalidDataException("The TIFF tile dimensions are invalid.");
+            var tilesX = (ifd.Width + ifd.TileWidth - 1) / ifd.TileWidth;
+            var tilesY = (ifd.Height + ifd.TileHeight - 1) / ifd.TileHeight;
+            for (var ty = 0; ty < tilesY; ty++)
+            {
+                for (var tx = 0; tx < tilesX; tx++)
+                {
+                    var index = ty * tilesX + tx;
+                    if (index >= ifd.TileOffsets.Length) throw new InvalidDataException("The TIFF tile table is truncated.");
+                    var offset = ifd.TileOffsets[index];
+                    var length = index < ifd.TileByteCounts.Length ? ifd.TileByteCounts[index] : 0;
+                    if (offset < 0 || length <= 0 || offset + length > data.Length) throw new InvalidDataException("The TIFF JPEG tile is truncated.");
+                    blocks.Add((tx * ifd.TileWidth, ty * ifd.TileHeight,
+                        Math.Min(ifd.TileWidth, ifd.Width - tx * ifd.TileWidth),
+                        Math.Min(ifd.TileHeight, ifd.Height - ty * ifd.TileHeight),
+                        BuildJpegData(data.Slice(offset, length), ifd.JpegTables)));
+                }
+            }
+        }
+        else
+        {
+            for (var i = 0; i < ifd.StripOffsets.Length; i++)
+            {
+                var offset = ifd.StripOffsets[i];
+                var length = i < ifd.StripByteCounts.Length ? ifd.StripByteCounts[i] : 0;
+                if (offset < 0 || length <= 0 || offset + length > data.Length) throw new InvalidDataException("The TIFF JPEG strip is truncated.");
+                var y = i * ifd.RowsPerStrip;
+                if (y >= ifd.Height) break;
+                blocks.Add((0, y, ifd.Width, Math.Min(ifd.RowsPerStrip, ifd.Height - y), BuildJpegData(data.Slice(offset, length), ifd.JpegTables)));
+            }
+        }
+
+        if (blocks.Count == 0) throw new InvalidDataException("The TIFF contains no JPEG blocks.");
+
+        var first = JpegDecoder.Decode(blocks[0].Data);
+        var format = first.Format;
+        var frame = new ImageFrame(ifd.Width, ifd.Height, format);
+        var target = frame.GetPixelSpan();
+        var bytesPerPixel = format.GetBytesPerPixel();
+        for (var i = 0; i < blocks.Count; i++)
+        {
+            var block = blocks[i];
+            var image = i == 0 ? first : JpegDecoder.Decode(block.Data);
+            if (image.Format != format) image = ImageProcessor.Convert(image, format);
+            var source = image.GetPixelSpan();
+            var rows = Math.Min(block.Height, image.Height);
+            var cols = Math.Min(block.Width, image.Width);
+            var copy = cols * bytesPerPixel;
+            for (var row = 0; row < rows; row++)
+            {
+                source.Slice(row * image.Stride, copy).CopyTo(target.Slice(((block.Y + row) * ifd.Width + block.X) * bytesPerPixel, copy));
+            }
+        }
+
+        return frame;
+    }
+
+    private static Byte[] BuildJpegData(ReadOnlySpan<Byte> strip, Byte[] tables)
+    {
+        if (strip.Length >= 2 && strip[0] == 0xFF && strip[1] == 0xD8) return strip.ToArray();
+        if (tables == null || tables.Length < 2) return strip.ToArray();
+
+        var tableEnd = tables.Length;
+        if (tableEnd >= 2 && tables[tableEnd - 2] == 0xFF && tables[tableEnd - 1] == 0xD9) tableEnd -= 2;
+        var hasSoi = tables.Length >= 2 && tables[0] == 0xFF && tables[1] == 0xD8;
+        var prefix = hasSoi ? 0 : 2;
+        var result = new Byte[prefix + tableEnd + strip.Length + 2];
+        var position = 0;
+        if (!hasSoi)
+        {
+            result[0] = 0xFF;
+            result[1] = 0xD8;
+            position = 2;
+        }
+        tables.AsSpan(0, tableEnd).CopyTo(result.AsSpan(position));
+        position += tableEnd;
+        strip.CopyTo(result.AsSpan(position));
+        position += strip.Length;
+        if (!(strip.Length >= 2 && strip[^2] == 0xFF && strip[^1] == 0xD9))
+        {
+            result[position++] = 0xFF;
+            result[position++] = 0xD9;
+        }
+
+        return result.AsSpan(0, position).ToArray();
+    }
+
+    private static ImageFrame DecodeTiles(ReadOnlySpan<Byte> data, Ifd ifd)
+    {
+        if (ifd.TileWidth <= 0 || ifd.TileHeight <= 0) throw new InvalidDataException("The TIFF tile dimensions are invalid.");
+        if (ifd.Photometric == 3) throw new NotSupportedException("Palette TIFF tiles are not supported.");
+
+        var bits = ifd.BitsPerSample;
+        if (bits is not (8 or 16 or 32)) throw new NotSupportedException($"TIFF tile bit depth {bits} is not supported.");
+        if (bits == 32 && ifd.SampleFormat != 3) throw new NotSupportedException("32-bit integer TIFF tiles are not supported.");
+
+        var samples = ifd.SamplesPerPixel;
+        if (ifd.Photometric == 5 && (samples != 4 || bits != 8)) throw new NotSupportedException("CMYK TIFF tiles must be 8-bit with four samples.");
+
+        var format = ifd.Photometric == 5
+            ? PixelFormat.Cmyk32
+            : bits == 32
+                ? samples switch { 1 => PixelFormat.GrayFloat32, 3 => PixelFormat.RgbFloat32, 4 => PixelFormat.RgbaFloat32, _ => throw new NotSupportedException() }
+                : bits == 16
+                    ? samples switch { 1 => PixelFormat.Gray16, 3 => PixelFormat.Rgb48, 4 => PixelFormat.Rgba64, _ => throw new NotSupportedException() }
+                    : samples switch { 1 => PixelFormat.Gray8, 3 => PixelFormat.Rgb24, 4 => PixelFormat.Rgba32, _ => throw new NotSupportedException() };
+
+        var bytesPerPixel = bits / 8 * samples;
+        var frame = new ImageFrame(ifd.Width, ifd.Height, format);
+        var target = frame.GetPixelSpan();
+        var tilesX = (ifd.Width + ifd.TileWidth - 1) / ifd.TileWidth;
+        var tilesY = (ifd.Height + ifd.TileHeight - 1) / ifd.TileHeight;
+        if (ifd.TileOffsets.Length < tilesX * tilesY) throw new InvalidDataException("The TIFF tile table is truncated.");
+
+        for (var ty = 0; ty < tilesY; ty++)
+        {
+            for (var tx = 0; tx < tilesX; tx++)
+            {
+                var index = ty * tilesX + tx;
+                var offset = ifd.TileOffsets[index];
+                var length = index < ifd.TileByteCounts.Length ? ifd.TileByteCounts[index] : 0;
+                if (offset < 0 || length < 0 || offset + length > data.Length) throw new InvalidDataException("The TIFF tile is truncated.");
+
+                var block = DecompressStrip(data.Slice(offset, length), ifd.Compression);
+                var tileRowBytes = ifd.TileWidth * bytesPerPixel;
+                var left = tx * ifd.TileWidth;
+                var top = ty * ifd.TileHeight;
+                var cols = Math.Min(ifd.TileWidth, ifd.Width - left);
+                var rows = Math.Min(ifd.TileHeight, ifd.Height - top);
+                var copyBytes = cols * bytesPerPixel;
+                for (var row = 0; row < rows; row++)
+                {
+                    var sourceOffset = row * tileRowBytes;
+                    if (sourceOffset + copyBytes > block.Length) throw new InvalidDataException("The TIFF tile data is truncated.");
+                    block.AsSpan(sourceOffset, copyBytes).CopyTo(target.Slice(((top + row) * ifd.Width + left) * bytesPerPixel, copyBytes));
+                }
+            }
+        }
+
+        if (!ifd.LittleEndian && bits is 16 or 32)
+        {
+            var size = bits / 8;
+            for (var i = 0; i + size - 1 < target.Length; i += size)
+            {
+                for (var j = 0; j < size / 2; j++)
+                {
+                    var value = target[i + j];
+                    target[i + j] = target[i + size - 1 - j];
+                    target[i + size - 1 - j] = value;
+                }
+            }
+        }
 
         return frame;
     }
@@ -611,19 +1012,21 @@ internal static class TiffDecoder
         return true;
     }
 
-    private static ImageFrame ApplyColorMap(ImageFrame indices, Int32[] colorMap)
+    private static ImageFrame ApplyColorMap(ImageFrame indices, Int32[] colorMap) => ApplyColorMap(indices, colorMap, 256);
+
+    private static ImageFrame ApplyColorMap(ImageFrame indices, Int32[] colorMap, Int32 colors)
     {
-        if (colorMap.Length < 768) throw new InvalidDataException("The TIFF color map is invalid.");
+        if (colorMap.Length < colors * 3) throw new InvalidDataException("The TIFF color map is invalid.");
 
         var result = new ImageFrame(indices.Width, indices.Height, PixelFormat.Rgb24);
         var source = indices.GetPixelSpan();
         var target = result.GetPixelSpan();
         for (var i = 0; i < source.Length; i++)
         {
-            var index = source[i];
+            var index = Math.Min(colors - 1, source[i]);
             target[i * 3] = (Byte)(colorMap[index] >> 8);
-            target[i * 3 + 1] = (Byte)(colorMap[256 + index] >> 8);
-            target[i * 3 + 2] = (Byte)(colorMap[512 + index] >> 8);
+            target[i * 3 + 1] = (Byte)(colorMap[colors + index] >> 8);
+            target[i * 3 + 2] = (Byte)(colorMap[colors * 2 + index] >> 8);
         }
 
         return result;
@@ -634,10 +1037,11 @@ internal static class TiffDecoder
         if (!tags.TryGetValue(tag, out var entry) || entry.Type != 2 || entry.Count <= 0) return null;
 
         var total = entry.Count;
-        var offset = total <= 4 ? entry.ValueOffset : (Int32)Read32(data, entry.ValueOffset, little);
+        if (total > Int32.MaxValue) return null;
+        var offset = GetValueOffset(data, entry, little, total);
         if (offset < 0 || offset + total > data.Length) return null;
 
-        var bytes = data.Slice(offset, total);
+        var bytes = data.Slice((Int32)offset, (Int32)total);
         var end = bytes.IndexOf((Byte)0);
         if (end >= 0) bytes = bytes.Slice(0, end);
 
@@ -664,11 +1068,11 @@ internal static class TiffDecoder
     {
         if (!tags.TryGetValue(tag, out var entry) || entry.Type != 5 || entry.Count < 1) return 0;
 
-        var offset = (Int32)Read32(data, entry.ValueOffset, little);
+        var offset = GetValueOffset(data, entry, little, 8);
         if (offset < 0 || offset + 8 > data.Length) return 0;
 
-        var numerator = Read32(data, offset, little);
-        var denominator = Read32(data, offset + 4, little);
+        var numerator = Read32(data, (Int32)offset, little);
+        var denominator = Read32(data, (Int32)offset + 4, little);
 
         return denominator == 0 ? 0 : (Double)numerator / denominator;
     }
@@ -679,10 +1083,11 @@ internal static class TiffDecoder
         if (entry.Type != 1 && entry.Type != 7) return null;
 
         var total = entry.Count;
-        var offset = total <= 4 ? entry.ValueOffset : (Int32)Read32(data, entry.ValueOffset, little);
+        if (total > Int32.MaxValue) return null;
+        var offset = GetValueOffset(data, entry, little, total);
         if (offset < 0 || offset + total > data.Length) return null;
 
-        return data.Slice(offset, total).ToArray();
+        return data.Slice((Int32)offset, (Int32)total).ToArray();
     }
 
     private static UInt32[] GetTagValues(ReadOnlySpan<Byte> data, Dictionary<Int32, TiffTag> tags, Int32 tag, Boolean little)
@@ -696,10 +1101,10 @@ internal static class TiffDecoder
             4 => 4,
             _ => 0,
         };
-        if (size == 0 || entry.Count < 0) throw new NotSupportedException($"TIFF field type {entry.Type} is not supported.");
+        if (size == 0 || entry.Count < 0 || entry.Count > Int32.MaxValue) throw new NotSupportedException($"TIFF field type {entry.Type} is not supported.");
 
         var total = (Int64)size * entry.Count;
-        var offset = total <= 4 ? entry.ValueOffset : (Int32)Read32(data, entry.ValueOffset, little);
+        var offset = GetValueOffset(data, entry, little, total);
         if (offset < 0 || offset + total > data.Length) throw new InvalidDataException("The TIFF tag value is truncated.");
 
         var values = new UInt32[entry.Count];
@@ -707,14 +1112,22 @@ internal static class TiffDecoder
         {
             values[i] = size switch
             {
-                1 => data[offset + i],
-                2 => (UInt32)Read16(data, offset + i * 2, little),
-                4 => Read32(data, offset + i * 4, little),
+                1 => data[(Int32)offset + i],
+                2 => (UInt32)Read16(data, (Int32)offset + i * 2, little),
+                4 => Read32(data, (Int32)offset + i * 4, little),
                 _ => 0,
             };
         }
 
         return values;
+    }
+
+    private static Int64 GetValueOffset(ReadOnlySpan<Byte> data, TiffTag entry, Boolean little, Int64 total)
+    {
+        var inline = entry.BigTiff ? 8 : 4;
+        if (total <= inline) return entry.ValueOffset;
+
+        return entry.BigTiff ? (Int64)Read64(data, entry.ValueOffset, little) : Read32(data, entry.ValueOffset, little);
     }
 
     private static Int32 Read16(ReadOnlySpan<Byte> data, Int32 offset, Boolean little)
@@ -733,17 +1146,17 @@ internal static class TiffDecoder
             : (UInt32)(data[offset] << 24 | data[offset + 1] << 16 | data[offset + 2] << 8 | data[offset + 3]);
     }
 
-    private readonly struct TiffTag
+    private static UInt64 Read64(ReadOnlySpan<Byte> data, Int32 offset, Boolean little)
     {
-        public Int32 Type { get; }
-        public Int32 Count { get; }
-        public Int32 ValueOffset { get; }
+        if (offset < 0 || offset + 8 > data.Length) throw new InvalidDataException("The TIFF data is truncated.");
 
-        public TiffTag(Int32 type, Int32 count, Int32 valueOffset)
+        UInt64 value = 0;
+        for (var i = 0; i < 8; i++)
         {
-            Type = type;
-            Count = count;
-            ValueOffset = valueOffset;
+            var index = little ? offset + 7 - i : offset + i;
+            value = value << 8 | data[index];
         }
+
+        return value;
     }
 }

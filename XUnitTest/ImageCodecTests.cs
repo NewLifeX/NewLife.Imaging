@@ -261,7 +261,8 @@ public class ImageCodecTests
 
         Assert.True(tiff.CanDecode(new Byte[] { 0x4D, 0x4D, 0x00, 0x2A }));
         Assert.True(tiff.CanDecode(new Byte[] { 0x49, 0x49, 0x2A, 0x00 }));
-        Assert.False(tiff.CanDecode(new Byte[] { 0x49, 0x49, 0x2B, 0x00 }));
+        Assert.True(tiff.CanDecode(new Byte[] { 0x49, 0x49, 0x2B, 0x00 }));
+        Assert.True(tiff.CanDecode(new Byte[] { 0x4D, 0x4D, 0x00, 0x2B }));
 
         Assert.True(webp.CanDecode(new WebPCodec().Encode(CreateGradient(4, 4))));
         Assert.False(webp.CanDecode(new Byte[] { 82, 73, 70, 70, 0, 0, 0, 0, 87, 69, 66, 80 }));

@@ -19,10 +19,18 @@ internal static class TiffEncoder
         var pages = new List<Page>(frames.Count);
         foreach (var frame in frames) pages.Add(CreatePage(frame, options));
 
+        var big = options?.BigTiff == true;
         using var stream = new MemoryStream();
         WriteUInt16(stream, 0x4949);
-        WriteUInt16(stream, 42);
-        WriteUInt32(stream, 8);
+        WriteUInt16(stream, big ? 43 : 42);
+        if (big)
+        {
+            WriteUInt16(stream, 8);
+            WriteUInt16(stream, 0);
+            WriteUInt64(stream, 16);
+        }
+        else
+            WriteUInt32(stream, 8);
 
         var metadata = ImageEncoder.ApplyPreservePolicy(options?.Metadata, options);
         for (var i = 0; i < pages.Count; i++)
@@ -31,6 +39,7 @@ internal static class TiffEncoder
             var ifdOffset = (Int32)stream.Position;
             var tags = new List<Int32> { 256, 257, 258, 259, 262, 273, 277, 278, 279 };
             if (page.SampleFormat != 1) tags.Add(339);
+            if (page.ExtraSamples > 0) tags.Add(338);
             if (metadata != null)
             {
                 if (metadata.Orientation != 1) tags.Add(274);
@@ -47,62 +56,72 @@ internal static class TiffEncoder
             }
             tags.Sort();
 
-            var ifdSize = 2 + tags.Count * 12 + 4;
+            var ifdSize = (big ? 8 : 2) + tags.Count * (big ? 20 : 12) + (big ? 8 : 4);
             var stripOffset = ifdOffset + ifdSize;
             var extraBase = stripOffset + page.Data.Length;
             using var extra = new MemoryStream();
 
-            WriteUInt16(stream, tags.Count);
+            if (big) WriteUInt64(stream, tags.Count); else WriteUInt16(stream, tags.Count);
             foreach (var tag in tags)
             {
                 switch (tag)
                 {
-                    case 256: WriteTag(stream, 256, 4, 1, page.Width); break;
-                    case 257: WriteTag(stream, 257, 4, 1, page.Height); break;
+                    case 256: WriteTag(stream, 256, 4, 1, page.Width, big); break;
+                    case 257: WriteTag(stream, 257, 4, 1, page.Height, big); break;
                     case 258:
                         if (page.SamplesPerPixel > 1)
                         {
-                            var offset = extraBase + (Int32)extra.Position;
-                            for (var sample = 0; sample < page.SamplesPerPixel; sample++) WriteUInt16(extra, page.BitsPerSample);
-                            WriteTag(stream, 258, 3, page.SamplesPerPixel, offset);
+                            if (big && page.SamplesPerPixel * 2 <= 8)
+                            {
+                                Int64 packed = 0;
+                                for (var sample = 0; sample < page.SamplesPerPixel; sample++) packed |= (Int64)page.BitsPerSample << (sample * 16);
+                                WriteTag(stream, 258, 3, page.SamplesPerPixel, packed, big);
+                            }
+                            else
+                            {
+                                var offset = extraBase + (Int32)extra.Position;
+                                for (var sample = 0; sample < page.SamplesPerPixel; sample++) WriteUInt16(extra, page.BitsPerSample);
+                                WriteTag(stream, 258, 3, page.SamplesPerPixel, offset, big);
+                            }
                         }
                         else
                         {
-                            WriteTag(stream, 258, 3, 1, page.BitsPerSample);
+                            WriteTag(stream, 258, 3, 1, page.BitsPerSample, big);
                         }
                         break;
-                    case 259: WriteTag(stream, 259, 3, 1, page.Compression); break;
-                    case 262: WriteTag(stream, 262, 3, 1, page.Photometric); break;
-                    case 273: WriteTag(stream, 273, 4, 1, stripOffset); break;
-                    case 277: WriteTag(stream, 277, 3, 1, page.SamplesPerPixel); break;
-                    case 278: WriteTag(stream, 278, 4, 1, page.Height); break;
-                    case 279: WriteTag(stream, 279, 4, 1, page.Data.Length); break;
-                    case 339: WriteTag(stream, 339, 3, 1, page.SampleFormat); break;
-                    case 274: WriteTag(stream, 274, 3, 1, metadata.Orientation); break;
+                    case 259: WriteTag(stream, 259, 3, 1, page.Compression, big); break;
+                    case 262: WriteTag(stream, 262, 3, 1, page.Photometric, big); break;
+                    case 273: WriteTag(stream, 273, 4, 1, stripOffset, big); break;
+                    case 277: WriteTag(stream, 277, 3, 1, page.SamplesPerPixel, big); break;
+                    case 278: WriteTag(stream, 278, 4, 1, page.Height, big); break;
+                    case 279: WriteTag(stream, 279, 4, 1, page.Data.Length, big); break;
+                    case 338: WriteTag(stream, 338, 3, 1, page.ExtraSamples, big); break;
+                    case 339: WriteTag(stream, 339, 3, 1, page.SampleFormat, big); break;
+                    case 274: WriteTag(stream, 274, 3, 1, metadata.Orientation, big); break;
                     case 270:
-                        WriteAsciiTag(stream, 270, metadata.Comment, extraBase, extra);
+                        WriteAsciiTag(stream, 270, metadata.Comment, extraBase, extra, big);
                         break;
                     case 282:
-                        WriteRationalTag(stream, 282, metadata.DpiX, extraBase, extra);
+                        WriteRationalTag(stream, 282, metadata.DpiX, extraBase, extra, big);
                         break;
                     case 283:
-                        WriteRationalTag(stream, 283, metadata.DpiY, extraBase, extra);
+                        WriteRationalTag(stream, 283, metadata.DpiY, extraBase, extra, big);
                         break;
-                    case 296: WriteTag(stream, 296, 3, 1, 2); break;
+                    case 296: WriteTag(stream, 296, 3, 1, 2, big); break;
                     case 305:
-                        WriteAsciiTag(stream, 305, "NewLife.Imaging", extraBase, extra);
+                        WriteAsciiTag(stream, 305, "NewLife.Imaging", extraBase, extra, big);
                         break;
                     case 700:
-                        WriteByteTag(stream, 700, metadata.Xmp, extraBase, extra);
+                        WriteByteTag(stream, 700, metadata.Xmp, extraBase, extra, big);
                         break;
                     case 33723:
-                        WriteByteTag(stream, 33723, metadata.Iptc, extraBase, extra);
+                        WriteByteTag(stream, 33723, metadata.Iptc, extraBase, extra, big);
                         break;
                 }
             }
 
             var nextIfd = i + 1 < pages.Count ? extraBase + (Int32)extra.Length : 0;
-            WriteUInt32(stream, nextIfd);
+            if (big) WriteUInt64(stream, nextIfd); else WriteUInt32(stream, nextIfd);
 
             stream.Write(page.Data, 0, page.Data.Length);
             if (extra.Length > 0) stream.Write(extra.GetBuffer(), 0, (Int32)extra.Length);
@@ -129,10 +148,14 @@ internal static class TiffEncoder
             var data = ReadRgb48(frame);
             return Compress(frame.Width, frame.Height, 16, 3, data, options);
         }
+        if (format == PixelFormat.Rgba32 || format == PixelFormat.Bgra32)
+        {
+            var rgba = format == PixelFormat.Rgba32 ? frame : ImageProcessor.Convert(frame, PixelFormat.Rgba32);
+            return Compress(frame.Width, frame.Height, 8, 4, ReadRgba8(rgba), options, 1, 2, 1);
+        }
         if (format == PixelFormat.Rgba64)
         {
-            var data = ReadRgb48(ImageProcessor.Convert(frame, PixelFormat.Rgb48));
-            return Compress(frame.Width, frame.Height, 16, 3, data, options);
+            return Compress(frame.Width, frame.Height, 16, 4, ReadRgba16(frame), options, 1, 2, 1);
         }
         if (format == PixelFormat.RgbFloat32)
         {
@@ -159,7 +182,7 @@ internal static class TiffEncoder
         return Compress(frame.Width, frame.Height, 8, 3, ReadRgb8(rgb), options);
     }
 
-    private static Page Compress(Int32 width, Int32 height, Int32 bitsPerSample, Int32 samplesPerPixel, Byte[] data, TiffEncodeOptions options, Int32 sampleFormat = 1, Int32 photometric = 0)
+    private static Page Compress(Int32 width, Int32 height, Int32 bitsPerSample, Int32 samplesPerPixel, Byte[] data, TiffEncodeOptions options, Int32 sampleFormat = 1, Int32 photometric = 0, Int32 extraSamples = 0)
     {
         var compression = TiffCompression.None;
         var kind = options?.Compression ?? TiffCompression.None;
@@ -180,7 +203,7 @@ internal static class TiffEncoder
         }
 
         if (photometric <= 0) photometric = samplesPerPixel > 1 ? 2 : 1;
-        return new Page(width, height, bitsPerSample, samplesPerPixel, (Int32)compression, data, sampleFormat, photometric);
+        return new Page(width, height, bitsPerSample, samplesPerPixel, (Int32)compression, data, sampleFormat, photometric, extraSamples);
     }
 
     private static Byte[] ReadGray8(ImageFrame frame)
@@ -227,6 +250,24 @@ internal static class TiffEncoder
     private static Byte[] ReadRgbFloat(ImageFrame frame)
     {
         var rowBytes = frame.Width * 12;
+        var data = new Byte[rowBytes * frame.Height];
+        for (var y = 0; y < frame.Height; y++) frame.GetRowSpan(y).Slice(0, rowBytes).CopyTo(data.AsSpan(y * rowBytes, rowBytes));
+
+        return data;
+    }
+
+    private static Byte[] ReadRgba8(ImageFrame frame)
+    {
+        var rowBytes = frame.Width * 4;
+        var data = new Byte[rowBytes * frame.Height];
+        for (var y = 0; y < frame.Height; y++) frame.GetRowSpan(y).Slice(0, rowBytes).CopyTo(data.AsSpan(y * rowBytes, rowBytes));
+
+        return data;
+    }
+
+    private static Byte[] ReadRgba16(ImageFrame frame)
+    {
+        var rowBytes = frame.Width * 8;
         var data = new Byte[rowBytes * frame.Height];
         for (var y = 0; y < frame.Height; y++) frame.GetRowSpan(y).Slice(0, rowBytes).CopyTo(data.AsSpan(y * rowBytes, rowBytes));
 
@@ -338,45 +379,74 @@ internal static class TiffEncoder
         return output.ToArray();
     }
 
-    private static void WriteAsciiTag(Stream stream, Int32 tag, String value, Int32 extraBase, MemoryStream extra)
+    private static void WriteAsciiTag(Stream stream, Int32 tag, String value, Int32 extraBase, MemoryStream extra, Boolean big)
     {
         var bytes = Encoding.UTF8.GetBytes(value);
+        var total = bytes.Length + 1;
+        if (total <= (big ? 8 : 4))
+        {
+            Int64 packed = 0;
+            for (var i = 0; i < bytes.Length; i++) packed |= (Int64)bytes[i] << (i * 8);
+            WriteTag(stream, tag, 2, total, packed, big);
+            return;
+        }
+
         var offset = extraBase + (Int32)extra.Position;
         extra.Write(bytes, 0, bytes.Length);
         extra.WriteByte(0);
-        WriteTag(stream, tag, 2, bytes.Length + 1, offset);
+        WriteTag(stream, tag, 2, total, offset, big);
     }
 
-    private static void WriteRationalTag(Stream stream, Int32 tag, Double value, Int32 extraBase, MemoryStream extra)
+    private static void WriteRationalTag(Stream stream, Int32 tag, Double value, Int32 extraBase, MemoryStream extra, Boolean big)
     {
-        var offset = extraBase + (Int32)extra.Position;
         var numerator = (Int32)Math.Round(value * 100);
+        if (big)
+        {
+            Int64 packed = (UInt32)numerator | (Int64)100 << 32;
+            WriteTag(stream, tag, 5, 1, packed, big);
+            return;
+        }
+
+        var offset = extraBase + (Int32)extra.Position;
         WriteUInt32(extra, numerator);
         WriteUInt32(extra, 100);
-        WriteTag(stream, tag, 5, 1, offset);
+        WriteTag(stream, tag, 5, 1, offset, big);
     }
 
-    private static void WriteByteTag(Stream stream, Int32 tag, Byte[] value, Int32 extraBase, MemoryStream extra)
+    private static void WriteByteTag(Stream stream, Int32 tag, Byte[] value, Int32 extraBase, MemoryStream extra, Boolean big)
     {
-        if (value.Length <= 4)
+        if (value.Length <= (big ? 8 : 4))
         {
-            var packed = 0;
-            for (var i = 0; i < value.Length; i++) packed |= value[i] << (i * 8);
-            WriteTag(stream, tag, 1, value.Length, packed);
+            Int64 packed = 0;
+            for (var i = 0; i < value.Length; i++) packed |= (Int64)value[i] << (i * 8);
+            WriteTag(stream, tag, 1, value.Length, packed, big);
             return;
         }
 
         var offset = extraBase + (Int32)extra.Position;
         extra.Write(value, 0, value.Length);
-        WriteTag(stream, tag, 1, value.Length, offset);
+        WriteTag(stream, tag, 1, value.Length, offset, big);
     }
 
-    private static void WriteTag(Stream stream, Int32 tag, Int32 type, Int32 count, Int32 value)
+    private static void WriteTag(Stream stream, Int32 tag, Int32 type, Int32 count, Int64 value, Boolean big)
     {
         WriteUInt16(stream, tag);
         WriteUInt16(stream, type);
-        WriteUInt32(stream, count);
-        WriteUInt32(stream, value);
+        if (big)
+        {
+            WriteUInt64(stream, count);
+            WriteUInt64(stream, value);
+        }
+        else
+        {
+            WriteUInt32(stream, count);
+            WriteUInt32(stream, (Int32)value);
+        }
+    }
+
+    private static void WriteUInt64(Stream stream, Int64 value)
+    {
+        for (var i = 0; i < 8; i++) stream.WriteByte((Byte)(value >> (i * 8)));
     }
 
     private static void WriteUInt16(Stream stream, Int32 value)
@@ -395,7 +465,7 @@ internal static class TiffEncoder
 
     private sealed class Page
     {
-        public Page(Int32 width, Int32 height, Int32 bitsPerSample, Int32 samplesPerPixel, Int32 compression, Byte[] data, Int32 sampleFormat, Int32 photometric)
+        public Page(Int32 width, Int32 height, Int32 bitsPerSample, Int32 samplesPerPixel, Int32 compression, Byte[] data, Int32 sampleFormat, Int32 photometric, Int32 extraSamples)
         {
             Width = width;
             Height = height;
@@ -405,6 +475,7 @@ internal static class TiffEncoder
             Data = data;
             SampleFormat = sampleFormat;
             Photometric = photometric;
+            ExtraSamples = extraSamples;
         }
 
         public Int32 Width { get; }
@@ -420,6 +491,8 @@ internal static class TiffEncoder
         public Int32 SampleFormat { get; }
 
         public Int32 Photometric { get; }
+
+        public Int32 ExtraSamples { get; }
 
         public Byte[] Data { get; }
     }

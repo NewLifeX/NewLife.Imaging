@@ -165,6 +165,22 @@ public class EncoderFormatTests
         Assert.Equal(8, BitConverter.ToInt16(data, stripOffset + stripLength + 4));
     }
 
+    [Fact]
+    [DisplayName("TIFF RGBA 编码保留 Alpha 并写入 ExtraSamples")]
+    public void TiffEncodesRgba()
+    {
+        var frame = TestImages.CreateGradient(4, 3, PixelFormat.Rgba32);
+        var pixels = frame.GetPixelSpan();
+        for (var i = 3; i < pixels.Length; i += 4) pixels[i] = (Byte)(i * 13);
+
+        var codec = new TiffCodec();
+        var data = codec.Encode(frame);
+        var decoded = codec.Decode(data, new ImageDecodeOptions { Format = PixelFormat.Rgba32 });
+
+        Assert.Equal(frame.Data.ToArray(), decoded.Data.ToArray());
+        Assert.Equal(1, FindTiffTag(data, 338));
+    }
+
     private static Int32 FindTiffTag(Byte[] data, Int32 tag)
     {
         var count = BitConverter.ToInt16(data, 8);
