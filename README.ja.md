@@ -17,7 +17,7 @@
 
 > この翻訳は [英語版](README.md) より遅れている場合があります。
 
-純マネージド .NET 画像基盤ライブラリです。JPEG、PNG、GIF、BMP、ICO、QOI、PNM コーデック、ピクセル処理、描画プリミティブ、メタデータを提供し、既定でネイティブ依存はありません。
+純マネージド .NET 画像基盤ライブラリです。JPEG、PNG、GIF、BMP、ICO、QOI、PNM、TGA、HDR、EXR、PSD コーデック、ピクセル処理、描画プリミティブ、メタデータを提供し、既定でネイティブ依存はありません。
 
 ソース：https://github.com/NewLifeX/NewLife.Imaging  
 NuGet：`NewLife.Imaging`
@@ -44,11 +44,11 @@ var captcha = NewLife.Imaging.Drawing.CaptchaGenerator.Generate();
 File.WriteAllBytes("captcha.png", captcha.ToPng());
 ```
 
-対象フレームワーク：`net45`、`netstandard2.0`、`netstandard2.1`、`net8.0`、`net10.0`。
+対象フレームワーク：`net45`、`netstandard2.0`、`netstandard2.1`、`net8.0`、`net10.0`、`net8.0-windows10.0.19041.0`、`net10.0-windows10.0.19041.0`。
 
 ## 機能
 
-ピクセルモデル、コーデック契約、ピクセル処理、描画プリミティブ、純マネージド コーデックを提供します。JPEG、PNG、GIF、BMP、TIFF、WebP、ICO、QOI、PNM はメイン パッケージでエンコードとデコードを行います。JPEG は CMYK、TIFF は Deflate/LZW/PackBits・8/16/32 ビット・複数ページ、WebP は VP8L/VP8 とアニメーションに対応します。GIF、ICO、TIFF、WebP、APNG は複数フレームの読み書きに対応します。メタデータは EXIF/XMP/IPTC/ICC の生ブロック、共通タグモデル、向き、DPI、PNG テキスト チャンク、JPEG コメントを対象とします。OpenCL と nvJPEG のオプション加速は実行時に検出され、利用できない場合はマネージド経路に戻ります。
+ピクセルモデル、コーデック契約、ピクセル処理、描画プリミティブ、純マネージド コーデックを提供します。JPEG、PNG、GIF、BMP、TIFF、WebP、ICO、QOI、PNM はメイン パッケージでエンコードとデコードを行います。JPEG は CMYK、TIFF は Deflate/LZW/PackBits・8/16/32 ビット・複数ページ、WebP は VP8L/VP8 とアニメーションに対応します。GIF、ICO、TIFF、WebP、APNG は複数フレームの読み書きに対応します。メタデータは EXIF/XMP/IPTC/ICC の生ブロック、共通タグモデル、向き、DPI、PNG テキスト チャンク、JPEG コメントを対象とします。OpenCL と nvJPEG のオプション加速は実行時に検出され、利用できない場合はマネージド経路に戻ります。TGA と Radiance HDR コーデック、OpenEXR デコード、PSD/PSB のフラット読み書きもメイン パッケージに含まれます。HEIC/AVIF、JPEG 2000、JPEG XL のデコードは実行時に検出したシステム ライブラリで行います。
 
 ## パフォーマンス
 

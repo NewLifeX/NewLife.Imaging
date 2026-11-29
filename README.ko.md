@@ -17,7 +17,7 @@
 
 > 이 번역은 [영어 버전](README.md)보다 늦을 수 있습니다.
 
-순수 관리형 .NET 이미징 기반 라이브러리입니다. JPEG, PNG, GIF, BMP, ICO, QOI, PNM 코덱, 픽셀 처리, 그리기 기본 요소와 메타데이터를 제공하며 기본적으로 네이티브 의존성이 없습니다.
+순수 관리형 .NET 이미징 기반 라이브러리입니다. JPEG, PNG, GIF, BMP, ICO, QOI, PNM, TGA, HDR, EXR, PSD 코덱, 픽셀 처리, 그리기 기본 요소와 메타데이터를 제공하며 기본적으로 네이티브 의존성이 없습니다.
 
 소스: https://github.com/NewLifeX/NewLife.Imaging  
 NuGet: `NewLife.Imaging`
@@ -44,11 +44,11 @@ var captcha = NewLife.Imaging.Drawing.CaptchaGenerator.Generate();
 File.WriteAllBytes("captcha.png", captcha.ToPng());
 ```
 
-대상 프레임워크: `net45`, `netstandard2.0`, `netstandard2.1`, `net8.0`, `net10.0`.
+대상 프레임워크: `net45`, `netstandard2.0`, `netstandard2.1`, `net8.0`, `net10.0`, `net8.0-windows10.0.19041.0`, `net10.0-windows10.0.19041.0`.
 
 ## 기능
 
-픽셀 모델, 코덱 계약, 픽셀 처리, 그리기 기본 요소와 순수 관리형 코덱을 제공합니다. JPEG, PNG, GIF, BMP, TIFF, WebP, ICO, QOI, PNM은 메인 패키지에서 인코딩과 디코딩을 수행합니다. JPEG는 CMYK, TIFF는 Deflate/LZW/PackBits·8/16/32비트·다중 페이지, WebP는 VP8L/VP8과 애니메이션을 지원합니다. GIF, ICO, TIFF, WebP, APNG는 다중 프레임 읽기/쓰기를 지원합니다. 메타데이터는 EXIF/XMP/IPTC/ICC 원시 블록, 공통 태그 모델, 방향, DPI, PNG 텍스트 청크, JPEG 주석을 다룹니다. OpenCL 및 nvJPEG 선택적 가속은 런타임에 감지되며 사용할 수 없으면 관리형 경로로 대체됩니다.
+픽셀 모델, 코덱 계약, 픽셀 처리, 그리기 기본 요소와 순수 관리형 코덱을 제공합니다. JPEG, PNG, GIF, BMP, TIFF, WebP, ICO, QOI, PNM은 메인 패키지에서 인코딩과 디코딩을 수행합니다. JPEG는 CMYK, TIFF는 Deflate/LZW/PackBits·8/16/32비트·다중 페이지, WebP는 VP8L/VP8과 애니메이션을 지원합니다. GIF, ICO, TIFF, WebP, APNG는 다중 프레임 읽기/쓰기를 지원합니다. 메타데이터는 EXIF/XMP/IPTC/ICC 원시 블록, 공통 태그 모델, 방향, DPI, PNG 텍스트 청크, JPEG 주석을 다룹니다. OpenCL 및 nvJPEG 선택적 가속은 런타임에 감지되며 사용할 수 없으면 관리형 경로로 대체됩니다. TGA 및 Radiance HDR 코덱, OpenEXR 디코딩, PSD/PSB 평면 읽기/쓰기도 메인 패키지에 포함됩니다. HEIC/AVIF, JPEG 2000, JPEG XL 디코딩은 런타임에 감지된 시스템 라이브러리로 수행합니다.
 
 ## 성능
 

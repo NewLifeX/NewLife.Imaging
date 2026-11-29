@@ -17,7 +17,7 @@
 
 > Esta tradução pode estar desatualizada em relação ao [README em inglês](README.md).
 
-Biblioteca base de imagens .NET totalmente gerenciada: codecs JPEG, PNG, GIF, BMP, ICO, QOI e PNM, processamento de píxeis, primitivas de desenho e metadados, sem dependências nativas por padrão.
+Biblioteca base de imagens .NET totalmente gerenciada: codecs JPEG, PNG, GIF, BMP, ICO, QOI, PNM, TGA, HDR, EXR e PSD, processamento de píxeis, primitivas de desenho e metadados, sem dependências nativas por padrão.
 
 Fonte: https://github.com/NewLifeX/NewLife.Imaging  
 NuGet: `NewLife.Imaging`
@@ -44,11 +44,11 @@ var captcha = NewLife.Imaging.Drawing.CaptchaGenerator.Generate();
 File.WriteAllBytes("captcha.png", captcha.ToPng());
 ```
 
-Alvos: `net45`, `netstandard2.0`, `netstandard2.1`, `net8.0` e `net10.0`.
+Alvos: `net45`, `netstandard2.0`, `netstandard2.1`, `net8.0`, `net10.0`, `net8.0-windows10.0.19041.0` e `net10.0-windows10.0.19041.0`.
 
 ## Recursos
 
-A biblioteca fornece o modelo de píxeis, o contrato de codec, o processamento de píxeis, as primitivas de desenho e codecs totalmente gerenciados. JPEG, PNG, GIF, BMP, TIFF, WebP, ICO, QOI e PNM codificam e descodificam no pacote principal; JPEG suporta CMYK, TIFF Deflate/LZW/PackBits, 8/16/32 bits e várias páginas, e WebP VP8L/VP8 com animação. GIF, ICO, TIFF, WebP e APNG suportam vários fotogramas. Os metadados cobrem blocos EXIF/XMP/IPTC/ICC brutos, modelos de etiquetas comuns, orientação, DPI, blocos de texto PNG e comentários JPEG. A aceleração opcional OpenCL e nvJPEG é detetada em tempo de execução e recorre aos caminhos gerenciados.
+A biblioteca fornece o modelo de píxeis, o contrato de codec, o processamento de píxeis, as primitivas de desenho e codecs totalmente gerenciados. JPEG, PNG, GIF, BMP, TIFF, WebP, ICO, QOI e PNM codificam e descodificam no pacote principal; JPEG suporta CMYK, TIFF Deflate/LZW/PackBits, 8/16/32 bits e várias páginas, e WebP VP8L/VP8 com animação. GIF, ICO, TIFF, WebP e APNG suportam vários fotogramas. Os metadados cobrem blocos EXIF/XMP/IPTC/ICC brutos, modelos de etiquetas comuns, orientação, DPI, blocos de texto PNG e comentários JPEG. A aceleração opcional OpenCL e nvJPEG é detetada em tempo de execução e recorre aos caminhos gerenciados. Os codecs TGA e Radiance HDR, a descodificação OpenEXR e a leitura/escrita PSD/PSB plana também estão no pacote principal; HEIC/AVIF, JPEG 2000 e JPEG XL são descodificados através de bibliotecas do sistema detetadas em tempo de execução.
 
 ## Desempenho
 

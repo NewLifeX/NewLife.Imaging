@@ -17,7 +17,7 @@
 
 > Diese Übersetzung kann hinter der [englischen Version](README.md) zurückliegen.
 
-Eine reine Managed-.NET-Bibliothek für Bildverarbeitung: JPEG-, PNG-, GIF-, BMP-, ICO-, QOI- und PNM-Codecs, Pixelverarbeitung, Zeichenprimitive und Metadaten, standardmäßig ohne native Abhängigkeiten.
+Eine reine Managed-.NET-Bibliothek für Bildverarbeitung: JPEG-, PNG-, GIF-, BMP-, ICO-, QOI-, PNM-, TGA-, HDR-, EXR- und PSD-Codecs, Pixelverarbeitung, Zeichenprimitive und Metadaten, standardmäßig ohne native Abhängigkeiten.
 
 Quelle: https://github.com/NewLifeX/NewLife.Imaging  
 NuGet: `NewLife.Imaging`
@@ -44,11 +44,11 @@ var captcha = NewLife.Imaging.Drawing.CaptchaGenerator.Generate();
 File.WriteAllBytes("captcha.png", captcha.ToPng());
 ```
 
-Ziele: `net45`, `netstandard2.0`, `netstandard2.1`, `net8.0` und `net10.0`.
+Ziele: `net45`, `netstandard2.0`, `netstandard2.1`, `net8.0`, `net10.0`, `net8.0-windows10.0.19041.0` und `net10.0-windows10.0.19041.0`.
 
 ## Funktionen
 
-Die Bibliothek enthält das Pixelmodell, den Codec-Vertrag, die Pixelverarbeitung, Zeichenprimitive und reine Managed-Codecs. JPEG, PNG, GIF, BMP, TIFF, WebP, ICO, QOI und PNM kodieren und dekodieren im Hauptpaket; JPEG unterstützt CMYK, TIFF Deflate/LZW/PackBits, 8/16/32-Bit-Float und mehrere Seiten, WebP VP8L/VP8 samt Animation. GIF, ICO, TIFF, WebP und APNG unterstützen mehrere Frames. Metadaten umfassen rohe EXIF/XMP/IPTC/ICC-Blöcke, gängige Tag-Modelle, Ausrichtung, DPI, PNG-Textblöcke und JPEG-Kommentare. Optionale OpenCL- und nvJPEG-Beschleunigung wird zur Laufzeit erkannt und fällt auf die Managed-Pfade zurück.
+Die Bibliothek enthält das Pixelmodell, den Codec-Vertrag, die Pixelverarbeitung, Zeichenprimitive und reine Managed-Codecs. JPEG, PNG, GIF, BMP, TIFF, WebP, ICO, QOI und PNM kodieren und dekodieren im Hauptpaket; JPEG unterstützt CMYK, TIFF Deflate/LZW/PackBits, 8/16/32-Bit-Float und mehrere Seiten, WebP VP8L/VP8 samt Animation. GIF, ICO, TIFF, WebP und APNG unterstützen mehrere Frames. Metadaten umfassen rohe EXIF/XMP/IPTC/ICC-Blöcke, gängige Tag-Modelle, Ausrichtung, DPI, PNG-Textblöcke und JPEG-Kommentare. Optionale OpenCL- und nvJPEG-Beschleunigung wird zur Laufzeit erkannt und fällt auf die Managed-Pfade zurück. TGA- und Radiance-HDR-Codecs, OpenEXR-Decodierung sowie flaches PSD/PSB-Lesen/-Schreiben sind ebenfalls im Hauptpaket enthalten; HEIC/AVIF, JPEG 2000 und JPEG XL werden über zur Laufzeit erkannte Systembibliotheken dekodiert.
 
 ## Leistung
 

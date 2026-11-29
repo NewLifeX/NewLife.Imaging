@@ -17,7 +17,7 @@
 
 > Cette traduction peut être en retard sur la [version anglaise](README.md).
 
-Bibliothèque de base d'images .NET entièrement managée : codecs JPEG, PNG, GIF, BMP, ICO, QOI et PNM, traitement des pixels, primitives de dessin et métadonnées, sans dépendance native par défaut.
+Bibliothèque de base d'images .NET entièrement managée : codecs JPEG, PNG, GIF, BMP, ICO, QOI, PNM, TGA, HDR, EXR et PSD, traitement des pixels, primitives de dessin et métadonnées, sans dépendance native par défaut.
 
 Source : https://github.com/NewLifeX/NewLife.Imaging  
 NuGet : `NewLife.Imaging`
@@ -44,11 +44,11 @@ var captcha = NewLife.Imaging.Drawing.CaptchaGenerator.Generate();
 File.WriteAllBytes("captcha.png", captcha.ToPng());
 ```
 
-Cibles : `net45`, `netstandard2.0`, `netstandard2.1`, `net8.0` et `net10.0`.
+Cibles : `net45`, `netstandard2.0`, `netstandard2.1`, `net8.0`, `net10.0`, `net8.0-windows10.0.19041.0` et `net10.0-windows10.0.19041.0`.
 
 ## Fonctionnalités
 
-La bibliothèque fournit le modèle de pixels, le contrat de codec, le traitement des pixels, les primitives de dessin et des codecs entièrement managés. JPEG, PNG, GIF, BMP, TIFF, WebP, ICO, QOI et PNM encodent et décodent dans le package principal ; JPEG prend en charge CMYK, TIFF Deflate/LZW/PackBits, 8/16/32 bits et plusieurs pages, et WebP VP8L/VP8 avec animation. GIF, ICO, TIFF, WebP et APNG prennent en charge plusieurs images. Les métadonnées couvrent les blocs EXIF/XMP/IPTC/ICC bruts, les modèles de balises courantes, l'orientation, le DPI, les blocs de texte PNG et les commentaires JPEG. L'accélération optionnelle OpenCL et nvJPEG est détectée à l'exécution et revient aux chemins managés.
+La bibliothèque fournit le modèle de pixels, le contrat de codec, le traitement des pixels, les primitives de dessin et des codecs entièrement managés. JPEG, PNG, GIF, BMP, TIFF, WebP, ICO, QOI et PNM encodent et décodent dans le package principal ; JPEG prend en charge CMYK, TIFF Deflate/LZW/PackBits, 8/16/32 bits et plusieurs pages, et WebP VP8L/VP8 avec animation. GIF, ICO, TIFF, WebP et APNG prennent en charge plusieurs images. Les métadonnées couvrent les blocs EXIF/XMP/IPTC/ICC bruts, les modèles de balises courantes, l'orientation, le DPI, les blocs de texte PNG et les commentaires JPEG. L'accélération optionnelle OpenCL et nvJPEG est détectée à l'exécution et revient aux chemins managés. Les codecs TGA et Radiance HDR, le décodage OpenEXR et la lecture/écriture PSD/PSB aplatie sont également fournis dans le package principal ; HEIC/AVIF, JPEG 2000 et JPEG XL sont décodés via les bibliothèques système détectées à l'exécution.
 
 ## Performances
 

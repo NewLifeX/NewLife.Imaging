@@ -17,7 +17,7 @@
 
 > 本翻譯可能落後，以 [English README](README.md) 為準。
 
-純受控 .NET 影像基礎庫：JPEG、PNG、GIF、BMP、ICO、QOI、PNM 編解碼，像素處理、繪製基本元件與中繼資料，預設零原生相依性。
+純受控 .NET 影像基礎庫：JPEG、PNG、GIF、BMP、ICO、QOI、PNM、TGA、HDR、EXR、PSD 編解碼，像素處理、繪製基本元件與中繼資料，預設零原生相依性。
 
 原始碼：https://github.com/NewLifeX/NewLife.Imaging  
 NuGet：`NewLife.Imaging`
@@ -44,11 +44,11 @@ var captcha = NewLife.Imaging.Drawing.CaptchaGenerator.Generate();
 File.WriteAllBytes("captcha.png", captcha.ToPng());
 ```
 
-目標框架：`net45`、`netstandard2.0`、`netstandard2.1`、`net8.0`、`net10.0`。
+目標框架：`net45`、`netstandard2.0`、`netstandard2.1`、`net8.0`、`net10.0`、`net8.0-windows10.0.19041.0`、`net10.0-windows10.0.19041.0`。
 
 ## 功能特色
 
-已實作像素模型、編解碼契約、像素處理、繪製基本元件與純受控編解碼器。JPEG、PNG、GIF、BMP、ICO、QOI、PNM、TIFF 與 WebP 在主套件內完成編碼與解碼；JPEG 支援 CMYK，TIFF 支援 Deflate/LZW/PackBits、8/16/32 位元與多頁，WebP 支援 VP8L/VP8 與動畫。GIF、ICO、TIFF、WebP 與 APNG 支援多影格讀寫。中繼資料涵蓋 EXIF/XMP/IPTC/ICC 原始區塊、常用標籤模型、方向、DPI、PNG 文字區塊與 JPEG 註解。OpenCL 與 nvJPEG 選用加速會在執行時偵測，無法使用時回退受控路徑。
+已實作像素模型、編解碼契約、像素處理、繪製基本元件與純受控編解碼器。JPEG、PNG、GIF、BMP、ICO、QOI、PNM、TIFF 與 WebP 在主套件內完成編碼與解碼；JPEG 支援 CMYK，TIFF 支援 Deflate/LZW/PackBits、8/16/32 位元與多頁，WebP 支援 VP8L/VP8 與動畫。GIF、ICO、TIFF、WebP 與 APNG 支援多影格讀寫。中繼資料涵蓋 EXIF/XMP/IPTC/ICC 原始區塊、常用標籤模型、方向、DPI、PNG 文字區塊與 JPEG 註解。OpenCL 與 nvJPEG 選用加速會在執行時偵測，無法使用時回退受控路徑。TGA 與 Radiance HDR 編解碼、OpenEXR 解碼與 PSD/PSB 扁平讀寫也在主套件內；HEIC/AVIF、JPEG 2000 與 JPEG XL 解碼走執行時偵測的系統程式庫。
 
 ## 效能
 

@@ -19,7 +19,7 @@
 
 > English | **[简体中文](https://github.com/NewLifeX/NewLife.Imaging/blob/master/README.zh-CN.md)**
 
-A pure managed .NET imaging foundation library: JPEG, PNG, GIF, BMP, TIFF, WebP, ICO, QOI and PNM codecs, pixel processing, raster drawing and minimal vector fill, plus metadata, with zero native dependencies by default.
+A pure managed .NET imaging foundation library: JPEG, PNG, GIF, BMP, TIFF, WebP, ICO, QOI, PNM, TGA, HDR, EXR and PSD codecs, pixel processing, raster drawing and minimal vector fill, plus metadata, with zero native dependencies by default.
 
 Source: https://github.com/NewLifeX/NewLife.Imaging  
 NuGet: `NewLife.Imaging`
@@ -46,11 +46,11 @@ var captcha = NewLife.Imaging.Drawing.CaptchaGenerator.Generate();
 File.WriteAllBytes("captcha.png", captcha.ToPng());
 ```
 
-Targets `net45`, `netstandard2.0`, `netstandard2.1`, `net8.0` and `net10.0`.
+Targets `net45`, `netstandard2.0`, `netstandard2.1`, `net8.0`, `net10.0`, `net8.0-windows10.0.19041.0` and `net10.0-windows10.0.19041.0`.
 
 ## Features
 
-The library ships the pixel model, the codec contract, pixel processing, drawing primitives and pure managed codecs. JPEG, PNG, GIF, BMP, ICO, QOI, PNM and TIFF (baseline, Deflate/LZW/PackBits, 8/16/32-bit float, CMYK) encode and decode in the main package; WebP supports VP8L lossless encode/decode, VP8 lossy key-frame encoding and decoding with alpha, and VP8/VP8L animation; JPEG supports CMYK encode/decode. GIF, ICO, TIFF, WebP and APNG support multi-frame read/write. Metadata covers raw EXIF/XMP/IPTC/ICC blocks plus EXIF/IPTC/XMP common-tag models, orientation, DPI, PNG text chunks and JPEG comments. Optional OpenCL and nvJPEG acceleration is detected at runtime and falls back to the managed paths.
+The library ships the pixel model, the codec contract, pixel processing, drawing primitives and pure managed codecs. JPEG, PNG, GIF, BMP, ICO, QOI, PNM and TIFF (baseline, Deflate/LZW/PackBits, 8/16/32-bit float, CMYK) encode and decode in the main package; WebP supports VP8L lossless encode/decode, VP8 lossy key-frame encoding and decoding with alpha, and VP8/VP8L animation; JPEG supports CMYK encode/decode. GIF, ICO, TIFF, WebP and APNG support multi-frame read/write. Metadata covers raw EXIF/XMP/IPTC/ICC blocks plus EXIF/IPTC/XMP common-tag models, orientation, DPI, PNG text chunks and JPEG comments. Optional OpenCL and nvJPEG acceleration is detected at runtime and falls back to the managed paths. TGA and Radiance HDR codecs, OpenEXR decoding and flat PSD/PSB read/write are also in the main package; HEIC/AVIF, JPEG 2000 and JPEG XL decode through system libraries probed at runtime.
 
 ## Performance
 
@@ -67,6 +67,7 @@ The benchmark runner reports `NewLife(CPU)` and `NewLife(GPU)` separately agains
 | JPEG, PNG, GIF, BMP, ICO, QOI, PNM, TIFF | Pure managed encoding and decoding; JPEG CMYK, TIFF 8/16/32-bit float and Deflate/LZW/PackBits; GIF/ICO/TIFF/APNG support multiple frames |
 | WebP | Pure managed VP8L lossless encoding, full VP8L decoding, VP8 lossy key-frame encoding and decoding with alpha, and VP8/VP8L animation |
 | PSD/PSB | Flat PSD/PSB decoding (8-bit RGB, grayscale, CMYK and indexed, uncompressed or RLE) and flat RGB/gray PSD encoding; layers and masks are not parsed |
+| TGA, HDR, EXR | TGA and Radiance HDR encode/decode; OpenEXR scanline decoding (half/float channels, NONE/RLE/ZIP) |
 | Optional GPU JPEG | nvJPEG decoding when CUDA 12.x is present; falls back to the managed decoder |
 | Format sniffing | Magic-byte detection through `FindByData` for all decodable formats |
 
@@ -135,7 +136,7 @@ Implemented today: canvas clearing and filling, Bresenham lines, rectangles, ant
 | JPEG 2000, JPEG XL | Decode-only support built into the main package on top of the system OpenJPEG / libjxl libraries, probed at runtime |
 | HEIC, AVIF | Built into the main package on .NET Core 3.0+ through system libheif, plus Windows WIC/WinRT when the HEIF/AV1 extensions are installed |
 | SkiaSharp | `SKBitmap` and `SKImage` bridges for existing Skia stacks |
-| Built-in codecs | JPEG, PNG, GIF, BMP, TIFF, WebP, PSD/PSB, ICO, QOI and PNM are in the main package; no third-party codec dependency |
+| Built-in codecs | JPEG, PNG, GIF, BMP, TIFF, WebP, PSD/PSB, TGA, HDR, EXR, ICO, QOI and PNM are in the main package; no third-party codec dependency |
 | VideoFrame | Video frame adapters implemented in the NewLife.Video repository |
 | Office, Cube, Vision | Shared pixel model for documents, admin sites and vision pipelines |
 
