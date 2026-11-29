@@ -84,6 +84,17 @@ public class TiffAdvancedTests
     }
 
     [Fact]
+    [DisplayName("TIFF 瓦片编码可往返")]
+    public void EncodesTiles()
+    {
+        var source = TestImages.CreateGradient(5, 3);
+        var codec = new TiffCodec();
+        var data = codec.Encode(source, new TiffEncodeOptions { Tiled = true, TileWidth = 2, TileHeight = 2 });
+
+        Assert.Equal(source.ToArray(), codec.Decode(data).ToArray());
+    }
+
+    [Fact]
     [DisplayName("TIFF 瓦片解码并拼接边缘")]
     public void DecodesTiles()
     {

@@ -36,6 +36,12 @@ internal static class TiffEncoder
         for (var i = 0; i < pages.Count; i++)
         {
             var page = pages[i];
+            if (page.Tiles != null)
+            {
+                WriteTiledPage(stream, page, metadata, big, i + 1 < pages.Count);
+                continue;
+            }
+
             var ifdOffset = (Int32)stream.Position;
             var tags = new List<Int32> { 256, 257, 258, 259, 262, 273, 277, 278, 279 };
             if (page.SampleFormat != 1) tags.Add(339);
@@ -130,6 +136,95 @@ internal static class TiffEncoder
         output.WriteBytes(stream.GetBuffer().AsSpan(0, (Int32)stream.Length));
     }
 
+    private static void WriteTiledPage(Stream stream, Page page, ImageMetadata metadata, Boolean big, Boolean hasNext)
+    {
+        var tags = new List<Int32> { 256, 257, 258, 259, 262, 277, 322, 323, 324, 325 };
+        if (page.SampleFormat != 1) tags.Add(339);
+        if (page.ExtraSamples > 0) tags.Add(338);
+        if (metadata != null)
+        {
+            if (metadata.Orientation != 1) tags.Add(274);
+            if (!metadata.Comment.IsNullOrEmpty()) tags.Add(270);
+            if (metadata.DpiX > 0 && metadata.DpiY > 0)
+            {
+                tags.Add(282);
+                tags.Add(283);
+                tags.Add(296);
+            }
+            tags.Add(305);
+            if (metadata.Xmp is { Length: > 0 }) tags.Add(700);
+            if (metadata.Iptc is { Length: > 0 }) tags.Add(33723);
+        }
+        tags.Sort();
+
+        var ifdOffset = (Int32)stream.Position;
+        var ifdSize = (big ? 8 : 2) + tags.Count * (big ? 20 : 12) + (big ? 8 : 4);
+        var offsetsArray = ifdOffset + ifdSize;
+        var countsArray = offsetsArray + page.Tiles.Length * 4;
+        var tilesOffset = countsArray + page.Tiles.Length * 4;
+        var extraBase = tilesOffset;
+        foreach (var tile in page.Tiles) extraBase += tile.Length;
+        using var extra = new MemoryStream();
+
+        if (big) WriteUInt64(stream, tags.Count); else WriteUInt16(stream, tags.Count);
+        foreach (var tag in tags)
+        {
+            switch (tag)
+            {
+                case 256: WriteTag(stream, 256, 4, 1, page.Width, big); break;
+                case 257: WriteTag(stream, 257, 4, 1, page.Height, big); break;
+                case 258:
+                    if (page.SamplesPerPixel > 1)
+                    {
+                        if (big && page.SamplesPerPixel * 2 <= 8)
+                        {
+                            Int64 packed = 0;
+                            for (var sample = 0; sample < page.SamplesPerPixel; sample++) packed |= (Int64)page.BitsPerSample << (sample * 16);
+                            WriteTag(stream, 258, 3, page.SamplesPerPixel, packed, big);
+                        }
+                        else
+                        {
+                            var offset = extraBase + (Int32)extra.Position;
+                            for (var sample = 0; sample < page.SamplesPerPixel; sample++) WriteUInt16(extra, page.BitsPerSample);
+                            WriteTag(stream, 258, 3, page.SamplesPerPixel, offset, big);
+                        }
+                    }
+                    else
+                        WriteTag(stream, 258, 3, 1, page.BitsPerSample, big);
+                    break;
+                case 259: WriteTag(stream, 259, 3, 1, page.Compression, big); break;
+                case 262: WriteTag(stream, 262, 3, 1, page.Photometric, big); break;
+                case 277: WriteTag(stream, 277, 3, 1, page.SamplesPerPixel, big); break;
+                case 322: WriteTag(stream, 322, 3, 1, page.TileWidth, big); break;
+                case 323: WriteTag(stream, 323, 3, 1, page.TileHeight, big); break;
+                case 324: WriteTag(stream, 324, 4, page.Tiles.Length, offsetsArray, big); break;
+                case 325: WriteTag(stream, 325, 4, page.Tiles.Length, countsArray, big); break;
+                case 338: WriteTag(stream, 338, 3, 1, page.ExtraSamples, big); break;
+                case 339: WriteTag(stream, 339, 3, 1, page.SampleFormat, big); break;
+                case 274: WriteTag(stream, 274, 3, 1, metadata.Orientation, big); break;
+                case 270: WriteAsciiTag(stream, 270, metadata.Comment, extraBase, extra, big); break;
+                case 282: WriteRationalTag(stream, 282, metadata.DpiX, extraBase, extra, big); break;
+                case 283: WriteRationalTag(stream, 283, metadata.DpiY, extraBase, extra, big); break;
+                case 296: WriteTag(stream, 296, 3, 1, 2, big); break;
+                case 305: WriteAsciiTag(stream, 305, "NewLife.Imaging", extraBase, extra, big); break;
+                case 700: WriteByteTag(stream, 700, metadata.Xmp, extraBase, extra, big); break;
+                case 33723: WriteByteTag(stream, 33723, metadata.Iptc, extraBase, extra, big); break;
+            }
+        }
+
+        if (big) WriteUInt64(stream, hasNext ? extraBase + extra.Length : 0); else WriteUInt32(stream, hasNext ? extraBase + (Int32)extra.Length : 0);
+
+        var tileOffset = tilesOffset;
+        foreach (var tile in page.Tiles)
+        {
+            WriteUInt32(stream, tileOffset);
+            tileOffset += tile.Length;
+        }
+        foreach (var tile in page.Tiles) WriteUInt32(stream, tile.Length);
+        foreach (var tile in page.Tiles) stream.Write(tile, 0, tile.Length);
+        if (extra.Length > 0) stream.Write(extra.GetBuffer(), 0, (Int32)extra.Length);
+    }
+
     private static Page CreatePage(ImageFrame frame, TiffEncodeOptions options)
     {
         var format = frame.Format;
@@ -184,6 +279,9 @@ internal static class TiffEncoder
 
     private static Page Compress(Int32 width, Int32 height, Int32 bitsPerSample, Int32 samplesPerPixel, Byte[] data, TiffEncodeOptions options, Int32 sampleFormat = 1, Int32 photometric = 0, Int32 extraSamples = 0)
     {
+        if (photometric <= 0) photometric = samplesPerPixel > 1 ? 2 : 1;
+        if (options?.Tiled == true) return CompressTiles(width, height, bitsPerSample, samplesPerPixel, data, options, sampleFormat, photometric, extraSamples);
+
         var compression = TiffCompression.None;
         var kind = options?.Compression ?? TiffCompression.None;
         switch (kind)
@@ -202,8 +300,51 @@ internal static class TiffEncoder
                 break;
         }
 
-        if (photometric <= 0) photometric = samplesPerPixel > 1 ? 2 : 1;
         return new Page(width, height, bitsPerSample, samplesPerPixel, (Int32)compression, data, sampleFormat, photometric, extraSamples);
+    }
+
+    private static Page CompressTiles(Int32 width, Int32 height, Int32 bitsPerSample, Int32 samplesPerPixel, Byte[] data, TiffEncodeOptions options, Int32 sampleFormat, Int32 photometric, Int32 extraSamples)
+    {
+        var tileWidth = Math.Max(1, options.TileWidth);
+        var tileHeight = Math.Max(1, options.TileHeight);
+        var bytesPerPixel = bitsPerSample / 8 * samplesPerPixel;
+        var sourceStride = width * bytesPerPixel;
+        var tileStride = tileWidth * bytesPerPixel;
+        var tilesX = (width + tileWidth - 1) / tileWidth;
+        var tilesY = (height + tileHeight - 1) / tileHeight;
+        var tiles = new Byte[tilesX * tilesY][];
+
+        for (var ty = 0; ty < tilesY; ty++)
+        {
+            for (var tx = 0; tx < tilesX; tx++)
+            {
+                var tile = new Byte[tileHeight * tileStride];
+                var left = tx * tileWidth;
+                var top = ty * tileHeight;
+                var cols = Math.Min(tileWidth, width - left);
+                var rows = Math.Min(tileHeight, height - top);
+                for (var row = 0; row < rows; row++)
+                {
+                    data.AsSpan((top + row) * sourceStride + left * bytesPerPixel, cols * bytesPerPixel)
+                        .CopyTo(tile.AsSpan(row * tileStride, cols * bytesPerPixel));
+                }
+
+                tiles[ty * tilesX + tx] = options.Compression switch
+                {
+                    TiffCompression.Deflate => PngShared.CompressZlib(tile),
+                    TiffCompression.Lzw => CompressLzw(tile),
+                    TiffCompression.PackBits => CompressPackBits(tile, tileStride),
+                    _ => tile,
+                };
+            }
+        }
+
+        return new Page(width, height, bitsPerSample, samplesPerPixel, (Int32)options.Compression, null, sampleFormat, photometric, extraSamples)
+        {
+            TileWidth = tileWidth,
+            TileHeight = tileHeight,
+            Tiles = tiles,
+        };
     }
 
     private static Byte[] ReadGray8(ImageFrame frame)
@@ -495,5 +636,12 @@ internal static class TiffEncoder
         public Int32 ExtraSamples { get; }
 
         public Byte[] Data { get; }
+
+        public Int32 TileWidth { get; init; }
+
+        public Int32 TileHeight { get; init; }
+
+        public Byte[][] Tiles { get; init; }
+
     }
 }

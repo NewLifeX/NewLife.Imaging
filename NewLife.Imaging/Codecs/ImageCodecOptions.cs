@@ -378,6 +378,15 @@ public sealed class TiffEncodeOptions : ImageEncodeOptions
 
     /// <summary>是否输出 BigTIFF（64 位偏移）</summary>
     public Boolean BigTiff { get; init; }
+
+    /// <summary>是否输出瓦片 TIFF</summary>
+    public Boolean Tiled { get; init; }
+
+    /// <summary>瓦片宽度，默认 256</summary>
+    public Int32 TileWidth { get; init; } = 256;
+
+    /// <summary>瓦片高度，默认 256</summary>
+    public Int32 TileHeight { get; init; } = 256;
 }
 
 /// <summary>GIF 编码选项</summary>
