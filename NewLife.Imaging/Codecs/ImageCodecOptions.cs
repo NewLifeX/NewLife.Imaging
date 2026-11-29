@@ -201,6 +201,13 @@ public sealed class PngEncodeOptions : ImageEncodeOptions
 
     /// <summary>是否输出 Adam7 隔行 PNG</summary>
     public Boolean Interlaced { get; init; }
+
+    /// <summary>是否输出索引调色板 PNG（颜色类型 3），默认 false</summary>
+    /// <remarks>编码前自动生成不超过 <see cref="Colors"/> 色的调色板，按颜色数选择 1/2/4/8 位；半透明像素按二值透明处理。</remarks>
+    public Boolean Indexed { get; init; }
+
+    /// <summary>索引调色板最多颜色数，默认 256</summary>
+    public Int32 Colors { get; init; } = 256;
 }
 
 /// <summary>TGA 编码选项</summary>

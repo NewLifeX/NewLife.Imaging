@@ -90,12 +90,40 @@ public sealed partial class PngCodec : ImageCodec, IImageFrameDecoder, IImageFra
     /// <returns>PNG 文件字节数组</returns>
     public Byte[] Encode(ImageFrame frame, Int32 quality = 90) => PngEncoder.Encode(frame);
 
+    /// <summary>将图像帧编码为 PNG 数据</summary>
+    /// <param name="frame">图像帧</param>
+    /// <param name="options">编码选项，可启用索引调色板输出</param>
+    /// <returns>PNG 文件字节数组</returns>
+    public Byte[] Encode(ImageFrame frame, PngEncodeOptions options)
+    {
+        if (frame == null) throw new ArgumentNullException(nameof(frame));
+        if (options == null) return PngEncoder.Encode(frame);
+
+        using var writer = new CodecBufferWriter((Int32)Math.Min(Int32.MaxValue - 64L, (Int64)frame.Width * frame.Height * 4 + 4096));
+        Encode(frame, writer, options);
+
+        return writer.ToArray();
+    }
+
     /// <summary>将图像帧编码写入目标缓冲</summary>
     /// <param name="frame">图像帧</param>
     /// <param name="writer">目标写入器</param>
     /// <param name="options">编码选项</param>
-    public override void Encode(ImageFrame frame, IBufferWriter<Byte> writer, ImageEncodeOptions options = null) =>
-        PngEncoder.Encode(frame, writer, ImageEncoder.ApplyPreservePolicy(options?.Metadata, options), options is PngEncodeOptions png && png.Interlaced, GetCompressionLevel(options));
+    public override void Encode(ImageFrame frame, IBufferWriter<Byte> writer, ImageEncodeOptions options = null)
+    {
+        var png = options as PngEncodeOptions;
+        var metadata = ImageEncoder.ApplyPreservePolicy(options?.Metadata, options);
+        if (png is { Indexed: true })
+        {
+            if (png.Interlaced) throw new NotSupportedException("Indexed PNG cannot be interlaced.");
+
+            PngEncoder.EncodeIndexed(frame, writer, metadata, png.Colors, GetCompressionLevel(options));
+
+            return;
+        }
+
+        PngEncoder.Encode(frame, writer, metadata, png?.Interlaced == true, GetCompressionLevel(options));
+    }
 
     /// <summary>把 0~9 的压缩级别映射到 Deflate 压缩级别</summary>
     private static CompressionLevel GetCompressionLevel(ImageEncodeOptions options)

@@ -2,6 +2,8 @@ using System.Buffers;
 using System.IO.Compression;
 using System.Text;
 
+using NewLife.Imaging.Processing;
+
 namespace NewLife.Imaging.Codecs.Png;
 
 /// <summary>PNG 编码器</summary>
@@ -161,6 +163,160 @@ internal static class PngEncoder
             pool.Return(prior);
             pool.Return(raw);
         }
+    }
+
+    /// <summary>编码索引调色板 PNG（颜色类型 3），按颜色数选择 1/2/4/8 位并写入 tRNS 透明色</summary>
+    /// <param name="frame">图像帧</param>
+    /// <param name="writer">目标写入器</param>
+    /// <param name="metadata">元数据</param>
+    /// <param name="colors">调色板最多颜色数</param>
+    /// <param name="compressionLevel">Deflate 压缩级别</param>
+    /// <remarks>半透明像素统一按二值透明处理：Alpha 小于 128 的像素写入预留的透明索引，其余不透明。</remarks>
+    public static void EncodeIndexed(ImageFrame frame, IBufferWriter<Byte> writer, ImageMetadata metadata, Int32 colors, CompressionLevel compressionLevel)
+    {
+        if (frame == null) throw new ArgumentNullException(nameof(frame));
+        if (writer == null) throw new ArgumentNullException(nameof(writer));
+
+        if (colors < 1) colors = 1;
+        if (colors > 256) colors = 256;
+        var width = frame.Width;
+        var height = frame.Height;
+
+        // 调色板与逐像素读取都依赖 8 位通道布局，宽格式先统一转一次
+        var source = frame.Format is PixelFormat.Gray8 or PixelFormat.Rgb24 or PixelFormat.Bgr24 or PixelFormat.Rgba32 or PixelFormat.Bgra32
+            ? frame
+            : ImageProcessor.Convert(frame, PixelFormat.Rgba32);
+        var hasAlpha = source.Format is PixelFormat.Rgba32 or PixelFormat.Bgra32 && HasAlpha(source, 128);
+
+        var palette = ImageProcessor.BuildPalette(source, hasAlpha && colors > 1 ? colors - 1 : colors);
+        var transparentIndex = hasAlpha ? palette.Count : -1;
+        var paletteBytes = new Byte[(palette.Count + (hasAlpha ? 1 : 0)) * 3];
+        palette.Colors.Span.CopyTo(paletteBytes);
+        var colorCount = paletteBytes.Length / 3;
+
+        var indices = new Byte[width * height];
+        var bytesPerPixel = source.Format.GetBytesPerPixel();
+        var position = 0;
+        for (var y = 0; y < height; y++)
+        {
+            var row = source.GetRowSpan(y);
+            for (var x = 0; x < width; x++)
+            {
+                ImagePixels.Read(row, x * bytesPerPixel, source.Format, out var r, out var g, out var b, out var a);
+                indices[position++] = transparentIndex >= 0 && a < 128 ? (Byte)transparentIndex : (Byte)palette.FindNearestIndex(r, g, b);
+            }
+        }
+
+        var bitDepth = colorCount <= 2 ? 1 : colorCount <= 4 ? 2 : colorCount <= 16 ? 4 : 8;
+        var rowBytes = (width * bitDepth + 7) / 8;
+        var pool = ArrayPool<Byte>.Shared;
+        var raw = pool.Rent(rowBytes);
+        var prior = pool.Rent(rowBytes);
+        var filtered = pool.Rent(rowBytes + 1);
+        using var compressed = new CodecBufferWriter((Int32)Math.Min(Int32.MaxValue - 64L, (Int64)rowBytes * height / 2 + 1024));
+        try
+        {
+            compressed.WriteByte(0x78);
+            compressed.WriteByte(0x9C);
+
+            var adler = 1u;
+            using (var deflate = new DeflateStream(new BufferWriterStream(compressed), compressionLevel, true))
+            {
+                Array.Clear(prior, 0, rowBytes);
+                for (var y = 0; y < height; y++)
+                {
+                    Array.Clear(raw, 0, rowBytes);
+                    PackRow(indices, y * width, width, bitDepth, raw);
+
+                    // 索引色按规范以 1 字节作为滤波步长
+                    var filter = SelectFilter(new ReadOnlySpan<Byte>(raw, 0, rowBytes), new ReadOnlySpan<Byte>(prior, 0, rowBytes), 1, new Span<Byte>(filtered, 1, rowBytes));
+                    filtered[0] = (Byte)filter;
+                    deflate.Write(filtered, 0, rowBytes + 1);
+                    adler = PngShared.Adler32Update(adler, new ReadOnlySpan<Byte>(filtered, 0, rowBytes + 1));
+                    Buffer.BlockCopy(raw, 0, prior, 0, rowBytes);
+                }
+            }
+
+            var tail = compressed.GetSpan(4);
+            tail[0] = (Byte)(adler >> 24);
+            tail[1] = (Byte)(adler >> 16);
+            tail[2] = (Byte)(adler >> 8);
+            tail[3] = (Byte)adler;
+            compressed.Advance(4);
+
+            writer.WriteBytes(PngShared.Signature);
+
+            Span<Byte> ihdr = stackalloc Byte[13];
+            ihdr.Clear();
+            WriteBE32(ihdr, 0, width);
+            WriteBE32(ihdr, 4, height);
+            ihdr[8] = (Byte)bitDepth;
+            ihdr[9] = 3;
+            PngShared.WriteChunk(writer, PngShared.IhdrType, ihdr);
+
+            PngShared.WriteChunk(writer, "PLTE"u8, paletteBytes);
+            if (hasAlpha && transparentIndex >= 0)
+            {
+                var trns = new Byte[colorCount];
+                for (var i = 0; i < trns.Length; i++) trns[i] = 255;
+                trns[transparentIndex] = 0;
+                PngShared.WriteChunk(writer, "tRNS"u8, trns);
+            }
+
+            WriteMetadata(writer, metadata);
+            PngShared.WriteChunk(writer, PngShared.IdatType, compressed.WrittenSpan);
+            PngShared.WriteChunk(writer, PngShared.IendType, ReadOnlySpan<Byte>.Empty);
+        }
+        finally
+        {
+            pool.Return(filtered);
+            pool.Return(prior);
+            pool.Return(raw);
+        }
+    }
+
+    /// <summary>把一行索引按位深打包成 PNG 扫描行</summary>
+    private static void PackRow(Byte[] indices, Int32 offset, Int32 width, Int32 bitDepth, Byte[] destination)
+    {
+        switch (bitDepth)
+        {
+            case 8:
+                Buffer.BlockCopy(indices, offset, destination, 0, width);
+                break;
+            case 4:
+                for (var x = 0; x < width; x++)
+                {
+                    var index = indices[offset + x];
+                    destination[x >> 1] |= (Byte)((x & 1) == 0 ? index << 4 : index);
+                }
+                break;
+            case 2:
+                for (var x = 0; x < width; x++)
+                {
+                    var index = indices[offset + x];
+                    destination[x >> 2] |= (Byte)(index << ((3 - (x & 3)) * 2));
+                }
+                break;
+            default:
+                for (var x = 0; x < width; x++)
+                {
+                    var index = indices[offset + x];
+                    destination[x >> 3] |= (Byte)(index << (7 - (x & 7)));
+                }
+                break;
+        }
+    }
+
+    /// <summary>检查 32 位帧是否存在 Alpha 小于阈值的像素</summary>
+    private static Boolean HasAlpha(ImageFrame frame, Byte threshold)
+    {
+        var pixels = frame.GetPixelSpan();
+        for (var i = 3; i < pixels.Length; i += 4)
+        {
+            if (pixels[i] < threshold) return true;
+        }
+
+        return false;
     }
 
     private static void WriteMetadata(IBufferWriter<Byte> writer, ImageMetadata metadata)
