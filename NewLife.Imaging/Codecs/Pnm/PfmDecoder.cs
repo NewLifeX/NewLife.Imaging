@@ -119,7 +119,13 @@ internal static class PfmDecoder
 
     private static void SkipWhitespace(ReadOnlySpan<Byte> data, ref Int32 position)
     {
-        if (position < data.Length && IsWhitespace(data[position])) position++;
+        if (position >= data.Length) return;
+
+        // PFM 头只允许一个分隔符；Windows 文本编辑器常见 CRLF，需要整体跳过
+        if (data[position] == (Byte)'\r' && position + 1 < data.Length && data[position + 1] == (Byte)'\n')
+            position += 2;
+        else if (IsWhitespace(data[position]))
+            position++;
     }
 
     private static Boolean IsWhitespace(Byte value) => value is (Byte)' ' or (Byte)'\t' or (Byte)'\r' or (Byte)'\n' or (Byte)'\f';
