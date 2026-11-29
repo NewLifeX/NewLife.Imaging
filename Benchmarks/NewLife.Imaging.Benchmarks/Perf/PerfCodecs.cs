@@ -15,6 +15,17 @@ using SixLabors.ImageSharp.PixelFormats;
 using ImageMagick;
 using SkiaSharp;
 
+using GdiBitmap = System.Drawing.Bitmap;
+using GdiImage = System.Drawing.Image;
+using GdiImageFormat = System.Drawing.Imaging.ImageFormat;
+using GdiPixelFormat = System.Drawing.Imaging.PixelFormat;
+using GdiEncoder = System.Drawing.Imaging.Encoder;
+using GdiEncoderParameter = System.Drawing.Imaging.EncoderParameter;
+using GdiEncoderParameters = System.Drawing.Imaging.EncoderParameters;
+using GdiImageCodecInfo = System.Drawing.Imaging.ImageCodecInfo;
+using GdiImageLockMode = System.Drawing.Imaging.ImageLockMode;
+using GdiRectangle = System.Drawing.Rectangle;
+
 using NlPixelFormat = NewLife.Imaging.PixelFormat;
 using NlFrame = NewLife.Imaging.ImageFrame;
 using NlTiffCompression = NewLife.Imaging.Codecs.TiffCompression;
@@ -498,4 +509,155 @@ public sealed class StbCodec : IPerfCodec
 
     /// <summary>释放</summary>
     public void Release() { }
+}
+
+
+/// <summary>System.Drawing（GDI+，Windows 原生）适配器，只覆盖 GDI+ 支持的位图格式</summary>
+public sealed class DrawingCodec : IPerfCodec
+{
+    private GdiBitmap _bitmap;
+
+    /// <summary>名称</summary>
+    public String Name => "Drawing";
+
+    /// <summary>是否支持解码</summary>
+    public Boolean CanDecode(PerfFormat format) => format is PerfFormat.Png or PerfFormat.Jpeg or PerfFormat.Gif or PerfFormat.Bmp or PerfFormat.Tiff;
+
+    /// <summary>是否支持编码</summary>
+    public Boolean CanEncode(PerfFormat format) => format is PerfFormat.Png or PerfFormat.Jpeg or PerfFormat.Gif or PerfFormat.Bmp or PerfFormat.Tiff;
+
+    /// <summary>解码；GDI+ 要求流在图像生命周期内保持打开，这里克隆成独立位图</summary>
+    public Object Decode(Byte[] data)
+    {
+        using var stream = new MemoryStream(data, false);
+        using var image = GdiImage.FromStream(stream);
+
+        return new GdiBitmap(image);
+    }
+
+    /// <summary>解码为 RGBA32</summary>
+    public Byte[] DecodeToRgba(Byte[] data)
+    {
+        using var bitmap = (GdiBitmap)Decode(data);
+
+        return ReadPixels(bitmap);
+    }
+
+    /// <summary>准备编码源对象</summary>
+    public void Prepare(PerfImage image)
+    {
+        var bitmap = new GdiBitmap(image.Width, image.Height, GdiPixelFormat.Format32bppArgb);
+        var rect = new GdiRectangle(0, 0, image.Width, image.Height);
+        var locked = bitmap.LockBits(rect, GdiImageLockMode.WriteOnly, GdiPixelFormat.Format32bppArgb);
+        try
+        {
+            // GDI+ 的 32bppArgb 在内存里是 BGRA 序
+            var row = new Byte[image.Width * 4];
+            for (var y = 0; y < image.Height; y++)
+            {
+                var source = y * image.Width * 4;
+                for (var x = 0; x < image.Width; x++)
+                {
+                    var i = source + x * 4;
+                    var o = x * 4;
+                    row[o] = image.Rgba[i + 2];
+                    row[o + 1] = image.Rgba[i + 1];
+                    row[o + 2] = image.Rgba[i];
+                    row[o + 3] = image.Rgba[i + 3];
+                }
+
+                Marshal.Copy(row, 0, locked.Scan0 + y * locked.Stride, row.Length);
+            }
+        }
+        finally
+        {
+            bitmap.UnlockBits(locked);
+        }
+
+        _bitmap = bitmap;
+    }
+
+    /// <summary>编码</summary>
+    public Byte[] Encode(PerfFormat format)
+    {
+        using var stream = new MemoryStream();
+        switch (format)
+        {
+            case PerfFormat.Png:
+                _bitmap.Save(stream, GdiImageFormat.Png);
+                break;
+            case PerfFormat.Jpeg:
+                // 与其他库对齐，质量 90
+                var encoder = GetEncoder(GdiImageFormat.Jpeg);
+                using (var parameters = new GdiEncoderParameters(1))
+                {
+                    parameters.Param[0] = new GdiEncoderParameter(GdiEncoder.Quality, 90L);
+                    _bitmap.Save(stream, encoder, parameters);
+                }
+                break;
+            case PerfFormat.Bmp:
+                _bitmap.Save(stream, GdiImageFormat.Bmp);
+                break;
+            case PerfFormat.Gif:
+                _bitmap.Save(stream, GdiImageFormat.Gif);
+                break;
+            case PerfFormat.Tiff:
+                _bitmap.Save(stream, GdiImageFormat.Tiff);
+                break;
+            default:
+                throw new NotSupportedException(format.ToString());
+        }
+
+        return stream.ToArray();
+    }
+
+    /// <summary>释放编码源对象</summary>
+    public void Release()
+    {
+        _bitmap?.Dispose();
+        _bitmap = null;
+    }
+
+    private static Byte[] ReadPixels(GdiBitmap bitmap)
+    {
+        var width = bitmap.Width;
+        var height = bitmap.Height;
+        var rgba = new Byte[width * height * 4];
+        var rect = new GdiRectangle(0, 0, width, height);
+        var locked = bitmap.LockBits(rect, GdiImageLockMode.ReadOnly, GdiPixelFormat.Format32bppArgb);
+        try
+        {
+            var row = new Byte[width * 4];
+            for (var y = 0; y < height; y++)
+            {
+                Marshal.Copy(locked.Scan0 + y * locked.Stride, row, 0, row.Length);
+                var offset = y * width * 4;
+                for (var x = 0; x < width; x++)
+                {
+                    var i = x * 4;
+                    var o = offset + i;
+                    rgba[o] = row[i + 2];
+                    rgba[o + 1] = row[i + 1];
+                    rgba[o + 2] = row[i];
+                    rgba[o + 3] = row[i + 3];
+                }
+            }
+        }
+        finally
+        {
+            bitmap.UnlockBits(locked);
+        }
+
+        return rgba;
+    }
+
+    private static GdiImageCodecInfo GetEncoder(GdiImageFormat format)
+    {
+        foreach (var codec in GdiImageCodecInfo.GetImageEncoders())
+        {
+            if (codec.FormatID == format.Guid) return codec;
+        }
+
+        return null;
+    }
 }
