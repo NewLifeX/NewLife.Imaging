@@ -405,7 +405,20 @@ internal static class JpegDct
 {
     /// <summary>正向 DCT，结果写入自然顺序的系数数组</summary>
     /// <remarks>采用 jpeg-6b jfdctint 的 13 位定点 AAN 算法，输出为真实 DCT 系数的 8 倍，量化时需按 8 倍步长处理。</remarks>
-    public static void Forward(Span<Int32> block)
+    public static unsafe void Forward(Span<Int32> block)
+    {
+#if NET8_0_OR_GREATER
+        if (Avx2.IsSupported)
+        {
+            fixed (Int32* pointer = block) ForwardVector(pointer);
+            return;
+        }
+#endif
+        ForwardScalar(block);
+    }
+
+    /// <summary>标量正向 DCT：先按行、再按列</summary>
+    internal static void ForwardScalar(Span<Int32> block)
     {
         const Int32 ConstBits = 13;
         const Int32 Pass1Bits = 2;
@@ -516,8 +529,7 @@ internal static class JpegDct
     /// 采用 jpeg-6b jidctint 的 13 位定点 AAN 算法；系数与平面都走指针访问，去掉跨度索引的边界检查。
     /// 输出与浮点实现相差不超过 1 级。
     /// </remarks>
-    public static unsafe void Inverse(ReadOnlySpan<Int32> coefficients, Byte[] plane, Int32 planeWidth, Int32 planeHeight, Int32 blockX, Int32 blockY)
-    {
+    public static unsafe void Inverse(ReadOnlySpan<Int32> coefficients, Byte[] plane, Int32 planeWidth, Int32 planeHeight, Int32 blockX, Int32 blockY)    {
         const Int32 ConstBits = 13;
         const Int32 Pass1Bits = 2;
 
@@ -716,6 +728,106 @@ internal static class JpegDct
         }
     }
 #if NET8_0_OR_GREATER
+    /// <summary>正向 DCT 的向量化实现：先转置让行变换变成逐通道并行，再转置回行序做列变换</summary>
+    /// <remarks>算术与标量版完全一致（同样的定点系数、同样的移位与舍入），编码结果逐字节相同。</remarks>
+    private static unsafe void ForwardVector(Int32* block)
+    {
+        var v0 = Vector256.LoadUnsafe(ref *(block + 0));
+        var v1 = Vector256.LoadUnsafe(ref *(block + 8));
+        var v2 = Vector256.LoadUnsafe(ref *(block + 16));
+        var v3 = Vector256.LoadUnsafe(ref *(block + 24));
+        var v4 = Vector256.LoadUnsafe(ref *(block + 32));
+        var v5 = Vector256.LoadUnsafe(ref *(block + 40));
+        var v6 = Vector256.LoadUnsafe(ref *(block + 48));
+        var v7 = Vector256.LoadUnsafe(ref *(block + 56));
+
+        // 行变换：转置后每个向量的通道对应同一列，蝶形运算即逐行独立进行
+        Transpose8x8(ref v0, ref v1, ref v2, ref v3, ref v4, ref v5, ref v6, ref v7);
+        ForwardPass(ref v0, ref v1, ref v2, ref v3, ref v4, ref v5, ref v6, ref v7, 13 - 2, false);
+        Transpose8x8(ref v0, ref v1, ref v2, ref v3, ref v4, ref v5, ref v6, ref v7);
+
+        // 列变换：数据已回到行序，逐通道并行即按列变换
+        ForwardPass(ref v0, ref v1, ref v2, ref v3, ref v4, ref v5, ref v6, ref v7, 13 + 2, true);
+
+        Vector256.StoreUnsafe(v0, ref *(block + 0));
+        Vector256.StoreUnsafe(v1, ref *(block + 8));
+        Vector256.StoreUnsafe(v2, ref *(block + 16));
+        Vector256.StoreUnsafe(v3, ref *(block + 24));
+        Vector256.StoreUnsafe(v4, ref *(block + 32));
+        Vector256.StoreUnsafe(v5, ref *(block + 40));
+        Vector256.StoreUnsafe(v6, ref *(block + 48));
+        Vector256.StoreUnsafe(v7, ref *(block + 56));
+    }
+
+    /// <summary>一趟 8 点正向蝶形：second 为 true 时按列变换的移位规则</summary>
+    private static void ForwardPass(ref Vector256<Int32> v0, ref Vector256<Int32> v1, ref Vector256<Int32> v2, ref Vector256<Int32> v3, ref Vector256<Int32> v4, ref Vector256<Int32> v5, ref Vector256<Int32> v6, ref Vector256<Int32> v7, Int32 shift, Boolean second)
+    {
+        var tmp0 = v0 + v7;
+        var tmp7 = v0 - v7;
+        var tmp1 = v1 + v6;
+        var tmp6 = v1 - v6;
+        var tmp2 = v2 + v5;
+        var tmp5 = v2 - v5;
+        var tmp3 = v3 + v4;
+        var tmp4 = v3 - v4;
+
+        var tmp10 = tmp0 + tmp3;
+        var tmp13 = tmp0 - tmp3;
+        var tmp11 = tmp1 + tmp2;
+        var tmp12 = tmp1 - tmp2;
+
+        // 偶数部分：第一遍保留 2 位小数，第二遍右移 2 位收回
+        Vector256<Int32> r0, r4;
+        var round = Vector256.Create(1 << (shift - 1));
+        if (second)
+        {
+            var passBits = Vector256.Create(2);
+            r0 = Vector256.ShiftRightArithmetic(tmp10 + tmp11 + passBits, 2);
+            r4 = Vector256.ShiftRightArithmetic(tmp10 - tmp11 + passBits, 2);
+        }
+        else
+        {
+            r0 = Vector256.ShiftLeft(tmp10 + tmp11, 2);
+            r4 = Vector256.ShiftLeft(tmp10 - tmp11, 2);
+        }
+
+        var z1 = (tmp12 + tmp13) * Vector256.Create(Fix_0_541196100);
+        var r2 = Vector256.ShiftRightArithmetic(z1 + tmp13 * Vector256.Create(Fix_0_765366865) + round, shift);
+        var r6 = Vector256.ShiftRightArithmetic(z1 - tmp12 * Vector256.Create(Fix_1_847759065) + round, shift);
+
+        var zz1 = tmp4 + tmp7;
+        var zz2 = tmp5 + tmp6;
+        var zz3 = tmp4 + tmp6;
+        var zz4 = tmp5 + tmp7;
+        var zz5 = (zz3 + zz4) * Vector256.Create(Fix_1_175875602);
+
+        var o4 = tmp4 * Vector256.Create(Fix_0_298631336);
+        var o5 = tmp5 * Vector256.Create(Fix_2_053119869);
+        var o6 = tmp6 * Vector256.Create(Fix_3_072711026);
+        var o7 = tmp7 * Vector256.Create(Fix_1_501321110);
+        zz1 *= Vector256.Create(-Fix_0_899976223);
+        zz2 *= Vector256.Create(-Fix_2_562915447);
+        zz3 *= Vector256.Create(-Fix_1_961570560);
+        zz4 *= Vector256.Create(-Fix_0_390180644);
+
+        zz3 += zz5;
+        zz4 += zz5;
+
+        var r7 = Vector256.ShiftRightArithmetic(o4 + zz1 + zz3 + round, shift);
+        var r5 = Vector256.ShiftRightArithmetic(o5 + zz2 + zz4 + round, shift);
+        var r3 = Vector256.ShiftRightArithmetic(o6 + zz2 + zz3 + round, shift);
+        var r1 = Vector256.ShiftRightArithmetic(o7 + zz1 + zz4 + round, shift);
+
+        v0 = r0;
+        v1 = r1;
+        v2 = r2;
+        v3 = r3;
+        v4 = r4;
+        v5 = r5;
+        v6 = r6;
+        v7 = r7;
+    }
+
     /// <summary>第一遍的向量化实现：8 列同时做一维 IDCT，系数每行 8 个正好一个向量</summary>
     private static unsafe void InverseColumnsVector(Int32* coefPtr, Int32* workspace)
     {
