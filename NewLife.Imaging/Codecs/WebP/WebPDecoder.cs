@@ -81,10 +81,8 @@ internal static class WebPDecoder
         var (width, height, _) = decoder.ReadHeader();
         var pixels = decoder.DecodeStream(width, height, true);
 
-        var frame = new ImageFrame(width, height, PixelFormat.Rgba32);
-        pixels.AsSpan(0, Math.Min(pixels.Length, frame.Data.Length)).CopyTo(frame.GetPixelSpan());
-
-        return frame;
+        // 直接包装解码缓冲，省掉 4 MB 中间帧与整图拷贝
+        return new ImageFrame(width, height, PixelFormat.Rgba32, 0, pixels);
     }
 
     /// <summary>解码 ALPH 块中的 VP8L 压缩 Alpha 平面</summary>
@@ -473,6 +471,16 @@ internal static class WebPDecoder
             ref var blueTable = ref treeBlue.Table;
             ref var alphaTable = ref treeAlpha.Table;
             ref var distanceTable = ref treeDistance.Table;
+            ref var fastGreen = ref treeGreen.Fast;
+            ref var fastRed = ref treeRed.Fast;
+            ref var fastBlue = ref treeBlue.Fast;
+            ref var fastAlpha = ref treeAlpha.Fast;
+            ref var fastDistance = ref treeDistance.Fast;
+            var greenFastMask = treeGreen.FastMask;
+            var redFastMask = treeRed.FastMask;
+            var blueFastMask = treeBlue.FastMask;
+            var alphaFastMask = treeAlpha.FastMask;
+            var distanceFastMask = treeDistance.FastMask;
             var greenMask = treeGreen.Mask;
             var redMask = treeRed.Mask;
             var blueMask = treeBlue.Mask;
@@ -512,6 +520,16 @@ internal static class WebPDecoder
                         blueTable = ref treeBlue.Table;
                         alphaTable = ref treeAlpha.Table;
                         distanceTable = ref treeDistance.Table;
+                        fastGreen = ref treeGreen.Fast;
+                        fastRed = ref treeRed.Fast;
+                        fastBlue = ref treeBlue.Fast;
+                        fastAlpha = ref treeAlpha.Fast;
+                        fastDistance = ref treeDistance.Fast;
+                        greenFastMask = treeGreen.FastMask;
+                        redFastMask = treeRed.FastMask;
+                        blueFastMask = treeBlue.FastMask;
+                        alphaFastMask = treeAlpha.FastMask;
+                        distanceFastMask = treeDistance.FastMask;
                         greenMask = treeGreen.Mask;
                         redMask = treeRed.Mask;
                         blueMask = treeBlue.Mask;
@@ -531,12 +549,12 @@ internal static class WebPDecoder
                     }
                 }
 
-                var green = greenBits == 0 ? greenSymbol : reader.ReadSymbol(ref greenTable, greenMask, greenBits);
+                var green = greenBits == 0 ? greenSymbol : reader.ReadSymbol(ref fastGreen, greenFastMask, ref greenTable, greenMask, greenBits);
                 if (green < 256)
                 {
-                    var red = redBits == 0 ? redSymbol : reader.ReadSymbol(ref redTable, redMask, redBits);
-                    var blue = blueBits == 0 ? blueSymbol : reader.ReadSymbol(ref blueTable, blueMask, blueBits);
-                    var alpha = alphaBits == 0 ? alphaSymbol : reader.ReadSymbol(ref alphaTable, alphaMask, alphaBits);
+                    var red = redBits == 0 ? redSymbol : reader.ReadSymbol(ref fastRed, redFastMask, ref redTable, redMask, redBits);
+                    var blue = blueBits == 0 ? blueSymbol : reader.ReadSymbol(ref fastBlue, blueFastMask, ref blueTable, blueMask, blueBits);
+                    var alpha = alphaBits == 0 ? alphaSymbol : reader.ReadSymbol(ref fastAlpha, alphaFastMask, ref alphaTable, alphaMask, alphaBits);
                     // 一次 32 位写入代替四次字节写入，色缓存直接复用打包值
                     var packed = (UInt32)(red | green << 8 | blue << 16 | alpha << 24);
                     Unsafe.WriteUnaligned(ref Unsafe.Add(ref pixelBase, position * 4), packed);
@@ -555,7 +573,7 @@ internal static class WebPDecoder
                 else if (green < 280)
                 {
                     var length = ReadLz77Value(green - 256);
-                    var symbol = distanceBits == 0 ? distanceSymbol : reader.ReadSymbol(ref distanceTable, distanceMask, distanceBits);
+                    var symbol = distanceBits == 0 ? distanceSymbol : reader.ReadSymbol(ref fastDistance, distanceFastMask, ref distanceTable, distanceMask, distanceBits);
                     var distanceCode = ReadLz77Value(symbol);
                     var distance = PlaneCodeToDistance(width, distanceCode);
                     if (distance > position || length > count - position) throw new InvalidDataException("The VP8L LZ77 reference is invalid.");
@@ -792,28 +810,38 @@ internal static class WebPDecoder
         private static void InverseColor(Transform transform, Byte[] pixels, Int32 height)
         {
             var width = transform.OldWidth;
-            var mask = (1 << transform.Bits) - 1;
-            var tilesPerRow = SubSample(width, transform.Bits);
+            if (width == 0 || height == 0) return;
+
+            var bits = transform.Bits;
+            var tileWidth = 1 << bits;
+            var tilesPerRow = SubSample(width, bits);
+            var data = transform.Data;
+            ref var pixelRef = ref pixels[0];
+            ref var dataRef = ref data[0];
             var p = 0;
             for (var y = 0; y < height; y++)
             {
-                var q = 4 * ((y >> transform.Bits) * tilesPerRow);
-                for (var x = 0; x < width; x++)
+                var tile = (y >> bits) * tilesPerRow;
+                for (var x = 0; x < width;)
                 {
-                    if ((x & mask) == 0)
+                    // 同一瓦片共用三个变换系数，按瓦片取出后整块处理
+                    var q = tile * 4;
+                    var redToBlue = unchecked((SByte)Unsafe.Add(ref dataRef, q));
+                    var greenToBlue = unchecked((SByte)Unsafe.Add(ref dataRef, q + 1));
+                    var greenToRed = unchecked((SByte)Unsafe.Add(ref dataRef, q + 2));
+                    var end = Math.Min(width, x + tileWidth);
+                    for (; x < end; x++)
                     {
-                        q += 4;
+                        ref var pixel = ref Unsafe.Add(ref pixelRef, p);
+                        var packed = Unsafe.ReadUnaligned<UInt32>(ref pixel);
+                        var green = unchecked((SByte)(Byte)(packed >> 8));
+                        var red = (Int32)(packed & 0xFF) + ((greenToRed * green) >> 5);
+                        var blue = (Int32)((packed >> 16) & 0xFF) + ((greenToBlue * green) >> 5);
+                        blue += (redToBlue * unchecked((SByte)(Byte)red)) >> 5;
+                        Unsafe.WriteUnaligned(ref pixel, (packed & 0xFF00FF00u) | (UInt32)(Byte)red | (UInt32)(Byte)blue << 16);
+                        p += 4;
                     }
-                    var redToBlue = unchecked((SByte)transform.Data[q - 4]);
-                    var greenToBlue = unchecked((SByte)transform.Data[q - 3]);
-                    var greenToRed = unchecked((SByte)transform.Data[q - 2]);
-                    var green = unchecked((SByte)pixels[p + 1]);
-                    var red = pixels[p] + ((greenToRed * green) >> 5);
-                    var blue = pixels[p + 2] + ((greenToBlue * green) >> 5);
-                    blue += (redToBlue * unchecked((SByte)red)) >> 5;
-                    pixels[p] = unchecked((Byte)red);
-                    pixels[p + 2] = unchecked((Byte)blue);
-                    p += 4;
+                    tile++;
                 }
             }
         }
@@ -1011,6 +1039,8 @@ internal static class WebPDecoder
     private sealed class HuffmanTree
     {
         private readonly Int32[] _table;
+        private readonly Int32[] _fast;
+        private readonly Int32 _fastMask;
         private readonly Int32 _bits;
         private readonly Int32 _symbol;
         private readonly UInt64 _mask;
@@ -1025,14 +1055,38 @@ internal static class WebPDecoder
             _table = table;
             _bits = bits;
             _mask = (1UL << bits) - 1;
+
+            // 两级快表：先按低 8 位查一级表，短码一次命中；长码再落回全表，避免每次符号都访问 2^15 项大表
+            if (bits <= 8)
+            {
+                _fast = table;
+                _fastMask = (1 << bits) - 1;
+            }
+            else
+            {
+                var fast = new Int32[256];
+                for (var i = 0; i < fast.Length; i++)
+                {
+                    var entry = table[i];
+                    fast[i] = entry >= 0 && (entry & 0x1F) <= 8 ? entry : -1;
+                }
+                _fast = fast;
+                _fastMask = 0xFF;
+            }
         }
 
         public static HuffmanTree Single(Int32 symbol) => new(symbol);
 
         private static Int32 _emptyTable;
 
-        /// <summary>快表首元素引用，供解码主循环免数组边界检查取用；单符号树返回可安全取引用的空表</summary>
+        /// <summary>全表首元素引用，供解码主循环免数组边界检查取用；单符号树返回可安全取引用的空表</summary>
         public ref Int32 Table => ref (_table != null ? ref _table[0] : ref _emptyTable);
+
+        /// <summary>一级快表首元素引用；单符号树返回可安全取引用的空表</summary>
+        public ref Int32 Fast => ref (_fast != null ? ref _fast[0] : ref _emptyTable);
+
+        /// <summary>一级快表的掩码</summary>
+        public Int32 FastMask => _fastMask;
 
         /// <summary>快表位宽对应的掩码</summary>
         public UInt64 Mask => _mask;
@@ -1093,7 +1147,7 @@ internal static class WebPDecoder
             return new HuffmanTree(table, maxLength);
         }
 
-        public Int32 ReadSymbol(BitReader reader) => _bits == 0 ? _symbol : reader.ReadSymbol(_table, _mask, _bits);
+        public Int32 ReadSymbol(BitReader reader) => _bits == 0 ? _symbol : reader.ReadSymbol(_fast, _fastMask, _table, _mask, _bits);
         private static Int32 ReverseBits(Int32 value, Int32 bits)
         {
             var result = 0;
@@ -1152,32 +1206,49 @@ internal static class WebPDecoder
             return (Int32)(_buffer & ((1UL << count) - 1));
         }
 
-        /// <summary>按 Huffman 快表取一个符号：一次取位、一次查表、一次移位，省掉 peek 与 skip 之间的重复填充</summary>
-        /// <param name="table">快表，条目为 符号&lt;&lt;5 | 码长</param>
-        /// <param name="mask">快表位宽对应的掩码</param>
-        /// <param name="bits">快表位宽</param>
+        /// <summary>两级快表取一个符号：低 8 位一次命中短码，长码再查全表</summary>
+        /// <param name="fast">一级快表</param>
+        /// <param name="fastMask">一级快表掩码</param>
+        /// <param name="table">全表</param>
+        /// <param name="mask">全表掩码</param>
+        /// <param name="bits">全表位宽</param>
         /// <returns>解出的符号</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public Int32 ReadSymbol(Int32[] table, UInt64 mask, Int32 bits) => ReadSymbol(ref table[0], mask, bits);
+        public Int32 ReadSymbol(Int32[] fast, Int32 fastMask, Int32[] table, UInt64 mask, Int32 bits) => ReadSymbol(ref fast[0], fastMask, ref table[0], mask, bits);
 
-        /// <summary>按快表首元素引用取一个符号，热点循环不再做数组边界检查</summary>
-        /// <param name="table">快表首元素引用</param>
-        /// <param name="mask">快表位宽对应的掩码</param>
-        /// <param name="bits">快表位宽</param>
+        /// <summary>两级快表取一个符号，热点循环用引用访问免数组边界检查</summary>
+        /// <param name="fast">一级快表首元素引用</param>
+        /// <param name="fastMask">一级快表掩码</param>
+        /// <param name="table">全表首元素引用</param>
+        /// <param name="mask">全表掩码</param>
+        /// <param name="bits">全表位宽</param>
         /// <returns>解出的符号</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public Int32 ReadSymbol(ref Int32 table, UInt64 mask, Int32 bits)
+        public Int32 ReadSymbol(ref Int32 fast, Int32 fastMask, ref Int32 table, UInt64 mask, Int32 bits)
         {
+            if (_count < 8) Fill(8, false);
+            if (_count >= 8)
+            {
+                var entry = Unsafe.Add(ref fast, (Int32)(_buffer & (UInt64)fastMask));
+                if (entry >= 0)
+                {
+                    var length = entry & 0x1f;
+                    _buffer >>= length;
+                    _count -= length;
+
+                    return entry >> 5;
+                }
+            }
+
             if (_count < bits) Fill(bits, false);
+            var slow = Unsafe.Add(ref table, (Int32)(_buffer & mask));
+            if (slow < 0) throw new InvalidDataException("The VP8L Huffman code is invalid.");
 
-            var entry = Unsafe.Add(ref table, (Int32)(_buffer & mask));
-            if (entry < 0) throw new InvalidDataException("The VP8L Huffman code is invalid.");
+            var size = slow & 0x1f;
+            _buffer >>= size;
+            _count -= size;
 
-            var length = entry & 0x1f;
-            _buffer >>= length;
-            _count -= length;
-
-            return entry >> 5;
+            return slow >> 5;
         }
 
         public void Skip(Int32 count)
