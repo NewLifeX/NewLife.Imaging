@@ -778,12 +778,30 @@ internal static class JpegEncoder
 
         JpegDct.Forward(block);
 
-        // 量化与 zigzag 重排合并：后续熵编码顺序读取，省掉一次全块写回与随机访问
+        // 量化与 zigzag 重排：量化在自然顺序下成块向量化，再按之字形顺序取用
         Span<Int32> zig = stackalloc Int32[64];
-        for (var k = 0; k < 64; k++)
+#if NET8_0_OR_GREATER
+        if (Avx2.IsSupported)
         {
-            var i = JpegShared.ZigZag[k];
-            zig[k] = Quantize(block[i], inverse[i]);
+            ref var blockRef = ref MemoryMarshal.GetReference(block);
+            ref var inverseRef = ref MemoryMarshal.GetReference(inverse.AsSpan());
+            var rounding = Vector256.Create(32768);
+            for (var i = 0; i < 64; i += 8)
+            {
+                var scaled = Vector256.LoadUnsafe(ref Unsafe.Add(ref blockRef, i)) * Vector256.LoadUnsafe(ref Unsafe.Add(ref inverseRef, i)) + rounding;
+                Vector256.StoreUnsafe(Vector256.ShiftRightArithmetic(scaled, 16), ref Unsafe.Add(ref blockRef, i));
+            }
+
+            for (var k = 0; k < 64; k++) zig[k] = Unsafe.Add(ref blockRef, JpegShared.ZigZag[k]);
+        }
+        else
+#endif
+        {
+            for (var k = 0; k < 64; k++)
+            {
+                var i = JpegShared.ZigZag[k];
+                zig[k] = Quantize(block[i], inverse[i]);
+            }
         }
 
         var difference = zig[0] - previousDc;
