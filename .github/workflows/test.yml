@@ -64,3 +64,54 @@ jobs:
     - name: Net45 Smoke
       if: matrix.rid == 'win-x64'
       run: dotnet run --project Samples/Net45Smoke/Net45Smoke.csproj -c Release
+
+  # SIMD 回退：关闭硬件内建后，标量/低阶向量路径必须与默认路径结果一致。
+  simd-off:
+    name: simd-off (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+
+    steps:
+    - uses: actions/checkout@v7
+    - name: Setup dotNET
+      uses: actions/setup-dotnet@v6
+      with:
+        dotnet-version: |
+          8.x
+          10.x
+    - name: Test (DOTNET_EnableHWIntrinsic=0)
+      env:
+        DOTNET_EnableHWIntrinsic: '0'
+      run: dotnet test -c Release --nologo --blame-hang-timeout 15m
+    - name: Test (DOTNET_EnableAVX2=0)
+      env:
+        DOTNET_EnableAVX2: '0'
+      run: dotnet test -c Release --nologo --blame-hang-timeout 15m
+    - name: Test (DOTNET_EnableAVX512F=0)
+      env:
+        DOTNET_EnableAVX512F: '0'
+      run: dotnet test -c Release --nologo --blame-hang-timeout 15m
+
+  # 跨实现兼容：ImageSharp 为纯托管对照，在所有 x64 runner 上稳定运行。
+  compat:
+    name: compat (linux-x64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+    - uses: actions/checkout@v7
+    - name: Setup dotNET
+      uses: actions/setup-dotnet@v6
+      with:
+        dotnet-version: |
+          10.x
+    - name: Cross-implementation compat
+      run: >
+        dotnet run -c Release --project Benchmarks/NewLife.Imaging.Benchmarks --
+        compare compat --corpus photo256,screenshot
+        --formats png,jpeg,gif,bmp,tiff,webpLossless
+        --libs NewLife,ImageSharp --require NewLife,ImageSharp
