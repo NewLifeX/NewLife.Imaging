@@ -66,7 +66,19 @@
       "workDir": "/root/test-matrix/imaging-loongarch64",
       "maxParallelThreads": 1,
       "enabled": false,
-      "note": "可行性验证通过后再启用；见 Doc/功能与兼容性测试.md"
+      "note": "用户态 QEMU 被 R_LARCH_TLS_DESC6 阻塞，保留作历史验证记录；系统态虚拟机与真机改用 Tools/TestMatrix/run-loongarch.ps1"
+    },
+    {
+      "name": "LoongArch64-VM",
+      "kind": "ssh",
+      "host": "root@127.0.0.1",
+      "port": 10022,
+      "rid": "linux-loongarch64",
+      "workDir": "/root/test-matrix/imaging",
+      "maxParallelThreads": 1,
+      "certOnly": true,
+      "enabled": false,
+      "note": "qemu-system-loongarch64 把 22 端口映射到 10022；只跑纯托管认证套件，脚本见 Tools/TestMatrix/run-loongarch.ps1"
     }
   ]
 }
