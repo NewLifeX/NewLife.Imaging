@@ -1,7 +1,6 @@
 using System.Buffers;
 
 using NewLife.Imaging.Codecs.Ico;
-using NewLife.Imaging.Codecs.Png;
 
 namespace NewLife.Imaging.Codecs;
 
@@ -80,29 +79,8 @@ public sealed partial class IcoCodec : ImageCodec
     {
         if (frame == null) throw new ArgumentNullException(nameof(frame));
         if (writer == null) throw new ArgumentNullException(nameof(writer));
-        if (frame.Width > 256 || frame.Height > 256) throw new ArgumentOutOfRangeException(nameof(frame), "ICO image cannot exceed 256x256");
 
-        var png = PngEncoder.Encode(frame);
-
-        // ICONDIR：保留 0、类型 1（图标）、数量 1
-        Span<Byte> header = stackalloc Byte[22];
-        header.Clear();
-        header[2] = 1;
-        header[4] = 1;
-
-        // ICONDIRENTRY：宽高为 0 表示 256，planes=1、bpp=32
-        header[6] = (Byte)(frame.Width == 256 ? 0 : frame.Width);
-        header[7] = (Byte)(frame.Height == 256 ? 0 : frame.Height);
-        header[10] = 1;
-        header[12] = 32;
-        header[14] = (Byte)png.Length;
-        header[15] = (Byte)(png.Length >> 8);
-        header[16] = (Byte)(png.Length >> 16);
-        header[17] = (Byte)(png.Length >> 24);
-        header[18] = 22;
-
-        writer.WriteBytes(header);
-        writer.WriteBytes(png);
+        IcoEncoder.Encode(frame, writer);
     }
     #endregion
 }

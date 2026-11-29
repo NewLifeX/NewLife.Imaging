@@ -1,7 +1,6 @@
 using System.Buffers;
 
 using NewLife.Imaging.Codecs.Ico;
-using NewLife.Imaging.Codecs.Png;
 using NewLife.Imaging.Processing;
 
 namespace NewLife.Imaging.Codecs;
@@ -192,34 +191,7 @@ public sealed partial class IcoCodec : IImageFrameDecoder, IImageFrameEncoder
             if (_current != null) CommitFrame();
             if (_frames.Count == 0) throw new InvalidOperationException("At least one entry is required.");
 
-            var images = new Byte[_frames.Count][];
-            for (var i = 0; i < _frames.Count; i++)
-            {
-                images[i] = PngEncoder.Encode(_frames[i]);
-            }
-
-            var header = new Byte[6 + _frames.Count * 16];
-            header[2] = 1;
-            WriteLE16(header, 4, _frames.Count);
-
-            var offset = header.Length;
-            for (var i = 0; i < _frames.Count; i++)
-            {
-                var frame = _frames[i];
-                var entry = 6 + i * 16;
-                header[entry] = (Byte)(frame.Width == 256 ? 0 : frame.Width);
-                header[entry + 1] = (Byte)(frame.Height == 256 ? 0 : frame.Height);
-                header[entry + 6] = 1;
-                header[entry + 8] = (Byte)images[i].Length;
-                header[entry + 9] = (Byte)(images[i].Length >> 8);
-                header[entry + 10] = (Byte)(images[i].Length >> 16);
-                header[entry + 11] = (Byte)(images[i].Length >> 24);
-                WriteLE32(header, entry + 12, offset);
-                offset += images[i].Length;
-            }
-
-            _writer.WriteBytes(header);
-            foreach (var image in images) _writer.WriteBytes(image);
+            IcoEncoder.Encode(_frames, _writer);
             _committed = true;
         }
 
@@ -227,20 +199,6 @@ public sealed partial class IcoCodec : IImageFrameDecoder, IImageFrameEncoder
         {
             _frames.Clear();
             _current = null;
-        }
-
-        private static void WriteLE16(Byte[] data, Int32 offset, Int32 value)
-        {
-            data[offset] = (Byte)value;
-            data[offset + 1] = (Byte)(value >> 8);
-        }
-
-        private static void WriteLE32(Byte[] data, Int32 offset, Int32 value)
-        {
-            data[offset] = (Byte)value;
-            data[offset + 1] = (Byte)(value >> 8);
-            data[offset + 2] = (Byte)(value >> 16);
-            data[offset + 3] = (Byte)(value >> 24);
         }
     }
     #endregion
