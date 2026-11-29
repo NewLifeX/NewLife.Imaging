@@ -1,0 +1,352 @@
+/* NewLife.Imaging 文档样式
+ *
+ * 本地预览：VS Code 通过 .vscode/settings.json 的 markdown.styles 加载本文件。
+ * GitHub 会过滤 <style> 与 style 属性，但保留 HTML 结构，卡片仍按顺序可读。
+ * 因此所有关键信息都写在 HTML 标签内容里，不依赖 CSS 才能看懂。
+ */
+
+:root {
+  --doc-primary: #2563eb;
+  --doc-primary-deep: #1d4ed8;
+  --doc-teal: #0d9488;
+  --doc-green: #16a34a;
+  --doc-amber: #d97706;
+  --doc-red: #dc2626;
+  --doc-muted: #64748b;
+  --doc-line: rgba(100, 116, 139, 0.25);
+  --doc-surface: rgba(148, 163, 184, 0.09);
+  --doc-surface-strong: rgba(148, 163, 184, 0.18);
+  --doc-blue-soft: rgba(37, 99, 235, 0.08);
+  --doc-radius: 14px;
+  --doc-shadow: 0 12px 30px rgba(15, 23, 42, 0.08);
+}
+
+body.vscode-dark,
+body.vscode-high-contrast {
+  --doc-primary-deep: #93c5fd;
+  --doc-muted: #a8b3c4;
+  --doc-line: rgba(148, 163, 184, 0.3);
+  --doc-surface: rgba(148, 163, 184, 0.1);
+  --doc-surface-strong: rgba(148, 163, 184, 0.18);
+  --doc-blue-soft: rgba(59, 130, 246, 0.14);
+  --doc-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+}
+
+/* 标题与正文 */
+body.vscode-body h2 {
+  padding-left: 12px;
+  border-left: 4px solid var(--doc-primary);
+  border-bottom: none;
+}
+
+body.vscode-body h3 {
+  color: var(--doc-primary-deep);
+}
+
+body.vscode-body hr {
+  height: 1px;
+  border: 0;
+  background: linear-gradient(90deg, transparent, var(--doc-line), transparent);
+}
+
+body.vscode-body blockquote:not(.doc-callout) {
+  margin: 18px 0;
+  padding: 10px 16px;
+  border-left: 4px solid var(--doc-primary);
+  border-radius: 0 10px 10px 0;
+  background: var(--doc-blue-soft);
+}
+
+/* 表格 */
+body.vscode-body table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+body.vscode-body thead th {
+  border-bottom: 2px solid var(--doc-line);
+  background: var(--doc-surface);
+  white-space: nowrap;
+}
+
+body.vscode-body th,
+body.vscode-body td {
+  padding: 7px 10px;
+}
+
+body.vscode-body tbody tr:nth-child(even) {
+  background: rgba(148, 163, 184, 0.05);
+}
+
+body.vscode-body tbody tr:hover {
+  background: var(--doc-blue-soft);
+}
+
+/* 代码 */
+body.vscode-body code {
+  font-family: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+}
+
+body.vscode-body pre {
+  border: 1px solid var(--doc-line);
+  border-radius: 10px;
+  background: var(--doc-surface);
+}
+
+/* 顶部 Hero */
+.doc-hero {
+  margin: 4px 0 18px;
+  padding: 30px 24px 22px;
+  border: 1px solid var(--doc-line);
+  border-radius: 22px;
+  background:
+    radial-gradient(900px 200px at 50% -40%, rgba(37, 99, 235, 0.22), transparent 70%),
+    linear-gradient(135deg, rgba(37, 99, 235, 0.08), rgba(13, 148, 136, 0.09));
+  box-shadow: var(--doc-shadow);
+}
+
+.doc-hero h1 {
+  margin: 0 0 10px;
+  padding: 0;
+  border: 0;
+  font-size: 2.05em;
+  letter-spacing: 0.5px;
+}
+
+.doc-hero .doc-tagline {
+  max-width: 760px;
+  margin: 0 auto;
+  color: var(--doc-muted);
+  font-size: 1.02em;
+  line-height: 1.7;
+}
+
+.doc-hero .doc-badges {
+  margin: 16px 0 0;
+  line-height: 2;
+}
+
+.doc-badge {
+  display: inline-block;
+  margin: 3px 4px;
+  padding: 2px 10px;
+  border: 1px solid var(--doc-line);
+  border-radius: 999px;
+  background: var(--doc-surface);
+  color: inherit;
+  font-family: inherit;
+  font-size: 0.78em;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+/* 文档导航 */
+.doc-nav {
+  margin: -2px 0 24px;
+  color: var(--doc-muted);
+  font-size: 0.9em;
+}
+
+.doc-nav a {
+  display: inline-block;
+  margin: 2px 1px;
+  padding: 2px 9px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  text-decoration: none;
+}
+
+.doc-nav a:hover {
+  border-color: var(--doc-line);
+  background: var(--doc-surface);
+  text-decoration: none;
+}
+
+/* 卡片 */
+.doc-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px;
+  margin: 18px 0 24px;
+}
+
+.doc-card {
+  padding: 16px 18px;
+  border: 1px solid var(--doc-line);
+  border-radius: var(--doc-radius);
+  background: var(--doc-surface);
+  transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+}
+
+.doc-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(37, 99, 235, 0.45);
+  box-shadow: var(--doc-shadow);
+}
+
+.doc-card-icon {
+  font-size: 1.5em;
+  line-height: 1;
+}
+
+.doc-card-title {
+  margin: 8px 0 6px;
+  font-size: 1.02em;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.doc-card-desc {
+  margin: 0;
+  color: var(--doc-muted);
+  font-size: 0.92em;
+  line-height: 1.65;
+}
+
+.doc-card-desc code,
+.doc-card-title code {
+  font-size: 0.92em;
+}
+
+/* 数字指标 */
+.doc-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+  margin: 18px 0 24px;
+}
+
+.doc-kpi {
+  padding: 15px 12px;
+  border: 1px solid var(--doc-line);
+  border-radius: 12px;
+  background: var(--doc-surface);
+  text-align: center;
+}
+
+.doc-kpi-value {
+  color: var(--doc-primary);
+  font-size: 1.65em;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+body.vscode-dark .doc-kpi-value,
+body.vscode-high-contrast .doc-kpi-value {
+  color: #93c5fd;
+}
+
+.doc-kpi-label {
+  margin-top: 5px;
+  color: var(--doc-muted);
+  font-size: 0.78em;
+  letter-spacing: 0.03em;
+}
+
+/* 提示框 */
+.doc-callout {
+  margin: 18px 0;
+  padding: 14px 16px;
+  border: 1px solid var(--doc-line);
+  border-left: 4px solid var(--doc-primary);
+  border-radius: 10px;
+  background: var(--doc-blue-soft);
+  line-height: 1.7;
+}
+
+.doc-callout > :first-child {
+  margin-top: 0;
+}
+
+.doc-callout > :last-child {
+  margin-bottom: 0;
+}
+
+.doc-callout-tip {
+  border-left-color: var(--doc-teal);
+  background: rgba(13, 148, 136, 0.08);
+}
+
+.doc-callout-warn {
+  border-left-color: var(--doc-amber);
+  background: rgba(217, 119, 6, 0.09);
+}
+
+.doc-callout-danger {
+  border-left-color: var(--doc-red);
+  background: rgba(220, 38, 38, 0.07);
+}
+
+.doc-callout-success {
+  border-left-color: var(--doc-green);
+  background: rgba(22, 163, 74, 0.08);
+}
+
+/* ASCII 图 */
+.doc-diagram {
+  margin: 18px 0;
+  padding: 16px;
+  overflow-x: auto;
+  border: 1px solid var(--doc-line);
+  border-radius: 12px;
+  background: var(--doc-surface);
+}
+
+.doc-diagram pre {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+/* 折叠块 */
+details.doc-details {
+  margin: 18px 0;
+  padding: 0 16px 4px;
+  border: 1px solid var(--doc-line);
+  border-radius: 12px;
+  background: var(--doc-surface);
+}
+
+details.doc-details > summary {
+  padding: 13px 0;
+  cursor: pointer;
+  font-weight: 700;
+}
+
+details.doc-details[open] {
+  padding-bottom: 12px;
+}
+
+details.doc-details[open] > summary {
+  margin-bottom: 6px;
+  border-bottom: 1px dashed var(--doc-line);
+}
+
+/* 行内小标签 */
+.doc-tag {
+  display: inline-block;
+  margin: 0 4px 4px 0;
+  padding: 1px 8px;
+  border-radius: 6px;
+  background: var(--doc-surface-strong);
+  color: var(--doc-muted);
+  font-size: 0.78em;
+}
+
+/* 窄屏 */
+@media (max-width: 640px) {
+  .doc-hero {
+    padding: 22px 16px 18px;
+  }
+
+  .doc-hero h1 {
+    font-size: 1.6em;
+  }
+
+  .doc-grid {
+    grid-template-columns: 1fr;
+  }
+}
