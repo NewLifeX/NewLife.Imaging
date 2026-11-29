@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using NewLife.Imaging;
 using NewLife.Imaging.Drawing;
 using NewLife.Imaging.Fonts;
 using Xunit;
@@ -245,6 +246,30 @@ public class TtfGlyphSourceTests
 
         Assert.Throws<ArgumentOutOfRangeException>(() => new TtfGlyphSource(font, 0));
         Assert.Throws<ArgumentNullException>(() => new TtfGlyphSource(null!, 12));
+    }
+
+    [Fact]
+    [DisplayName("按字号、颜色、加粗倾斜把文字画到画布")]
+    public void DrawsTextOnCanvas()
+    {
+        var font = TrueTypeFont.Load(TestTrueTypeFont.Build());
+        var source = new TtfGlyphSource(font, 24, bold: true, italic: true);
+        var frame = ImageFrame.Create(160, 64, PixelFormat.Rgb24);
+        var canvas = new ImageCanvas(frame);
+
+        var size = canvas.DrawText("A", source, 8, 8, ImageColor.Red);
+
+        Assert.True(size.Width > 0);
+        Assert.True(size.Height > 0);
+
+        var pixels = frame.GetPixelSpan();
+        var ink = 0;
+        for (var i = 0; i < pixels.Length; i += 3)
+        {
+            if (pixels[i] > 200 && pixels[i + 1] < 60 && pixels[i + 2] < 60) ink++;
+        }
+
+        Assert.True(ink > 20, $"ink={ink}");
     }
     #endregion
 
