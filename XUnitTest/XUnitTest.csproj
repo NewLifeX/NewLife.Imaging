@@ -37,5 +37,13 @@
     <ProjectReference Include="..\Adapters\NewLife.Imaging.Interop.SkiaSharp\NewLife.Imaging.Interop.SkiaSharp.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- libheif 兼容性样本：由 libheif 的 heif-enc 生成，跨平台测试直接读取 -->
+    <None Include="..\Tools\TestMatrix\Assets\libheif-*.*" Link="Assets\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <!-- JPEG XL 与 JPEG 2000 样本：由 cjxl / opj_compress 生成 -->
+    <None Include="..\Tools\TestMatrix\Assets\libjxl-*.*" Link="Assets\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\Tools\TestMatrix\Assets\openjpeg-*.*" Link="Assets\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>
 

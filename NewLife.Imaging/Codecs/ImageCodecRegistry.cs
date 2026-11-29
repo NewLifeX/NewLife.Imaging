@@ -87,6 +87,10 @@ public sealed class ImageCodecRegistry
 #if NETCOREAPP3_0_OR_GREATER
             // 系统 libheif 是 HEIC/AVIF 唯一可用的纯系统路径，探测到就先注册；其他格式由托管实现承接
             if (LibHeifCodec.IsAvailable) Add(new LibHeifCodec(), 0);
+
+            // JPEG 2000 与 JPEG XL 同样只做系统探测：找不到原生库时保留“不支持”的明确报错
+            if (OpenJpegDecoder.IsAvailable) Add(new OpenJpegDecoder(), 0);
+            if (LibJxlDecoder.IsAvailable) Add(new LibJxlDecoder(), 0);
 #endif
         }
     }
