@@ -303,7 +303,7 @@ internal static class JpegEncoder
         return (Int32)Math.Min(Int32.MaxValue - 64L, length);
     }
 
-    /// <summary>把一行 24 位 RGB 转成亮度平面的一段；亮度权重之和为 65536，结果必然落在 0~255，无需钳制</summary>
+    // 色度展开掩码与定点系数
 #if NET8_0_OR_GREATER
     private static readonly Vector256<Byte> _chromaExpandMask = Vector256.Create(
         (Byte)0, 1, 2, 0x80, 3, 4, 5, 0x80, 6, 7, 8, 0x80, 9, 10, 11, 0x80,

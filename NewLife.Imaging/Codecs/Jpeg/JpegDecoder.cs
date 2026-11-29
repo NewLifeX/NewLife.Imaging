@@ -21,14 +21,20 @@ internal static class JpegDecoder
     private static readonly Byte[] _photoshopPrefix = Encoding.ASCII.GetBytes("Photoshop 3.0\0");
 
     /// <summary>解码 JPEG 数据</summary>
-    public static ImageFrame Decode(ReadOnlyMemory<Byte> data, IProgress<ImageProgress> progress = null) => Decode(data.Span, progress, null);
+    public static ImageFrame Decode(ReadOnlyMemory<Byte> data, IProgress<ImageProgress> progress = null) => Decode(data.Span, progress, null, false);
 
     /// <summary>解码 JPEG 数据，可指定目标像素格式</summary>
-    public static ImageFrame Decode(ReadOnlyMemory<Byte> data, PixelFormat? target, IProgress<ImageProgress> progress = null) => Decode(data.Span, progress, target);
+    public static ImageFrame Decode(ReadOnlyMemory<Byte> data, PixelFormat? target, IProgress<ImageProgress> progress = null) => Decode(data.Span, progress, target, false);
 
-    private static ImageFrame Decode(ReadOnlySpan<Byte> data, IProgress<ImageProgress> progress, PixelFormat? target)
+    internal static ImageFrame Decode(ReadOnlyMemory<Byte> data, PixelFormat? target, IProgress<ImageProgress> progress, Boolean useGpu) => Decode(data.Span, progress, target, useGpu);
+
+    private static ImageFrame Decode(ReadOnlySpan<Byte> data, IProgress<ImageProgress> progress, PixelFormat? target, Boolean useGpu)
     {
         if (data.Length < 2 || data[0] != 0xFF || data[1] != 0xD8) throw new InvalidDataException("Not a JPEG file.");
+
+#if NET8_0_OR_GREATER
+        if (useGpu && NvJpegDecoder.TryDecode(data, target ?? PixelFormat.Rgba32, out var gpuFrame)) return gpuFrame;
+#endif
 
         var state = new JpegState();
         try

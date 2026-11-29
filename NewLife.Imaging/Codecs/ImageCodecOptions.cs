@@ -164,6 +164,10 @@ public sealed class ImageDecodeOptions
 
     /// <summary>进度回调</summary>
     public IProgress<ImageProgress> Progress { get; init; }
+
+    /// <summary>是否允许使用 NVIDIA nvJPEG 的 GPU 解码；需要 CUDA 12.x 运行时，缺失或失败时自动回退托管解码</summary>
+    /// <remarks>nvJPEG 与托管解码的像素可能有 ±1~2 的平均差异，需要逐像素确定性的场景请保持 false。</remarks>
+    public Boolean UseGpu { get; init; }
 }
 
 /// <summary>编码选项</summary>
