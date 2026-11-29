@@ -216,7 +216,7 @@ public sealed partial class GifCodec : IImageFrameDecoder, IImageFrameEncoder
 
             var loopCount = _options is GifEncodeOptions gif ? gif.LoopCount : 0;
             var maxColors = GetMaxColors(_options);
-            _codec.WriteAnimation(_frames, _delays, loopCount, _writer, _options is GifEncodeOptions animated && animated.Interlaced, maxColors, _options is GifEncodeOptions { Dither: true });
+            GifEncoder.EncodeAnimation(_frames, _delays, loopCount, _writer, _options is GifEncodeOptions animated && animated.Interlaced, maxColors, _options is GifEncodeOptions { Dither: true });
             _committed = true;
         }
 
