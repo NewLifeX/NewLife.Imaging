@@ -38,6 +38,7 @@ public static class PerfCompare
     {
         if (args.Length > 0 && args[0].Equals("profile", StringComparison.OrdinalIgnoreCase)) return Profile(args[1..]);
         if (args.Length > 0 && args[0].Equals("verify", StringComparison.OrdinalIgnoreCase)) return Verify(args[1..]);
+        if (args.Length > 0 && args[0].Equals("compat", StringComparison.OrdinalIgnoreCase)) return Compat(args[1..]);
 
         var corpora = GetArg(args, "--corpus")?.Split(',', StringSplitOptions.RemoveEmptyEntries) ?? ["photo"];
         var formats = ParseFormats(GetArg(args, "--formats"));
@@ -150,6 +151,204 @@ public static class PerfCompare
         }
 
         return 0;
+    }
+
+    /// <summary>兼容模式：C1/C2/C3/C4 四向交叉验证，返回非 0 表示存在失败</summary>
+    private static Int32 Compat(String[] args)
+    {
+        var corpora = (GetArg(args, "--corpus") ?? "photo256,screenshot").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var formats = ParseFormats(GetArg(args, "--formats") ?? "png,jpeg,gif,bmp,webpLossless,tiff");
+        var libs = ParseLibs(GetArg(args, "--libs") ?? "NewLife,ImageSharp,Sdcb,Skia,Stb,Magick");
+        var require = new HashSet<String>((GetArg(args, "--require") ?? "NewLife,ImageSharp").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), StringComparer.OrdinalIgnoreCase);
+        var outDir = GetArg(args, "--out") ?? "BenchmarkDotNet.Artifacts";
+        var rows = new List<String> { "corpus,format,library,mode,mean_diff,max_diff,result,note" };
+        var failures = 0;
+        var checks = 0;
+        var newLife = new NewLifeCodec();
+
+        foreach (var corpusName in corpora)
+        {
+            var image = BuildCorpus(corpusName);
+            if (image == null)
+            {
+                Console.WriteLine($"[跳过] 未知语料：{corpusName}");
+                continue;
+            }
+
+            foreach (var format in formats)
+            {
+                if (IsLossy(format) && corpusName.Equals("alpha", StringComparison.OrdinalIgnoreCase))
+                {
+                    Console.WriteLine($"[跳过] {corpusName} {FormatName(format)}：有损格式不比较 Alpha 语料");
+                    continue;
+                }
+
+                Byte[] ourData = null;
+                String ourError = null;
+                if (format != PerfFormat.WebpLossy)
+                {
+                    try
+                    {
+                        newLife.Prepare(image);
+                        ourData = newLife.Encode(format);
+                    }
+                    catch (Exception ex)
+                    {
+                        ourError = ex.GetType().Name + ": " + ex.Message;
+                    }
+                    finally
+                    {
+                        newLife.Release();
+                    }
+                }
+
+                if (format != PerfFormat.WebpLossy)
+                {
+                    checks++;
+                    if (ourData == null)
+                    {
+                        failures++;
+                        AddCompatRow(rows, corpusName, format, "NewLife", "C3-我编我解", 0, 0, "fail", ourError);
+                        Console.WriteLine($"{corpusName,-10} {FormatName(format),-10} NewLife C3 失败 {ourError}");
+                    }
+                    else
+                    {
+                        try
+                        {
+                            var decoded = newLife.DecodeToRgba(ourData);
+                            var (mean, max) = Diff(image.Rgba, decoded);
+                            var ok = Check(mean, max, format);
+                            if (!ok) failures++;
+                            AddCompatRow(rows, corpusName, format, "NewLife", "C3-我编我解", mean, max, ok ? "pass" : "fail", null);
+                            Console.WriteLine($"{corpusName,-10} {FormatName(format),-10} NewLife C3 均值 {mean,7:F2} 最大 {max,3} {(ok ? "通过" : "失败")}");
+                        }
+                        catch (Exception ex)
+                        {
+                            failures++;
+                            AddCompatRow(rows, corpusName, format, "NewLife", "C3-我编我解", 0, 0, "fail", ex.GetType().Name + ": " + ex.Message);
+                            Console.WriteLine($"{corpusName,-10} {FormatName(format),-10} NewLife C3 异常 {ex.Message}");
+                        }
+                    }
+                }
+
+                Byte[] externalInput = null;
+                String inputError = null;
+                try
+                {
+                    externalInput = PerfInputs.Encode(image, format);
+                }
+                catch (Exception ex)
+                {
+                    inputError = ex.GetType().Name + ": " + ex.Message;
+                }
+
+                foreach (var lib in libs)
+                {
+                    if (lib.Name.Equals("NewLife", StringComparison.OrdinalIgnoreCase)) continue;
+
+                    if (ourData != null && lib.CanDecode(format))
+                    {
+                        checks++;
+                        try
+                        {
+                            var decoded = lib.DecodeToRgba(ourData);
+                            var (mean, max) = Diff(image.Rgba, decoded);
+                            var ok = Check(mean, max, format);
+                            if (!ok) failures++;
+                            AddCompatRow(rows, corpusName, format, lib.Name, "C1-我编你解", mean, max, ok ? "pass" : "fail", null);
+                            Console.WriteLine($"{corpusName,-10} {FormatName(format),-10} {lib.Name,-10} C1 均值 {mean,7:F2} 最大 {max,3} {(ok ? "通过" : "失败")}");
+                        }
+                        catch (Exception ex)
+                        {
+                            RecordUnavailable(rows, require, lib.Name, corpusName, format, "C1-我编你解", ex, ref failures);
+                        }
+                    }
+
+                    if (externalInput != null && lib.CanDecode(format))
+                    {
+                        checks++;
+                        try
+                        {
+                            var decoded = lib.DecodeToRgba(externalInput);
+                            var (mean, max) = Diff(image.Rgba, decoded);
+                            var ok = Check(mean, max, format);
+                            if (!ok) failures++;
+                            AddCompatRow(rows, corpusName, format, lib.Name, "C2-你编我解", mean, max, ok ? "pass" : "fail", null);
+                            Console.WriteLine($"{corpusName,-10} {FormatName(format),-10} {lib.Name,-10} C2 均值 {mean,7:F2} 最大 {max,3} {(ok ? "通过" : "失败")}");
+                        }
+                        catch (Exception ex)
+                        {
+                            RecordUnavailable(rows, require, lib.Name, corpusName, format, "C2-你编我解", ex, ref failures);
+                        }
+                    }
+
+                    if (lib.CanEncode(format))
+                    {
+                        checks++;
+                        try
+                        {
+                            lib.Prepare(image);
+                            var encoded = lib.Encode(format);
+                            var decoded = lib.DecodeToRgba(encoded);
+                            var (mean, max) = Diff(image.Rgba, decoded);
+                            var ok = Check(mean, max, format);
+                            // C4 是竞品自身基线；竞品自身不保真时只记录偏差，不判我方失败。
+                            AddCompatRow(rows, corpusName, format, lib.Name, "C4-你编你解", mean, max, ok ? "pass" : "warn", null);
+                            Console.WriteLine($"{corpusName,-10} {FormatName(format),-10} {lib.Name,-10} C4 均值 {mean,7:F2} 最大 {max,3} {(ok ? "通过" : "基线偏差")}");
+                        }
+                        catch (Exception ex)
+                        {
+                            RecordUnavailable(rows, require, lib.Name, corpusName, format, "C4-你编你解", ex, ref failures);
+                        }
+                        finally
+                        {
+                            try { lib.Release(); } catch { }
+                        }
+                    }
+                }
+
+                if (externalInput == null && inputError != null)
+                    Console.WriteLine($"[跳过] {corpusName} {FormatName(format)}：ImageSharp 输入生成失败 {inputError}");
+            }
+        }
+
+        var path = Path.Combine(outDir, $"compat-{DateTime.Now:yyyyMMdd-HHmmss}.csv");
+        Directory.CreateDirectory(outDir);
+        File.WriteAllText(path, String.Join(Environment.NewLine, rows), new UTF8Encoding(false));
+        Console.WriteLine();
+        Console.WriteLine($"checks: {checks}  failures: {failures}");
+        Console.WriteLine($"csv: {path}");
+
+        return failures == 0 ? 0 : 1;
+    }
+
+    private static Boolean IsLossy(PerfFormat format) => format is PerfFormat.Jpeg or PerfFormat.Gif or PerfFormat.WebpLossy;
+
+    private static Boolean Check(Double mean, Int32 max, PerfFormat format)
+    {
+        if (mean < 0) return false;
+
+        return format switch
+        {
+            PerfFormat.Jpeg => mean <= 20 && max <= 100,
+            PerfFormat.Gif => mean <= 80 && max <= 255,
+            PerfFormat.WebpLossy => mean <= 20 && max <= 100,
+            _ => mean <= 0.01 && max == 0,
+        };
+    }
+
+    private static void RecordUnavailable(List<String> rows, HashSet<String> require, String library, String corpus, PerfFormat format, String mode, Exception ex, ref Int32 failures)
+    {
+        var required = require.Contains(library);
+        var note = ex.GetType().Name + ": " + ex.Message;
+        if (required) failures++;
+        AddCompatRow(rows, corpus, format, library, mode, 0, 0, required ? "fail" : "skip", (required ? "required " : "skip ") + note);
+        Console.WriteLine($"{corpus,-10} {FormatName(format),-10} {library,-10} {mode} {(required ? "失败" : "跳过")} {note}");
+    }
+
+    private static void AddCompatRow(List<String> rows, String corpus, PerfFormat format, String library, String mode, Double mean, Int32 max, String result, String note)
+    {
+        rows.Add($"{corpus},{format},{library},{mode},{mean:F2},{max},{result},{EscapeCsv(note)}");
     }
 
     private static void RunFormat(PerfImage image, PerfFormat format, List<IPerfCodec> libs, StringBuilder csv)
@@ -366,23 +565,31 @@ public static class PerfCompare
 
     private static List<IPerfCodec> ParseLibs(String value)
     {
-        var all = new List<IPerfCodec>
+        // 按需创建适配器：未请求的原生库不加载，便于在缺少原生资产的机器上只跑 ImageSharp。
+        var factories = new Dictionary<String, Func<IPerfCodec>>(StringComparer.OrdinalIgnoreCase)
         {
-            new NewLifeCodec(),
-            new ImageSharpCodec(),
-            new SdcbCodec(),
-            new SkiaCodec(),
-            new StbCodec(),
-            new MagickCodec(),
+            ["NewLife"] = () => new NewLifeCodec(),
+            ["ImageSharp"] = () => new ImageSharpCodec(),
+            ["Sdcb"] = () => new SdcbCodec(),
+            ["Skia"] = () => new SkiaCodec(),
+            ["Stb"] = () => new StbCodec(),
+            ["Magick"] = () => new MagickCodec(),
+            ["Drawing"] = () => new DrawingCodec(),
         };
 
         // GDI+ 只有 Windows 上有实现，其它平台不注册
-        if (OperatingSystem.IsWindows()) all.Add(new DrawingCodec());
+        if (!OperatingSystem.IsWindows()) factories.Remove("Drawing");
 
-        if (String.IsNullOrEmpty(value)) return all;
+        if (String.IsNullOrEmpty(value)) return [.. factories.Values.Select(e => e())];
 
         var names = value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        return [.. all.Where(e => names.Any(n => e.Name.Equals(n, StringComparison.OrdinalIgnoreCase)))];
+        var list = new List<IPerfCodec>();
+        foreach (var name in names)
+        {
+            if (factories.TryGetValue(name, out var factory)) list.Add(factory());
+        }
+
+        return list;
     }
 
     private static String GetArg(String[] args, String name)

@@ -1,45 +1,102 @@
 using NewLife.Imaging;
 using NewLife.Imaging.Codecs;
+using NewLife.Imaging.Drawing;
+using NewLife.Imaging.Processing;
 
-// AOT 冒烟：创建图像帧，编码为 PNG/JPEG，再解码回来
-var frame = ImageFrame.Create(8, 8, PixelFormat.Rgba32);
+// AOT 冒烟：覆盖全部内置编解码、处理、绘制与内存来源。
+// 所有路径都必须无反射、无动态代码，NativeAOT 发布后才能正常运行。
+
+var frame = ImageFrame.Create(32, 24, PixelFormat.Rgba32);
 for (var y = 0; y < frame.Height; y++)
 {
     var row = frame.GetRowSpan(y);
     for (var x = 0; x < frame.Width; x++)
     {
         var offset = x * 4;
-        row[offset] = (Byte)(x * 32);
-        row[offset + 1] = (Byte)(y * 32);
-        row[offset + 2] = 128;
+        row[offset] = (Byte)(x * 8);
+        row[offset + 1] = (Byte)(y * 10);
+        row[offset + 2] = (Byte)((x + y) * 4);
         row[offset + 3] = 255;
     }
 }
 
-var png = new PngCodec().Encode(frame);
-var pngFrame = ImageCodecs.Decode(png);
-var jpeg = new JpegCodec().Encode(frame, 90);
-var jpegFrame = ImageCodecs.Decode(jpeg);
+var failures = 0;
+Check("PNG", () => RoundTrip(new PngCodec(), frame, true));
+Check("JPEG", () => RoundTrip(new JpegCodec(), frame, false));
+Check("GIF", () => RoundTrip(new GifCodec(), frame, false));
+Check("BMP", () => RoundTrip(new BmpCodec(), frame, true));
+Check("TIFF", () => RoundTrip(new TiffCodec(), frame, true));
+Check("WebP", () => RoundTrip(new WebPCodec(), frame, true));
+Check("QOI", () => RoundTrip(new QoiCodec(), frame, true));
+Check("PNM", () => RoundTrip(new PnmCodec(), frame, true));
 
-// 内存来源冒烟：池化租约与非托管内存
-var pooledOk = false;
-using (var lease = ImageMemory.RentFrame(4, 4, PixelFormat.Rgba32))
+var icon = ImageFrame.Create(32, 32, PixelFormat.Rgba32);
+icon.GetPixelSpan().Fill(128);
+Check("ICO", () => RoundTrip(new IcoCodec(), icon, true));
+
+Check("Processing", () =>
 {
+    var resized = ImageProcessor.Resize(frame, 16, 12);
+    if (resized.Width != 16 || resized.Height != 12) throw new InvalidOperationException("resize");
+
+    var gray = ImageProcessor.ToGrayscale(frame);
+    if (gray.Format != PixelFormat.Gray8) throw new InvalidOperationException("grayscale");
+
+    var blurred = ImageProcessor.Blur(frame, 1);
+    if (blurred.Width != frame.Width) throw new InvalidOperationException("blur");
+});
+
+Check("Drawing", () =>
+{
+    var canvas = new ImageCanvas(ImageFrame.Create(32, 24, PixelFormat.Rgba32));
+    canvas.Clear(ImageColor.Black);
+    canvas.FillRectangle(2, 2, 12, 8, ImageColor.Red);
+    canvas.DrawLine(0, 0, 31, 23, ImageColor.Green);
+    canvas.DrawText("A1", 2, 14, ImageColor.White, 1);
+    if (canvas.GetPixel(4, 4).R < 200) throw new InvalidOperationException("fill");
+    if (canvas.GetPixel(0, 0).G < 200) throw new InvalidOperationException("line");
+});
+
+Check("Memory", () =>
+{
+    using var lease = ImageMemory.RentFrame(4, 4, PixelFormat.Rgba32);
     lease.Frame.Data.Span[0] = 1;
-    pooledOk = lease.Frame.Data.Span[0] == 1 && lease.Frame.Data.Length == 64;
+    if (lease.Frame.Data.Length != 64) throw new InvalidOperationException("pooled length");
+
+    using var native = ImageMemory.AllocateNative(64);
+    var nativeFrame = new ImageFrame(4, 4, PixelFormat.Rgba32, 0, native.Memory);
+    nativeFrame.Data.Span[63] = 2;
+    if (nativeFrame.Data.Span[63] != 2) throw new InvalidOperationException("native access");
+});
+
+Console.WriteLine($"AOT smoke failures={failures}");
+return failures == 0 ? 0 : 1;
+
+void Check(String name, Action action)
+{
+    try
+    {
+        action();
+        Console.WriteLine($"[通过] {name}");
+    }
+    catch (Exception ex)
+    {
+        failures++;
+        Console.WriteLine($"[失败] {name}: {ex.GetType().Name}: {ex.Message}");
+    }
 }
 
-using var native = ImageMemory.AllocateNative(64);
-var nativeFrame = new ImageFrame(4, 4, PixelFormat.Rgba32, 0, native.Memory);
-nativeFrame.Data.Span[63] = 2;
-var nativeOk = nativeFrame.Data.Span[63] == 2 && nativeFrame.Data.Length == 64;
+static void RoundTrip(IImageCodecInfo info, ImageFrame source, Boolean lossless)
+{
+    if (info is not IImageEncoder encoder || info is not IImageDecoder decoder)
+        throw new InvalidOperationException("codec role missing");
 
-Console.WriteLine($"PNG={png.Length} bytes {pngFrame.Width}x{pngFrame.Height} {pngFrame.Format}");
-Console.WriteLine($"JPEG={jpeg.Length} bytes {jpegFrame.Width}x{jpegFrame.Height} {jpegFrame.Format}");
-Console.WriteLine($"Info={ImageCodecs.TryReadInfo(png, out var info)} {info}");
-Console.WriteLine($"Memory: pooled={pooledOk}, native={nativeOk}");
+    var data = encoder.Encode(source);
+    var decoded = decoder.Decode(data, new ImageDecodeOptions { Format = PixelFormat.Rgba32 });
+    if (decoded.Width != source.Width || decoded.Height != source.Height)
+        throw new InvalidOperationException($"size {decoded.Width}x{decoded.Height}");
 
-return pngFrame.Width == 8 && pngFrame.Height == 8 &&
-    jpegFrame.Width == 8 && jpegFrame.Height == 8 &&
-    ImageCodecs.TryReadInfo(jpeg, out var jpegInfo) && jpegInfo.Width == 8 &&
-    pooledOk && nativeOk ? 0 : 1;
+    if (!lossless) return;
+    if (!source.GetPixelSpan().SequenceEqual(decoded.GetPixelSpan()))
+        throw new InvalidOperationException("pixel mismatch");
+}

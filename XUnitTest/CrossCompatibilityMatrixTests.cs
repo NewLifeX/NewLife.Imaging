@@ -130,19 +130,27 @@ public class CrossCompatibilityMatrixTests
 
     private static Byte[] PeerEncode(Peer peer, ImageFrame frame, String format)
     {
-        switch (peer)
+        try
         {
-            case Peer.ImageSharp:
-                return ImageSharpEncode(frame, format);
-            case Peer.Sdcb:
-                return SdcbEncode(frame, format);
-            case Peer.Skia:
-                return SkiaEncode(frame, format);
-            case Peer.Magick:
-                return MagickEncode(frame, format);
-            default:
-                // Stb 与 GDI+ 只参与解码方向
-                return null;
+            switch (peer)
+            {
+                case Peer.ImageSharp:
+                    return ImageSharpEncode(frame, format);
+                case Peer.Sdcb:
+                    return SdcbEncode(frame, format);
+                case Peer.Skia:
+                    return SkiaEncode(frame, format);
+                case Peer.Magick:
+                    return MagickEncode(frame, format);
+                default:
+                    // Stb 与 GDI+ 只参与解码方向
+                    return null;
+            }
+        }
+        catch (Exception)
+        {
+            // 该库在当前平台缺少原生资产或不支持此格式：跳过该组合
+            return null;
         }
     }
 
