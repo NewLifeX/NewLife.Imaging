@@ -131,7 +131,8 @@ Implemented today: canvas clearing and filling, Bresenham lines, rectangles, ant
 | Capability | What it gives you |
 | --- | --- |
 | System.Drawing | `Bitmap` to `ImageFrame` bridge for Windows-only legacy code |
-| WPF, WinUI, Avalonia | UI bitmap bridges in separate packages |
+| WPF, Avalonia, WinUI 3 | UI bitmap bridges in separate packages; WinUI 3 and UWP go through `SoftwareBitmap` |
+| HEIC, AVIF | Optional packages: Windows WIC/WinRT when the HEIF/AV1 extensions are installed, or system libheif on Windows, Linux and macOS |
 | SkiaSharp | `SKBitmap` and `SKImage` bridges for existing Skia stacks |
 | Built-in codecs | JPEG, PNG, GIF, BMP, TIFF, WebP, PSD/PSB, ICO, QOI and PNM are in the main package; no third-party codec dependency |
 | VideoFrame | Video frame adapters implemented in the NewLife.Video repository |
