@@ -125,7 +125,7 @@ Implémenté aujourd'hui : effacement et remplissage du canevas, lignes de Brese
 | Capacité | Ce qu'elle apporte |
 | --- | --- |
 | System.Drawing | Pont `Bitmap` vers `ImageFrame` pour le code hérité Windows uniquement |
-| WPF, WinUI, Avalonia | Ponts de bitmaps d'interface dans des packages séparés |
+| WinUI 3 | Pont de bitmaps d'interface via `SoftwareBitmap` |
 | SkiaSharp | Ponts `SKBitmap` et `SKImage` pour les piles Skia existantes |
 | Codecs intégrés | JPEG, PNG, GIF, BMP, TIFF, WebP, ICO, QOI et PNM sont dans le package principal ; aucune dépendance à un codec tiers |
 | VideoFrame | Adaptateurs de trames vidéo implémentés dans le dépôt NewLife.Video |

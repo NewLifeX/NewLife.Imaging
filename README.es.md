@@ -125,7 +125,7 @@ Implementado hoy: limpieza y relleno del lienzo, líneas de Bresenham, rectángu
 | Capacidad | Qué aporta |
 | --- | --- |
 | System.Drawing | Puente de `Bitmap` a `ImageFrame` para código heredado solo de Windows |
-| WPF, WinUI, Avalonia | Puentes de mapas de bits de UI en paquetes independientes |
+| WinUI 3 | Puente de mapas de bits de UI mediante `SoftwareBitmap` |
 | SkiaSharp | Puentes de `SKBitmap` y `SKImage` para pilas Skia existentes |
 | Códecs integrados | JPEG, PNG, GIF, BMP, TIFF, WebP, ICO, QOI y PNM están en el paquete principal; sin dependencia de códecs de terceros |
 | VideoFrame | Adaptadores de fotogramas de vídeo implementados en el repositorio NewLife.Video |

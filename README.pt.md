@@ -125,7 +125,7 @@ Implementado hoje: limpeza e preenchimento da tela, linhas de Bresenham, retâng
 | Recurso | O que oferece |
 | --- | --- |
 | System.Drawing | Ponte de `Bitmap` para `ImageFrame` para código legado apenas Windows |
-| WPF, WinUI, Avalonia | Pontes de bitmap de UI em pacotes separados |
+| WinUI 3 | Ponte de bitmap de UI via `SoftwareBitmap` |
 | SkiaSharp | Pontes `SKBitmap` e `SKImage` para pilhas Skia existentes |
 | Codecs integrados | JPEG, PNG, GIF, BMP, TIFF, WebP, ICO, QOI e PNM estão no pacote principal; sem dependência de codecs de terceiros |
 | VideoFrame | Adaptadores de quadro de vídeo implementados no repositório NewLife.Video |

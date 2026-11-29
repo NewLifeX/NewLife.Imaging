@@ -125,7 +125,7 @@ File.WriteAllBytes("captcha.png", captcha.ToPng());
 | 기능 | 제공 가치 |
 | --- | --- |
 | System.Drawing | Windows 전용 레거시 코드를 위한 `Bitmap` ↔ `ImageFrame` 브리지 |
-| WPF, WinUI, Avalonia | 별도 패키지의 UI 비트맵 브리지 |
+| WinUI 3 | `SoftwareBitmap` 기반 UI 비트맵 브리지 |
 | SkiaSharp | 기존 Skia 스택을 위한 `SKBitmap`, `SKImage` 브리지 |
 | 내장 코덱 | JPEG, PNG, GIF, BMP, TIFF, WebP, ICO, QOI, PNM이 메인 패키지에 포함되며 타사 코덱 종속성이 없습니다 |
 | VideoFrame | NewLife.Video 리포지토리에서 구현된 비디오 프레임 어댑터 |

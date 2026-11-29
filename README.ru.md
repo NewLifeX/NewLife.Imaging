@@ -125,7 +125,7 @@ File.WriteAllBytes("captcha.png", captcha.ToPng());
 | Возможность | Что она даёт |
 | --- | --- |
 | System.Drawing | Мост `Bitmap` ↔ `ImageFrame` для устаревшего кода только под Windows |
-| WPF, WinUI, Avalonia | Мосты растровых изображений UI в отдельных пакетах |
+| WinUI 3 | Мост растровых изображений UI через `SoftwareBitmap` |
 | SkiaSharp | Мосты `SKBitmap` и `SKImage` для существующих стеков Skia |
 | Встроенные кодеки | JPEG, PNG, GIF, BMP, TIFF, WebP, ICO, QOI и PNM входят в основной пакет; сторонние зависимости кодеков отсутствуют |
 | VideoFrame | Адаптеры видеокадров в репозитории NewLife.Video |

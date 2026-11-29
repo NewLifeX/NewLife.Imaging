@@ -125,7 +125,7 @@ File.WriteAllBytes("captcha.png", captcha.ToPng());
 | 能力 | 帶來的價值 |
 | --- | --- |
 | System.Drawing | 面向 Windows 舊程式的 `Bitmap` 與 `ImageFrame` 互轉 |
-| WPF、WinUI、Avalonia | 獨立套件中的 UI 點陣圖互轉 |
+| WinUI 3 | 經 `SoftwareBitmap` 的 UI 點陣圖互轉 |
 | SkiaSharp | 面向既有 Skia 技術棧的 `SKBitmap`、`SKImage` 互轉 |
 | 內建編解碼器 | JPEG、PNG、GIF、BMP、TIFF、WebP、ICO、QOI、PNM 均在主套件內，無第三方編解碼相依性 |
 | VideoFrame | 視訊影格配接實作於 NewLife.Video 儲存庫 |

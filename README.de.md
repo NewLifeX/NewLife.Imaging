@@ -125,7 +125,7 @@ Heute implementiert: Leinwand leeren und füllen, Bresenham-Linien, Rechtecke, k
 | Funktion | Nutzen |
 | --- | --- |
 | System.Drawing | Brücke von `Bitmap` zu `ImageFrame` für Windows-only-Altcode |
-| WPF, WinUI, Avalonia | UI-Bitmap-Brücken in separaten Paketen |
+| WinUI 3 | UI-Bitmap-Brücke über `SoftwareBitmap` |
 | SkiaSharp | Brücken für `SKBitmap` und `SKImage` für bestehende Skia-Stacks |
 | Integrierte Codecs | JPEG, PNG, GIF, BMP, TIFF, WebP, ICO, QOI und PNM sind im Hauptpaket enthalten; keine Codec-Abhängigkeit von Drittanbietern |
 | VideoFrame | Video-Frame-Adapter im Repository NewLife.Video |

@@ -125,7 +125,7 @@ File.WriteAllBytes("captcha.png", captcha.ToPng());
 | الإمكانية | القيمة المقدمة |
 | --- | --- |
 | System.Drawing | جسر من `Bitmap` إلى `ImageFrame` للشيفرة القديمة الخاصة بـ Windows |
-| WPF وWinUI وAvalonia | جسور الصور النقطية للواجهات في حزم منفصلة |
+| WinUI 3 | جسر الصور النقطية للواجهة عبر `SoftwareBitmap` |
 | SkiaSharp | جسور `SKBitmap` و`SKImage` لحزم Skia الحالية |
 | برامج ترميز مدمجة | JPEG وPNG وGIF وBMP وTIFF وWebP وICO وQOI وPNM داخل الحزمة الرئيسية؛ دون تبعية لبرامج ترميز خارجية |
 | VideoFrame | محوّلات إطارات الفيديو المنفّذة في مستودع NewLife.Video |

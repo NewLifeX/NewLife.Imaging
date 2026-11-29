@@ -125,7 +125,7 @@ File.WriteAllBytes("captcha.png", captcha.ToPng());
 | 機能 | 得られる価値 |
 | --- | --- |
 | System.Drawing | Windows 専用の既存コード向け `Bitmap` と `ImageFrame` の相互変換 |
-| WPF、WinUI、Avalonia | 別パッケージでの UI ビットマップ相互変換 |
+| WinUI 3 | `SoftwareBitmap` 経由の UI ビットマップ相互変換 |
 | SkiaSharp | 既存の Skia スタック向け `SKBitmap`、`SKImage` 相互変換 |
 | 組み込みコーデック | JPEG、PNG、GIF、BMP、TIFF、WebP、ICO、QOI、PNM はメイン パッケージに含まれ、サードパーティのコーデック依存はありません |
 | VideoFrame | NewLife.Video リポジトリで実装するビデオフレームアダプター |
