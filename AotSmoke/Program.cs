@@ -1,6 +1,7 @@
 using NewLife.Imaging;
 using NewLife.Imaging.Codecs;
 using NewLife.Imaging.Drawing;
+using NewLife.Imaging.Fonts;
 using NewLife.Imaging.Processing;
 
 // AOT 冒烟：覆盖全部内置编解码、处理、绘制与内存来源。
@@ -67,6 +68,26 @@ Check("Memory", () =>
     var nativeFrame = new ImageFrame(4, 4, PixelFormat.Rgba32, 0, native.Memory);
     nativeFrame.Data.Span[63] = 2;
     if (nativeFrame.Data.Span[63] != 2) throw new InvalidOperationException("native access");
+});
+
+// 新增能力同样要能在 AOT 下加载：TTF 字形走纯托管解析，系统 libheif 走 NativeLibrary 探测
+Check("Fonts", () =>
+{
+    try
+    {
+        TrueTypeFont.Load([1, 2, 3]);
+        throw new InvalidOperationException("invalid data accepted");
+    }
+    catch (InvalidDataException)
+    {
+    }
+});
+
+Check("LibHeif", () =>
+{
+    // 未安装 libheif 时返回 false，安装后返回 true；两种结果都必须可执行
+    _ = LibHeifCodec.IsAvailable;
+    _ = LibHeifCodec.LibraryVersion;
 });
 
 Console.WriteLine($"AOT smoke failures={failures}");
