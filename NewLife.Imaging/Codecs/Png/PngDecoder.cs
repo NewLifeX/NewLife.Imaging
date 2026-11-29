@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Runtime.CompilerServices;
 using System.Text;
 
 namespace NewLife.Imaging.Codecs.Png;
@@ -16,6 +17,9 @@ internal static class PngDecoder
     /// <param name="progress">进度回调</param>
     /// <param name="pool">内部暂存缓冲使用的数组池，为空时使用共享池</param>
     /// <param name="outputBuffer">可选输出缓冲，长度足够时直接写入该内存以避免整幅分配</param>
+#if NET8_0_OR_GREATER
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+#endif
     public static ImageFrame Decode(ReadOnlySpan<Byte> data, PixelFormat? target = null, IProgress<ImageProgress> progress = null, ArrayPool<Byte> pool = null, Memory<Byte> outputBuffer = default)
     {
         if (!PngShared.HasSignature(data)) throw new InvalidDataException("Not a PNG file.");
