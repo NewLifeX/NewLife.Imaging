@@ -6,7 +6,7 @@ namespace NewLife.Imaging.Codecs;
 
 /// <summary>JPEG 编解码器</summary>
 /// <remarks>
-/// 纯托管 JPEG：解码支持 baseline 与渐进式，灰度/YCbCr/CMYK/YCCK；编码支持 baseline 与渐进式，灰度、YCbCr 4:4:4/4:2:2/4:2:0 与 CMYK，质量 1~100。
+/// 纯托管 JPEG：解码支持 baseline、渐进式与无损 SOF3，灰度/YCbCr/CMYK/YCCK，`ScaleDenominator` 为 2/4/8 时走 DCT 域缩放；编码支持 baseline 与渐进式，灰度、YCbCr 4:4:4/4:2:2/4:2:0 与 CMYK，质量 1~100。
 /// </remarks>
 public sealed class JpegCodec : ImageCodec
 {
