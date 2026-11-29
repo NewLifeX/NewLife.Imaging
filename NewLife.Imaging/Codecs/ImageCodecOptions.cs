@@ -220,6 +220,13 @@ public sealed class TgaEncodeOptions : ImageEncodeOptions
     public Boolean TopOrigin { get; init; } = true;
 }
 
+/// <summary>Radiance HDR 编码选项</summary>
+public sealed class HdrEncodeOptions : ImageEncodeOptions
+{
+    /// <summary>是否使用新式逐通道 RLE，默认 true；宽度不在 8~32767 时自动平坦写入</summary>
+    public Boolean Rle { get; init; } = true;
+}
+
 /// <summary>JPEG 编码选项</summary>
 public sealed class JpegEncodeOptions : ImageEncodeOptions
 {
