@@ -48,7 +48,7 @@ File.WriteAllBytes("captcha.png", captcha.ToPng());
 
 ## 主要功能
 
-已落地像素模型、编解码契约、像素处理、绘制原语与纯托管编解码器。JPEG、PNG、GIF、BMP、ICO、QOI、PNM 与 TIFF（baseline、Deflate/LZW/PackBits、8/16/32 位浮点、CMYK）在主包内完成编码与解码；WebP 提供 VP8L 无损编解码、VP8 有损关键帧编解码与 Alpha 解码、以及 VP8/VP8L 动画，JPEG 支持 CMYK 编解码。GIF、ICO、TIFF、WebP 与 APNG 支持多帧读写；元数据覆盖 EXIF/XMP/IPTC/ICC 原始块，EXIF/IPTC/XMP 常用标签模型，以及方向、DPI、PNG 文本块与 JPEG 注释。可选 OpenCL 与 nvJPEG 加速在运行时探测，不可用时回退纯托管路径。TGA 与 Radiance HDR 编解码、OpenEXR 解码与 PSD/PSB 扁平读写也在主包内。net10.0 的 JBIG2、HEIC/HEVC、JPEG 2000、AVIF 与 JPEG XL 走主包内置的 MIT 纯托管编解码器（AVIF/JPEG XL 含编码）；旧目标框架回退运行时探测的系统库。PNG 还支持 `IImageStreamingEncoder` 的逐行真流式编码。
+已落地像素模型、编解码契约、像素处理、绘制原语与纯托管编解码器。JPEG、PNG、GIF、BMP、ICO、QOI、PNM 与 TIFF（baseline、Deflate/LZW/PackBits、8/16/32 位浮点、CMYK）在主包内完成编码与解码；WebP 提供 VP8L 无损编解码、VP8 有损关键帧编解码与 Alpha 解码、以及 VP8/VP8L 动画，JPEG 支持 CMYK 编解码。GIF、ICO、TIFF、WebP 与 APNG 支持多帧读写；元数据覆盖 EXIF/XMP/IPTC/ICC 原始块，EXIF/IPTC/XMP 常用标签模型，以及方向、DPI、PNG 文本块与 JPEG 注释。可选 OpenCL 与 nvJPEG 加速在运行时探测，不可用时回退纯托管路径。TGA 与 Radiance HDR 编解码、OpenEXR 解码与 PSD/PSB 扁平读写也在主包内。net10.0 的 JBIG2、HEIC/HEVC、JPEG 2000、AVIF 与 JPEG XL 走主包内置的 MIT 纯托管编解码器（HEIC、AVIF、JPEG XL 含编码）；旧目标框架回退运行时探测的系统库。PNG 还支持 `IImageStreamingEncoder` 的逐行真流式编码。
 
 ## 性能
 
@@ -131,7 +131,7 @@ File.WriteAllBytes("captcha.png", captcha.ToPng());
 | --- | --- |
 | System.Drawing | 面向 Windows 旧代码的 `Bitmap` 与 `ImageFrame` 互转 |
 | WinUI 3 | 经 `SoftwareBitmap` 互转；WPF 与 Avalonia 的 UI 位图桥接不在范围内 |
-| JBIG2、JPEG 2000、HEIC | net10.0 主包内置纯托管解码（Sdcb.SimdCodecs MIT 包）；旧目标框架回退系统 OpenJPEG/libheif |
+| JBIG2、JPEG 2000、HEIC | net10.0 主包内置纯托管解码（Sdcb.SimdCodecs MIT 包），HEIC 编码走 PictureSharp.Heif；旧目标框架回退系统 OpenJPEG/libheif |
 | AVIF、JPEG XL | net10.0 主包内置纯托管编解码（PeachImage，MIT）；旧目标框架解码走系统 libheif/libjxl |
 | SkiaSharp | 面向既有 Skia 技术栈的 `SKBitmap`、`SKImage` 互转 |
 | 内置编解码器 | JPEG、PNG、GIF、BMP、TIFF、WebP、PSD/PSB、TGA、HDR、EXR、ICO、QOI、PNM 均在主包内，无原生编解码依赖 |

@@ -50,7 +50,7 @@ Targets `net45`, `netstandard2.0`, `netstandard2.1`, `net8.0`, `net10.0`, `net8.
 
 ## Features
 
-The library ships the pixel model, the codec contract, pixel processing, drawing primitives and pure managed codecs. JPEG, PNG, GIF, BMP, ICO, QOI, PNM and TIFF (baseline, Deflate/LZW/PackBits, 8/16/32-bit float, CMYK) encode and decode in the main package; WebP supports VP8L lossless encode/decode, VP8 lossy key-frame encoding and decoding with alpha, and VP8/VP8L animation; JPEG supports CMYK encode/decode. GIF, ICO, TIFF, WebP and APNG support multi-frame read/write. Metadata covers raw EXIF/XMP/IPTC/ICC blocks plus EXIF/IPTC/XMP common-tag models, orientation, DPI, PNG text chunks and JPEG comments. Optional nvJPEG JPEG decoding and OpenCL Gaussian blur are detected at runtime and fall back to the managed paths. TGA and Radiance HDR codecs, OpenEXR decoding and flat PSD/PSB read/write are also in the main package. On net10.0, JBIG2, HEIC/HEVC, JPEG 2000, AVIF and JPEG XL are covered by bundled MIT pure-managed codecs (AVIF/JPEG XL include encoding); older targets fall back to system libraries probed at runtime. PNG also supports true row-streaming encoding through `IImageStreamingEncoder`.
+The library ships the pixel model, the codec contract, pixel processing, drawing primitives and pure managed codecs. JPEG, PNG, GIF, BMP, ICO, QOI, PNM and TIFF (baseline, Deflate/LZW/PackBits, 8/16/32-bit float, CMYK) encode and decode in the main package; WebP supports VP8L lossless encode/decode, VP8 lossy key-frame encoding and decoding with alpha, and VP8/VP8L animation; JPEG supports CMYK encode/decode. GIF, ICO, TIFF, WebP and APNG support multi-frame read/write. Metadata covers raw EXIF/XMP/IPTC/ICC blocks plus EXIF/IPTC/XMP common-tag models, orientation, DPI, PNG text chunks and JPEG comments. Optional nvJPEG JPEG decoding and OpenCL Gaussian blur are detected at runtime and fall back to the managed paths. TGA and Radiance HDR codecs, OpenEXR decoding and flat PSD/PSB read/write are also in the main package. On net10.0, JBIG2, HEIC/HEVC, JPEG 2000, AVIF and JPEG XL are covered by bundled MIT pure-managed codecs (HEIC, AVIF and JPEG XL include encoding); older targets fall back to system libraries probed at runtime. PNG also supports true row-streaming encoding through `IImageStreamingEncoder`.
 
 ## Performance
 
@@ -133,7 +133,7 @@ Implemented today: canvas clearing and filling, Bresenham lines, rectangles, ant
 | --- | --- |
 | System.Drawing | `Bitmap` to `ImageFrame` bridge for Windows-only legacy code |
 | WinUI 3 | UI bitmap bridge through `SoftwareBitmap`; WPF and Avalonia bridges are out of scope |
-| JBIG2, JPEG 2000, HEIC | net10.0 pure-managed decode in the main package (Sdcb.SimdCodecs MIT packages); older targets fall back to system OpenJPEG/libheif |
+| JBIG2, JPEG 2000, HEIC | net10.0 pure-managed decode in the main package (Sdcb.SimdCodecs MIT packages); HEIC encoding uses PictureSharp.Heif; older targets fall back to system OpenJPEG/libheif |
 | AVIF, JPEG XL | net10.0 pure-managed encode and decode in the main package (PeachImage, MIT); older targets decode through system libheif/libjxl |
 | SkiaSharp | `SKBitmap` and `SKImage` bridges for existing Skia stacks |
 | Built-in codecs | JPEG, PNG, GIF, BMP, TIFF, WebP, PSD/PSB, TGA, HDR, EXR, ICO, QOI and PNM are in the main package; no native codec dependency |
