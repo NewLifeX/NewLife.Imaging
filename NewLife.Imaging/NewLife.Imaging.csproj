@@ -67,6 +67,7 @@
     <PackageReference Include="Sdcb.SimdCodecs.Jpeg2000" Version="2.1.0" />
     <PackageReference Include="Sdcb.SimdCodecs.Heif" Version="2.1.0" />
     <PackageReference Include="PeachImage" Version="0.8.1" />
+    <PackageReference Include="PictureSharp.Heif" Version="0.7.0" />
   </ItemGroup>
 
   <ItemGroup>

@@ -1,4 +1,6 @@
 #if NET10_0_OR_GREATER
+using PictureSharp;
+
 using Sdcb.SimdCodecs.Heif;
 using SdcbImageInfo = Sdcb.SimdCodecs.Abstractions.ImageInfo;
 using SdcbDecodedImage = Sdcb.SimdCodecs.Abstractions.IDecodedImage;
@@ -62,6 +64,10 @@ public sealed class HeifDecoder : ImageDecoder
     /// <returns>图像帧</returns>
     public override ImageFrame Decode(ReadOnlyMemory<Byte> data, ImageDecodeOptions options = null)
     {
+        // PictureSharp 保留 Alpha 与 Apple/ISO 增益图，优先使用；grid 等它解析不了的样本回退 Sdcb
+        if (TryPictureSharp(data, out var picture))
+            return ApplyOptions(picture, options ?? new ImageDecodeOptions());
+
         var target = options?.Format ?? PixelFormat.Rgba32;
         if (!SdcbManagedCodec.IsWide(target) &&
             SdcbManagedCodec.TryDecodeDirect(data, Name, ReadInfoCore, DecodeIntoCore, out var direct))
@@ -88,6 +94,32 @@ public sealed class HeifDecoder : ImageDecoder
     #endregion
 
     #region 辅助
+    private static Boolean TryPictureSharp(ReadOnlyMemory<Byte> data, out ImageFrame frame)
+    {
+        frame = null;
+        try
+        {
+            PictureSharpHeif.EnsureRegistered();
+            using var source = PictureSharp.Image.Load(data.Span, new PictureSharp.DecoderOptions
+            {
+                PreserveBitDepth = true,
+                ApplyExifOrientation = true,
+            });
+            if (source.Width <= 0 || source.Height <= 0) return false;
+
+            var format = source.PixelType == PictureSharp.PixelType.Rgba64 ? PixelFormat.Rgba64 : PixelFormat.Rgba32;
+            var result = new ImageFrame(source.Width, source.Height, format);
+            source.CopyPixelDataTo(result.GetPixelSpan(), format == PixelFormat.Rgba64 ? PictureSharp.PixelFormat.Rgba64 : PictureSharp.PixelFormat.Rgba32, 0);
+            frame = result;
+
+            return true;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
     private static Boolean DecodeCore(ReadOnlySpan<Byte> data, out SdcbDecodedImage image)
         => HeifImageDecoder.TryDecode(data, out image, Sdcb.SimdCodecs.Abstractions.DecodeOptions.Default, CancellationToken.None);
 

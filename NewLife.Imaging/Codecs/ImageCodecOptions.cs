@@ -347,6 +347,16 @@ public sealed class HdrEncodeOptions : ImageEncodeOptions
     public Boolean Rle { get; init; } = true;
 }
 
+/// <summary>HEIC 编码选项</summary>
+public sealed class HeicEncodeOptions : ImageEncodeOptions
+{
+    /// <summary>输出位深：0 自动（8/16 位源分别写 Main/Main 10），8 或 10</summary>
+    public Int32 BitDepth { get; init; }
+
+    /// <summary>Alpha 平面质量 0 到 100，默认跟随 <see cref="ImageEncodeOptions.Quality"/></summary>
+    public Int32? AlphaQuality { get; init; }
+}
+
 /// <summary>AVIF 编码选项</summary>
 public sealed class AvifEncodeOptions : ImageEncodeOptions
 {

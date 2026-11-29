@@ -90,6 +90,7 @@ public sealed class ImageCodecRegistry
             Add(new Jbig2Decoder());
             Add(new Jpeg2000Decoder());
             Add(new HeifDecoder());
+            Add(new HeicEncoder());
             Add(new JpegXlCodec());
             Add(new AvifCodec());
 #endif

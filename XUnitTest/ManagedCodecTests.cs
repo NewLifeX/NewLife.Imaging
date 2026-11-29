@@ -304,6 +304,89 @@ public class ManagedCodecTests
     }
 
     [Fact]
+    [DisplayName("纯托管 HEIC 编码可被本库解码")]
+    public void EncodesHeic()
+    {
+        var source = new ImageFrame(32, 24, PixelFormat.Rgba32);
+        for (var y = 0; y < source.Height; y++)
+        {
+            var row = source.GetRowSpan(y);
+            for (var x = 0; x < source.Width; x++)
+            {
+                var offset = x * 4;
+                row[offset] = (Byte)(x * 8);
+                row[offset + 1] = (Byte)(y * 10);
+                row[offset + 2] = (Byte)(x + y);
+                row[offset + 3] = 255;
+            }
+        }
+
+        var encoder = new HeicEncoder();
+        var buffer = new ArrayBufferWriter<Byte>();
+        encoder.Encode(source, buffer, new HeicEncodeOptions { Quality = 80 });
+
+        var decoded = new HeifDecoder().Decode(buffer.WrittenMemory);
+        Assert.Equal(source.Width, decoded.Width);
+        Assert.Equal(source.Height, decoded.Height);
+        AssertPixelsClose(source, decoded, 12);
+    }
+
+    [Fact]
+    [DisplayName("纯托管 HEIC 编码保留 Alpha")]
+    public void EncodesHeicAlpha()
+    {
+        var source = new ImageFrame(24, 16, PixelFormat.Rgba32);
+        for (var y = 0; y < source.Height; y++)
+        {
+            var row = source.GetRowSpan(y);
+            for (var x = 0; x < source.Width; x++)
+            {
+                var offset = x * 4;
+                row[offset] = 200;
+                row[offset + 1] = 100;
+                row[offset + 2] = 50;
+                row[offset + 3] = (Byte)(64 + x * 8);
+            }
+        }
+
+        var buffer = new ArrayBufferWriter<Byte>();
+        new HeicEncoder().Encode(source, buffer, new HeicEncodeOptions { Quality = 95, AlphaQuality = 100 });
+
+        var decoded = new HeifDecoder().Decode(buffer.WrittenMemory);
+        Assert.Equal(source.Width, decoded.Width);
+        Assert.Equal(source.Height, decoded.Height);
+        var expected = source.GetPixelSpan();
+        var actual = decoded.GetPixelSpan();
+        for (var i = 3; i < expected.Length; i += 4)
+            Assert.InRange(Math.Abs(expected[i] - actual[i]), 0, 8);
+    }
+
+    [Fact]
+    [DisplayName("纯托管 HEIC Main 10 编码保留高位深")]
+    public void EncodesHeicMain10()
+    {
+        var source = new ImageFrame(16, 12, PixelFormat.Rgba64);
+        var span = MemoryMarshal.Cast<Byte, UInt16>(source.GetPixelSpan());
+        for (var i = 0; i < span.Length; i += 4)
+        {
+            span[i] = (UInt16)((i / 4 % 16) * 4000);
+            span[i + 1] = (UInt16)((i / 64 % 12) * 5000);
+            span[i + 2] = 32768;
+            span[i + 3] = 65535;
+        }
+
+        var codec = new HeicEncoder();
+        var buffer = new ArrayBufferWriter<Byte>();
+        codec.Encode(source, buffer, new HeicEncodeOptions { Quality = 95, BitDepth = 10 });
+
+        var decoded = new HeifDecoder().Decode(buffer.WrittenMemory, new ImageDecodeOptions { Format = PixelFormat.Rgba64 });
+        Assert.Equal(PixelFormat.Rgba64, decoded.Format);
+        Assert.Equal(source.Width, decoded.Width);
+        Assert.Equal(source.Height, decoded.Height);
+        Assert.Contains(MemoryMarshal.Cast<Byte, UInt16>(decoded.GetPixelSpan()).ToArray(), v => v > 255 && v != 65535);
+    }
+
+    [Fact]
     [DisplayName("默认注册表优先使用纯托管解码器")]
     public void RegistryPrefersManagedDecoders()
     {
@@ -318,6 +401,7 @@ public class ManagedCodecTests
         Assert.IsType<HeifDecoder>(registry.FindDecoder(ReadFile("libheif-photo.heic")));
         Assert.IsType<JpegXlCodec>(registry.FindDecoder(ReadFile("libjxl-odd.jxl")));
         Assert.IsType<AvifCodec>(registry.FindDecoder(ReadFile("libheif-photo.avif")));
+        Assert.IsType<HeicEncoder>(registry.FindEncoderByFormat("heic"));
     }
 
     [Fact]
