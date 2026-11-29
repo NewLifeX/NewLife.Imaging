@@ -21,22 +21,22 @@ internal static class JpegDecoder
     private static readonly Byte[] _photoshopPrefix = Encoding.ASCII.GetBytes("Photoshop 3.0\0");
 
     /// <summary>解码 JPEG 数据</summary>
-    public static ImageFrame Decode(ReadOnlyMemory<Byte> data, IProgress<ImageProgress> progress = null) => Decode(data.Span, progress, null, false);
+    public static ImageFrame Decode(ReadOnlyMemory<Byte> data, IProgress<ImageProgress> progress = null) => Decode(data.Span, progress, null, false, 1);
 
     /// <summary>解码 JPEG 数据，可指定目标像素格式</summary>
-    public static ImageFrame Decode(ReadOnlyMemory<Byte> data, PixelFormat? target, IProgress<ImageProgress> progress = null) => Decode(data.Span, progress, target, false);
+    public static ImageFrame Decode(ReadOnlyMemory<Byte> data, PixelFormat? target, IProgress<ImageProgress> progress = null) => Decode(data.Span, progress, target, false, 1);
 
-    internal static ImageFrame Decode(ReadOnlyMemory<Byte> data, PixelFormat? target, IProgress<ImageProgress> progress, Boolean useGpu) => Decode(data.Span, progress, target, useGpu);
+    internal static ImageFrame Decode(ReadOnlyMemory<Byte> data, PixelFormat? target, IProgress<ImageProgress> progress, Boolean useGpu, Int32 scale = 1) => Decode(data.Span, progress, target, useGpu, scale);
 
-    private static ImageFrame Decode(ReadOnlySpan<Byte> data, IProgress<ImageProgress> progress, PixelFormat? target, Boolean useGpu)
+    private static ImageFrame Decode(ReadOnlySpan<Byte> data, IProgress<ImageProgress> progress, PixelFormat? target, Boolean useGpu, Int32 scale)
     {
         if (data.Length < 2 || data[0] != 0xFF || data[1] != 0xD8) throw new InvalidDataException("Not a JPEG file.");
 
 #if NET8_0_OR_GREATER
-        if (useGpu && NvJpegDecoder.TryDecode(data, target ?? PixelFormat.Rgba32, out var gpuFrame)) return gpuFrame;
+        if (useGpu && scale == 1 && NvJpegDecoder.TryDecode(data, target ?? PixelFormat.Rgba32, out var gpuFrame)) return gpuFrame;
 #endif
 
-        var state = new JpegState();
+        var state = new JpegState { Scale = scale is 1 or 2 or 4 or 8 ? scale : 1 };
         try
         {
             return DecodeCore(state, data, progress, target);
@@ -96,6 +96,7 @@ internal static class JpegDecoder
 
                 case 0xC3:
                     state.Lossless = true;
+                    state.Scale = 1;
                     ParseSof(state, payload, false);
                     break;
 
@@ -496,10 +497,12 @@ internal static class JpegDecoder
 
         foreach (var component in state.Components)
         {
-            component.PlaneWidth = (width * component.H + maxH - 1) / maxH;
-            component.PlaneHeight = (height * component.V + maxV - 1) / maxV;
-            component.BlocksWide = (component.PlaneWidth + 7) / 8;
-            component.BlocksHigh = (component.PlaneHeight + 7) / 8;
+            var fullWidth = (width * component.H + maxH - 1) / maxH;
+            var fullHeight = (height * component.V + maxV - 1) / maxV;
+            component.PlaneWidth = (fullWidth + state.Scale - 1) / state.Scale;
+            component.PlaneHeight = (fullHeight + state.Scale - 1) / state.Scale;
+            component.BlocksWide = (fullWidth + 7) / 8;
+            component.BlocksHigh = (fullHeight + 7) / 8;
             var planeSize = component.PlaneWidth * component.PlaneHeight;
             component.Plane = ArrayPool<Byte>.Shared.Rent(planeSize);
             component.PlanePooled = true;
@@ -938,7 +941,7 @@ internal static class JpegDecoder
                 {
                     var offset = (blockY * component.CoefficientsWide + blockX) * 64;
                     for (var i = 0; i < 64; i++) coefficients[i] = source[offset + i] * quant[i];
-                    JpegDct.Inverse(coefficients, component.Plane, component.PlaneWidth, component.PlaneHeight, blockX, blockY);
+                    JpegDct.InverseScaled(coefficients, component.Plane, component.PlaneWidth, component.PlaneHeight, blockX, blockY, state.Scale);
                 }
             }
         }
@@ -1034,13 +1037,13 @@ internal static class JpegDecoder
             for (var i = 0; i < 64; i++) coefficients[i] *= quantTable[i];
         }
 
-        JpegDct.Inverse(coefficients, component.Plane, component.PlaneWidth, component.PlaneHeight, blockX, blockY);
+        JpegDct.InverseScaled(coefficients, component.Plane, component.PlaneWidth, component.PlaneHeight, blockX, blockY, state.Scale);
     }
 
     private static ImageFrame CreateFrame(JpegState state, PixelFormat? targetFormat)
     {
-        var width = state.Width;
-        var height = state.Height;
+        var width = (state.Width + state.Scale - 1) / state.Scale;
+        var height = (state.Height + state.Scale - 1) / state.Scale;
 
         if (state.Components.Count == 1)
         {
@@ -1588,6 +1591,7 @@ internal static class JpegDecoder
         public Int32 RestartInterval;
         public Boolean Progressive;
         public Boolean Lossless;
+        public Int32 Scale = 1;
         public Int32 ScanSs;
         public Int32 ScanSe;
         public Int32 ScanAh;

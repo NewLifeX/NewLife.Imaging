@@ -47,7 +47,28 @@ public sealed class JpegCodec : ImageCodec
     /// <param name="data">JPEG 数据</param>
     /// <param name="options">解码选项</param>
     /// <returns>解码得到的图像帧</returns>
-    public override ImageFrame Decode(ReadOnlyMemory<Byte> data, ImageDecodeOptions options = null) => ApplyOptions(JpegDecoder.Decode(data, options?.Format, options?.Progress, options?.UseGpu == true), options);
+    public override ImageFrame Decode(ReadOnlyMemory<Byte> data, ImageDecodeOptions options = null)
+    {
+        var scale = options?.ScaleDenominator ?? 1;
+        var frame = JpegDecoder.Decode(data, options?.Format, options?.Progress, options?.UseGpu == true, scale);
+
+        // DCT 域缩放已经直接输出目标尺寸；只有确实按分母缩小时才跳过二次缩放
+        if (scale is 2 or 4 or 8 && options?.Region == null && TryReadInfo(data.Span, out var info) && frame.Width == (info.Width + scale - 1) / scale && frame.Height == (info.Height + scale - 1) / scale)
+            return ApplyOptions(frame, CopyWithoutScale(options));
+
+        return ApplyOptions(frame, options);
+    }
+
+    private static ImageDecodeOptions CopyWithoutScale(ImageDecodeOptions options) => new()
+    {
+        Format = options.Format,
+        MaxPixels = options.MaxPixels,
+        MaxFrames = options.MaxFrames,
+        ApplyOrientation = options.ApplyOrientation,
+        Pool = options.Pool,
+        Progress = options.Progress,
+        UseGpu = options.UseGpu,
+    };
 
     /// <summary>读取 JPEG 文件头信息</summary>
     /// <param name="data">JPEG 数据</param>

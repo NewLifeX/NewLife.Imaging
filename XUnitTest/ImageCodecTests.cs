@@ -27,6 +27,21 @@ public class ImageCodecTests
     }
 
     [Fact]
+    [DisplayName("JPEG DCT 域缩放按分母输出目标尺寸")]
+    public void JpegDctScaleOutputsReducedSize()
+    {
+        var codec = new JpegCodec();
+        var data = codec.Encode(CreateGradient(32, 32), 90);
+
+        foreach (var scale in new[] { 2, 4, 8 })
+        {
+            var frame = codec.Decode(data, new ImageDecodeOptions { ScaleDenominator = scale });
+            Assert.Equal(32 / scale, frame.Width);
+            Assert.Equal(32 / scale, frame.Height);
+        }
+    }
+
+    [Fact]
     [DisplayName("PNG 索引调色板支持抖动")]
     public void PngIndexedDitherRoundTrips()
     {

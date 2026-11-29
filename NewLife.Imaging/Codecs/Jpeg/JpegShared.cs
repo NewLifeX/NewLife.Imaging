@@ -458,6 +458,72 @@ internal sealed class JpegHuffmanEncoder
 /// <summary>JPEG 8x8 DCT</summary>
 internal static class JpegDct
 {
+    private static readonly Double[] _basis2 = BuildBasis(2);
+    private static readonly Double[] _basis4 = BuildBasis(4);
+    private static readonly Double[] _cosine = [1 / Math.Sqrt(2), 1, 1, 1, 1, 1, 1, 1];
+
+    private static Double[] BuildBasis(Int32 size)
+    {
+        var basis = new Double[size * size];
+        for (var x = 0; x < size; x++)
+        {
+            for (var u = 0; u < size; u++)
+                basis[x * size + u] = Math.Cos((2 * x + 1) * u * Math.PI / (2 * size));
+        }
+
+        return basis;
+    }
+
+    /// <summary>按 1/2、1/4、1/8 的分辨率做 DCT 域反变换</summary>
+    public static void InverseScaled(ReadOnlySpan<Int32> coefficients, Byte[] plane, Int32 planeWidth, Int32 planeHeight, Int32 blockX, Int32 blockY, Int32 scale)
+    {
+        if (scale <= 1)
+        {
+            Inverse(coefficients, plane, planeWidth, planeHeight, blockX, blockY);
+            return;
+        }
+
+        var size = 8 / scale;
+        if (size == 1)
+        {
+            var originX = blockX;
+            var originY = blockY;
+            if (originX >= planeWidth || originY >= planeHeight) return;
+
+            var value = (coefficients[0] + 4) / 8 + 128;
+            plane[originY * planeWidth + originX] = (Byte)(value < 0 ? 0 : value > 255 ? 255 : value);
+            return;
+        }
+
+        var basis = size == 2 ? _basis2 : _basis4;
+        var left = blockX * size;
+        var top = blockY * size;
+        if (left >= planeWidth || top >= planeHeight) return;
+
+        var maxX = Math.Min(size, planeWidth - left);
+        var maxY = Math.Min(size, planeHeight - top);
+        for (var y = 0; y < maxY; y++)
+        {
+            var row = (top + y) * planeWidth;
+            for (var x = 0; x < maxX; x++)
+            {
+                var sum = 0.0;
+                for (var v = 0; v < size; v++)
+                {
+                    var bv = basis[y * size + v] * _cosine[v];
+                    for (var u = 0; u < size; u++)
+                    {
+                        var coefficient = coefficients[v * 8 + u];
+                        if (coefficient != 0) sum += coefficient * bv * basis[x * size + u] * _cosine[u];
+                    }
+                }
+
+                var value = (Int32)Math.Round(sum * 0.25 + 128);
+                plane[row + left + x] = (Byte)(value < 0 ? 0 : value > 255 ? 255 : value);
+            }
+        }
+    }
+
     /// <summary>正向 DCT，结果写入自然顺序的系数数组</summary>
     /// <remarks>采用 jpeg-6b jfdctint 的 13 位定点 AAN 算法，输出为真实 DCT 系数的 8 倍，量化时需按 8 倍步长处理。</remarks>
 #if NET8_0_OR_GREATER
