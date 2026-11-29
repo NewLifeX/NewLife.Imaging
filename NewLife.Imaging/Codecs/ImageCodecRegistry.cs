@@ -79,6 +79,7 @@ public sealed class ImageCodecRegistry
             Add(new PnmCodec());
             Add(new TgaCodec());
             Add(new HdrCodec());
+            Add(new ExrCodec());
         }
     }
 
