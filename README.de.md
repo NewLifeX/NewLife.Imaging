@@ -200,6 +200,7 @@ NewLife ist ein geschichtetes Ökosystem unabhängig versionierter Open-Source-P
 | --- | --- |
 | [Anforderungen](Doc/需求文档.md) | Vision, Kernziele und Modulaufteilung |
 | [Funktionsliste](Doc/模块清单.md) | Status von Implementierung, Tests und Dokumentation |
+| [Formatunterstützungsmatrix](Doc/格式支持矩阵.md) | Kodierung/Dekodierung pro Format, verwaltete/System/GPU-Pfade und Plattformvoraussetzungen |
 | [Architektur](Doc/架构设计.md) | Struktur, Grenzen und zentrale Designentscheidungen |
 | [Kompatibilitätstests](Doc/功能与兼容性测试.md) | Matrix mit sieben Rechnern, Zertifizierung, Wettbewerbsvergleich und GPU-Erkennung |
 | [Leistung](Doc/性能测试.md) | Benchmark-Methode und Optimierungsprotokoll je Runde |

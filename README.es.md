@@ -200,6 +200,7 @@ NewLife es un ecosistema por capas de proyectos de código abierto con versionad
 | --- | --- |
 | [Requisitos](Doc/需求文档.md) | Visión, objetivos principales y desglose de módulos |
 | [Lista de funciones](Doc/模块清单.md) | Estado de implementación, pruebas y documentación |
+| [Matriz de soporte de formatos](Doc/格式支持矩阵.md) | Codificación/decodificación por formato, rutas administradas/sistema/GPU y requisitos de plataforma |
 | [Arquitectura](Doc/架构设计.md) | Estructura, límites y decisiones clave de diseño |
 | [Pruebas de compatibilidad](Doc/功能与兼容性测试.md) | Matriz de siete equipos, certificación, comparación con competidores y detección de GPU |
 | [Rendimiento](Doc/性能测试.md) | Método de referencia y registro de optimización por ronda |

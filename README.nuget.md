@@ -209,6 +209,7 @@ NewLife is a layered ecosystem of independently versioned open-source projects. 
 | --- | --- |
 | [Requirements](https://github.com/NewLifeX/NewLife.Imaging/blob/master/Doc/需求文档.md) | Vision, core goals and module breakdown |
 | [Feature List](https://github.com/NewLifeX/NewLife.Imaging/blob/master/Doc/模块清单.md) | Implementation, test and documentation status |
+| [Format Support Matrix](https://github.com/NewLifeX/NewLife.Imaging/blob/master/Doc/格式支持矩阵.md) | Per-format encode/decode, managed/system/GPU paths and platform prerequisites |
 | [Architecture](https://github.com/NewLifeX/NewLife.Imaging/blob/master/Doc/架构设计.md) | Structure, boundaries and key design decisions |
 | [Compatibility Testing](https://github.com/NewLifeX/NewLife.Imaging/blob/master/Doc/功能与兼容性测试.md) | Seven-machine matrix, certification, competitor cross-checks and GPU probing |
 | [Performance](https://github.com/NewLifeX/NewLife.Imaging/blob/master/Doc/性能测试.md) | Benchmark method and per-round optimization log |
