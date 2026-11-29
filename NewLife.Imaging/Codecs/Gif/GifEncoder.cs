@@ -52,13 +52,14 @@ internal static class GifEncoder
     /// <param name="interlaced">是否输出隔行帧</param>
     /// <param name="maxColors">调色板颜色上限</param>
     /// <param name="dither">是否启用误差扩散抖动</param>
-    public static void EncodeAnimation(IReadOnlyList<ImageFrame> frames, IReadOnlyList<Int32> delays, Int32 loopCount, IBufferWriter<Byte> writer, Boolean interlaced = false, Int32 maxColors = 256, Boolean dither = false)
+    public static void EncodeAnimation(IReadOnlyList<ImageFrame> frames, IReadOnlyList<Int32> delays, Int32 loopCount, IBufferWriter<Byte> writer, Boolean interlaced = false, Int32 maxColors = 256, Boolean dither = false, IReadOnlyList<GifDisposalMethod>? disposals = null)
     {
         if (frames == null) throw new ArgumentNullException(nameof(frames));
         if (delays == null) throw new ArgumentNullException(nameof(delays));
         if (writer == null) throw new ArgumentNullException(nameof(writer));
         if (frames.Count == 0) throw new ArgumentException("At least one frame is required", nameof(frames));
         if (delays.Count != frames.Count) throw new ArgumentException("Delays must match frames", nameof(delays));
+        if (disposals != null && disposals.Count != frames.Count) throw new ArgumentException("Disposals must match frames", nameof(disposals));
         if (loopCount < 0) throw new ArgumentOutOfRangeException(nameof(loopCount), loopCount, "Loop count must not be negative");
 
         var width = frames[0].Width;
@@ -85,7 +86,7 @@ internal static class GifEncoder
             {
                 var frame = dither ? ImageProcessor.Quantize(frames[i], maxColors, true) : frames[i];
                 var (palette, colorCount) = Quantize(frame, row, indices, pixelCount, maxColors);
-                WriteControlExtension(writer, Math.Max(0, delays[i] / 10));
+                WriteControlExtension(writer, Math.Max(0, delays[i] / 10), disposals?[i] ?? GifDisposalMethod.Keep);
                 WriteFrameWithPalette(writer, new ReadOnlySpan<Byte>(indices, 0, pixelCount), width, height, colorCount, palette, interlaced);
             }
         }
@@ -657,13 +658,13 @@ internal static class GifEncoder
     }
 
     /// <summary>写入图形控制扩展（处置方式 1，无透明色）</summary>
-    private static void WriteControlExtension(IBufferWriter<Byte> writer, Int32 delay)
+    private static void WriteControlExtension(IBufferWriter<Byte> writer, Int32 delay, GifDisposalMethod disposal)
     {
         var span = writer.GetSpan(8);
         span[0] = 0x21;
         span[1] = 0xF9;
         span[2] = 4;
-        span[3] = 0x04;     // 处置方式 1：保留当前帧
+        span[3] = (Byte)((Int32)disposal << 2);
         span[4] = (Byte)(delay & 0xFF);
         span[5] = (Byte)((delay >> 8) & 0xFF);
         span[6] = 0;        // 透明色索引

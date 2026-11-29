@@ -86,6 +86,33 @@ public class GifAnimationTests
     }
 
     [Fact]
+    [DisplayName("GIF 逐帧处置方式写入控制扩展")]
+    public void FrameWriterWritesDisposal()
+    {
+        var codec = new GifCodec();
+        var buffer = new System.Buffers.ArrayBufferWriter<Byte>();
+        using (var writer = codec.CreateWriter(buffer, new GifEncodeOptions { LoopCount = 0 }))
+        {
+            writer.BeginFrame(4, 4, PixelFormat.Rgb24, new ImageFrameEncodeOptions { Disposal = GifDisposalMethod.Background });
+            writer.WriteRows(TestImages.CreateSolid(4, 4, PixelFormat.Rgb24, 1, 2, 3).GetPixelSpan(), 4);
+            writer.CommitFrame();
+            writer.BeginFrame(4, 4, PixelFormat.Rgb24, new ImageFrameEncodeOptions { Disposal = GifDisposalMethod.Keep });
+            writer.WriteRows(TestImages.CreateSolid(4, 4, PixelFormat.Rgb24, 4, 5, 6).GetPixelSpan(), 4);
+            writer.CommitFrame();
+            writer.Commit();
+        }
+
+        var data = buffer.WrittenSpan.ToArray();
+        var index = data.AsSpan().IndexOf(new Byte[] { 0x21, 0xF9, 0x04 });
+        Assert.True(index >= 0);
+        Assert.Equal(0x08, data[index + 3]);
+        var next = data.AsSpan(index + 8).IndexOf(new Byte[] { 0x21, 0xF9, 0x04 });
+        Assert.True(next >= 0);
+        index += 8 + next;
+        Assert.Equal(0x04, data[index + 3]);
+    }
+
+    [Fact]
     [DisplayName("EncodeAnimation_以NETSCAPE标识开头")]
     public void EncodeAnimation_ContainsNetscapeLoop()
     {

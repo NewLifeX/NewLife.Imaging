@@ -152,9 +152,11 @@ public sealed partial class GifCodec : IImageFrameDecoder, IImageFrameEncoder
         private readonly ImageEncodeOptions _options;
         private readonly List<ImageFrame> _frames = [];
         private readonly List<Int32> _delays = [];
+        private readonly List<GifDisposalMethod> _disposals = [];
         private ImageFrame _current;
         private Int32 _row;
         private Int32 _delay;
+        private GifDisposalMethod _disposal;
         private Boolean _committed;
 
         public GifFrameWriter(GifCodec codec, IBufferWriter<Byte> writer, ImageEncodeOptions options)
@@ -176,6 +178,7 @@ public sealed partial class GifCodec : IImageFrameDecoder, IImageFrameEncoder
             _current = new ImageFrame(width, height, format);
             _row = 0;
             _delay = options?.Duration is { } duration ? (Int32)Math.Max(0, duration.TotalMilliseconds) : 100;
+            _disposal = options?.Disposal ?? GifDisposalMethod.Keep;
         }
 
         public void WriteRows(ReadOnlySpan<Byte> rows, Int32 rowCount, Int32 stride = 0)
@@ -204,6 +207,7 @@ public sealed partial class GifCodec : IImageFrameDecoder, IImageFrameEncoder
 
             _frames.Add(_current);
             _delays.Add(_delay);
+            _disposals.Add(_disposal);
             _current = null;
             _row = 0;
         }
@@ -216,7 +220,7 @@ public sealed partial class GifCodec : IImageFrameDecoder, IImageFrameEncoder
 
             var loopCount = _options is GifEncodeOptions gif ? gif.LoopCount : 0;
             var maxColors = GetMaxColors(_options);
-            GifEncoder.EncodeAnimation(_frames, _delays, loopCount, _writer, _options is GifEncodeOptions animated && animated.Interlaced, maxColors, _options is GifEncodeOptions { Dither: true });
+            GifEncoder.EncodeAnimation(_frames, _delays, loopCount, _writer, _options is GifEncodeOptions animated && animated.Interlaced, maxColors, _options is GifEncodeOptions { Dither: true }, _disposals);
             _committed = true;
         }
 
@@ -224,6 +228,7 @@ public sealed partial class GifCodec : IImageFrameDecoder, IImageFrameEncoder
         {
             _frames.Clear();
             _delays.Clear();
+            _disposals.Clear();
             _current = null;
         }
     }
