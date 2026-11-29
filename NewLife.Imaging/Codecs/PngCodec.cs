@@ -8,7 +8,7 @@ namespace NewLife.Imaging.Codecs;
 /// <summary>PNG 编解码器</summary>
 /// <remarks>
 /// 纯托管实现：解码支持 1/2/4/8/16 位、灰度/RGB/调色板/Alpha、tRNS 与 Adam7；
-/// 编码输出 8 位灰度、真彩色或带 Alpha 的非隔行 PNG，逐行选择最优滤波；APNG 支持多帧读写。
+/// 编码输出 8/16 位灰度、真彩色或带 Alpha PNG（可选 Adam7 隔行）与 1/2/4/8 位索引 PNG，逐行选择最优滤波；APNG 支持多帧读写。
 /// </remarks>
 public sealed partial class PngCodec : ImageCodec, IImageFrameDecoder, IImageFrameEncoder
 {

@@ -6,8 +6,8 @@ namespace NewLife.Imaging.Codecs;
 
 /// <summary>WebP 编解码器</summary>
 /// <remarks>
-/// 纯托管 VP8L 无损编码与解码；编码使用 Literal 模式，解码支持标准 VP8L 变换、LZ77、颜色缓存与多组 Huffman。
-/// 同时支持 VP8 有损关键帧解码（帧内预测、WHT/DCT、环路滤波），动画支持 VP8X/ANIM/ANMF 容器与 VP8/VP8L 帧。
+/// 纯托管 VP8L 无损编解码：编码含 Subtract-Green、预测变换、LZ77 与二维距离码，解码支持标准 VP8L 变换、LZ77、颜色缓存与多组 Huffman。
+/// 同时支持 VP8 有损关键帧解码（帧内预测、WHT/DCT、环路滤波）、有损关键帧编码（16×16 DC 预测、4:2:0、默认系数概率表、不做环路滤波）、ALPH Alpha 与 VP8X/ANIM/ANMF 动画容器。
 /// </remarks>
 public sealed partial class WebPCodec : ImageCodec, IImageFrameDecoder, IImageFrameEncoder
 {

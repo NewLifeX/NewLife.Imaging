@@ -5,8 +5,8 @@ namespace NewLife.Imaging.Codecs;
 
 /// <summary>BMP 编解码器</summary>
 /// <remarks>
-/// 纯托管实现：解码支持 1/4/8/16/24/32 位、BI_RGB/BI_BITFIELDS 与 RLE4/RLE8；
-/// 编码输出 24 位未压缩 BMP（BI_RGB），像素行按 4 字节对齐且自底向上存放。
+/// 纯托管实现：解码支持 1/2/4/8/16/24/32 位、BI_RGB/BI_BITFIELDS/BI_ALPHABITFIELDS 与 RLE4/RLE8；
+/// 编码输出 24 位未压缩 BMP（BI_RGB）或 32 位带 Alpha BMP，像素行按 4 字节对齐且自底向上存放。
 /// </remarks>
 public sealed class BmpCodec : ImageCodec
 {

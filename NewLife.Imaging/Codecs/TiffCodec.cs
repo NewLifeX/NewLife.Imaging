@@ -6,8 +6,8 @@ namespace NewLife.Imaging.Codecs;
 
 /// <summary>TIFF 编解码器</summary>
 /// <remarks>
-/// 纯托管实现：编码输出小端、单条带的基线 TIFF，支持 8/16 位灰度与 RGB，可选 Deflate 压缩；
-/// 解码支持未压缩/Deflate/LZW/PackBits、8/16 位灰度/RGB/RGBA/调色板与多页 IFD。浮点与 CMYK 尚未实现。
+/// 纯托管实现：编码输出小端、单条带的基线 TIFF，支持 8/16 位灰度与 RGB、8 位 CMYK、32 位浮点灰度/RGB，可选无压缩或 Deflate/LZW/PackBits，支持多页；
+/// 解码支持无压缩/Deflate/LZW/PackBits、8/16 位灰度/RGB/RGBA/调色板、32 位浮点灰度/RGB、8 位 CMYK 与多页 IFD。
 /// </remarks>
 public sealed partial class TiffCodec : ImageCodec
 {

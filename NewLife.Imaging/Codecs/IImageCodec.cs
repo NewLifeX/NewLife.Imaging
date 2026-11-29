@@ -123,6 +123,7 @@ public interface IImageEncoder : IImageCodecInfo
     /// <param name="stream">目标流</param>
     /// <param name="options">编码选项</param>
     /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>异步任务</returns>
     Task EncodeAsync(ImageFrame frame, Stream stream, ImageEncodeOptions options = null, CancellationToken cancellationToken = default);
 }
 
@@ -159,6 +160,7 @@ public interface IImageFrameEncoder : IImageEncoder
     /// <param name="stream">目标流</param>
     /// <param name="options">编码选项</param>
     /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>异步任务</returns>
     Task EncodeFramesAsync(IReadOnlyList<ImageFrame> frames, Stream stream, ImageEncodeOptions options = null, CancellationToken cancellationToken = default);
 }
 

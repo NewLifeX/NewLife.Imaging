@@ -5,7 +5,7 @@ using NewLife.Imaging.Codecs.Ico;
 namespace NewLife.Imaging.Codecs;
 
 /// <summary>ICO/CUR 编解码器</summary>
-/// <remarks>解码选择面积最大的图像，支持 PNG 与 DIB 条目；编码输出单个 PNG 条目。</remarks>
+/// <remarks>解码选择面积最大的条目，支持 PNG 与 DIB 并应用 AND 透明掩码；编码输出 PNG 条目，多尺寸写入器最多 256 个，不做 CUR 编码。</remarks>
 public sealed partial class IcoCodec : ImageCodec
 {
     #region 属性
