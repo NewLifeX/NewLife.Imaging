@@ -347,6 +347,29 @@ public sealed class HdrEncodeOptions : ImageEncodeOptions
     public Boolean Rle { get; init; } = true;
 }
 
+/// <summary>AVIF 编码选项</summary>
+public sealed class AvifEncodeOptions : ImageEncodeOptions
+{
+    /// <summary>是否使用数学无损编码，默认 false</summary>
+    public Boolean Lossless { get; init; }
+
+    /// <summary>编码努力程度，0 到 9，默认 6；越高越慢、体积越小</summary>
+    public Int32 Effort { get; init; } = 6;
+
+    /// <summary>输出位深，8/10/12，0 表示按源图自动选择</summary>
+    public Int32 BitDepth { get; init; }
+}
+
+/// <summary>JPEG XL 编码选项</summary>
+public sealed class JxlEncodeOptions : ImageEncodeOptions
+{
+    /// <summary>是否使用数学无损编码，默认 false（VarDCT 有损）</summary>
+    public Boolean Lossless { get; init; }
+
+    /// <summary>编码努力程度，1 到 9，默认 7；越高越慢、体积越小</summary>
+    public Int32 Effort { get; init; } = 7;
+}
+
 /// <summary>JPEG 编码选项</summary>
 public sealed class JpegEncodeOptions : ImageEncodeOptions
 {

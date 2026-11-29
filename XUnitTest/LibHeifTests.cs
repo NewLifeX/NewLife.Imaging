@@ -15,14 +15,15 @@ namespace XUnitTest;
 public class LibHeifTests
 {
     [Fact]
-    [DisplayName("主包探测到系统 libheif 时自动注册解码器")]
+    [DisplayName("主包默认注册 HEIC 解码器")]
     public void CoreCodecIsRegisteredWhenAvailable()
     {
-        if (!LibHeifCodec.IsAvailable) return;
+        var registry = new ImageCodecRegistry(registerDefaults: true);
 
-        var decoder = ImageCodecs.FindDecoder("heic");
+        var decoder = registry.FindDecoder("heic");
         Assert.NotNull(decoder);
-        Assert.IsAssignableFrom<LibHeifCodec>(decoder);
+        Assert.True(decoder is HeifDecoder || decoder is LibHeifCodec);
+        if (LibHeifCodec.IsAvailable) Assert.Contains(registry.Decoders, d => d is LibHeifCodec);
     }
     [Fact]
     [DisplayName("识别 HEIC 与 AVIF 品牌")]

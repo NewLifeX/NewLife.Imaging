@@ -61,6 +61,14 @@
     <PackageReference Include="NewLife.Core" Version="12.0.2026.1024" />
   </ItemGroup>
 
+  <!-- .NET 10 纯托管重型解码器：JBIG2 / JPEG 2000 / HEIF；旧目标框架继续由系统原生库承接 -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0' Or '$(TargetFramework)' == 'net10.0-windows10.0.19041.0'">
+    <PackageReference Include="Sdcb.SimdCodecs.Jbig2" Version="2.1.0" />
+    <PackageReference Include="Sdcb.SimdCodecs.Jpeg2000" Version="2.1.0" />
+    <PackageReference Include="Sdcb.SimdCodecs.Heif" Version="2.1.0" />
+    <PackageReference Include="PeachImage" Version="0.8.1" />
+  </ItemGroup>
+
   <ItemGroup>
     <Content Include="..\Doc\leaf.png" Link="leaf.png" PackagePath="\" />
   </ItemGroup>

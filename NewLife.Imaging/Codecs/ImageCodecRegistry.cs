@@ -85,6 +85,15 @@ public sealed class ImageCodecRegistry
             Add(new ExrCodec());
             Add(new PsdCodec());
 
+#if NET10_0_OR_GREATER
+            // 纯托管重型解码器优先：没有原生库也能解 JBIG2、JPEG 2000、HEIC，并保持跨平台结果一致
+            Add(new Jbig2Decoder());
+            Add(new Jpeg2000Decoder());
+            Add(new HeifDecoder());
+            Add(new JpegXlCodec());
+            Add(new AvifCodec());
+#endif
+
 #if NETCOREAPP3_0_OR_GREATER
             // 系统 libheif 是 HEIC/AVIF 唯一可用的纯系统路径，探测到就先注册，优先于 WIC（WIC 需要额外装图像扩展）
             if (LibHeifCodec.IsAvailable) Add(new LibHeifCodec(), 0);

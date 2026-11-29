@@ -43,6 +43,10 @@
     <!-- JPEG XL 与 JPEG 2000 样本：由 cjxl / opj_compress 生成 -->
     <None Include="..\Tools\TestMatrix\Assets\libjxl-*.*" Link="Assets\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\Tools\TestMatrix\Assets\openjpeg-*.*" Link="Assets\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <!-- JBIG2 样本：Sdcb.SimdCodecs 公开 CC0 文本页（text-page.jb2） -->
+    <None Include="..\Tools\TestMatrix\Assets\text-page.jb2" Link="Assets\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <!-- HEIC Main10 与 PQ 样本：Sdcb.SimdCodecs CC0 HEIF 测试图 -->
+    <None Include="..\Tools\TestMatrix\Assets\sdcb-heif-*.*" Link="Assets\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>
