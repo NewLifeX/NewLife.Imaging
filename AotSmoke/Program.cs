@@ -4,6 +4,7 @@ using NewLife.Imaging.Drawing;
 using NewLife.Imaging.Fonts;
 using NewLife.Imaging.Native;
 using NewLife.Imaging.Processing;
+using NewLife.Imaging.Rendering;
 
 // AOT 冒烟：覆盖全部内置编解码、处理、绘制与内存来源。
 // 所有路径都必须无反射、无动态代码，NativeAOT 发布后才能正常运行。
@@ -73,6 +74,53 @@ Check("Drawing", () =>
     canvas.DrawText("A1", 2, 14, ImageColor.White, 1);
     if (canvas.GetPixel(4, 4).R < 200) throw new InvalidOperationException("fill");
     if (canvas.GetPixel(0, 0).G < 200) throw new InvalidOperationException("line");
+});
+
+Check("Rendering", () =>
+{
+    var target = ImageFrame.Create(32, 24, PixelFormat.Rgba32);
+    var canvas = new RenderCanvas(target);
+    canvas.Clear(ImageColor.White);
+
+    canvas.Save();
+    canvas.Translate(4, 4);
+    canvas.ClipRect(new ImageRectF(0, 0, 20, 12));
+    var path = new ImagePath();
+    path.AddEllipse(8, 6, 6, 4);
+    canvas.DrawPath(path, new RenderPaint
+    {
+        Shader = new LinearGradientShader(
+            new ImagePointF(0, 0),
+            new ImagePointF(20, 0),
+            [new(0, ImageColor.Red), new(1, ImageColor.Blue)]),
+        Style = RenderPaintStyle.FillAndStroke,
+        StrokeWidth = 1.5f,
+        StrokeJoin = RenderLineJoin.Round,
+        BlendMode = RenderBlendMode.SourceOver,
+    });
+    canvas.Restore();
+
+    canvas.DrawLine(0, 23, 31, 23, new RenderPaint
+    {
+        Color = ImageColor.Black,
+        Style = RenderPaintStyle.Stroke,
+        StrokeWidth = 1,
+        StrokeCap = RenderLineCap.Round,
+    });
+    canvas.FillRect(2, 2, 8, 6, new RenderPaint
+    {
+        Color = ImageColor.FromArgb(128, 0, 255, 0),
+        BlendMode = RenderBlendMode.Multiply,
+    });
+
+    if (canvas.Target.Format != PixelFormat.Rgba32 || target.Width != 32) throw new InvalidOperationException("canvas");
+
+    using var stream = new MemoryStream();
+    using (var writer = new GifRenderWriter(stream, 32, 24))
+    {
+        writer.AddFrame(target, 50);
+    }
+    if (stream.Length == 0) throw new InvalidOperationException("animation");
 });
 
 Check("Memory", () =>
