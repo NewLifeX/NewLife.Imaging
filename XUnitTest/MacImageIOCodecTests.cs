@@ -1,9 +1,11 @@
 using System;
 using System.ComponentModel;
+using System.IO;
 using System.Text;
 
 using NewLife.Imaging;
 using NewLife.Imaging.Codecs;
+using NewLife.Imaging.Processing;
 
 using Xunit;
 
@@ -59,6 +61,120 @@ public class MacImageIOCodecTests
 
         Assert.False(new MacImageIOCodec().TryReadInfo(IsoBmff("heic"), out _));
     }
+
+    [Fact]
+    [DisplayName("macOS 真机解码系统格式")]
+    public void DecodesSystemFormatsOnMacOS()
+    {
+        if (!OperatingSystem.IsMacOS()) return;
+
+        Assert.True(MacImageIOCodec.IsAvailable);
+
+        var codec = new MacImageIOCodec();
+        var cases = new List<(String File, String Format)>
+        {
+            ("imagesharp-photo.png", "PNG"),
+            ("imagesharp-photo.jpg", "JPEG"),
+        };
+#if NET10_0_OR_GREATER
+        cases.Add(("libheif-photo.heic", "HEIC"));
+        cases.Add(("libheif-photo.avif", "AVIF"));
+#endif
+
+        foreach (var (file, format) in cases)
+        {
+            var data = ReadFile(file);
+            Assert.True(codec.TryReadInfo(data, out var info), file);
+            Assert.Equal(format, info.Format);
+            Assert.True(info.Width > 0, file);
+            Assert.True(info.Height > 0, file);
+
+            var frame = codec.Decode(data);
+            Assert.Equal(PixelFormat.Rgba32, frame.Format);
+            Assert.Equal(info.Width, frame.Width);
+            Assert.Equal(info.Height, frame.Height);
+            Assert.Equal(frame.Stride * frame.Height, frame.Data.Length);
+
+            Assert.True(HasColorVariation(frame), $"{file} decoded to a uniform image");
+
+            var managed = DecodeManaged(data, format);
+            if (managed == null) continue;
+
+            var expected = ImageProcessor.Convert(managed, PixelFormat.Rgba32);
+            Assert.Equal(expected.Width, frame.Width);
+            Assert.Equal(expected.Height, frame.Height);
+            var tolerance = format is "HEIC" or "AVIF" ? 32 : 8;
+            Assert.InRange(MeanAbsDiff(expected, frame), 0, tolerance);
+        }
+    }
+
+    [Fact]
+    [DisplayName("macOS 真机解码保留直通 Alpha")]
+    public void PreservesStraightAlphaOnMacOS()
+    {
+        if (!OperatingSystem.IsMacOS()) return;
+
+        var frame = new MacImageIOCodec().Decode(ReadFile("imagesharp-alpha.png"));
+        var pixels = frame.GetPixelSpan();
+        var hasSemiTransparent = false;
+        for (var i = 3; i < pixels.Length; i += 4)
+        {
+            if (pixels[i] is > 0 and < 255)
+            {
+                hasSemiTransparent = true;
+                break;
+            }
+        }
+
+        Assert.True(hasSemiTransparent, "Alpha sample should contain semi-transparent pixels");
+    }
+
+    private static ImageFrame DecodeManaged(Byte[] data, String format) => format switch
+    {
+        "PNG" => new PngCodec().Decode(data),
+        "JPEG" => new JpegCodec().Decode(data),
+        "HEIC" or "AVIF" => DecodeWithLibHeif(data),
+        _ => throw new NotSupportedException(format),
+    };
+
+    private static ImageFrame DecodeWithLibHeif(Byte[] data)
+    {
+        if (!LibHeifCodec.IsAvailable) return null;
+
+        try
+        {
+            return new LibHeifCodec().Decode(data);
+        }
+        catch (InvalidDataException)
+        {
+            return null;
+        }
+    }
+
+    private static Double MeanAbsDiff(ImageFrame expected, ImageFrame actual)
+    {
+        var left = expected.GetPixelSpan();
+        var right = actual.GetPixelSpan();
+        Assert.Equal(left.Length, right.Length);
+
+        Int64 sum = 0;
+        for (var i = 0; i < left.Length; i++) sum += Math.Abs(left[i] - right[i]);
+        return (Double)sum / left.Length;
+    }
+
+    private static Boolean HasColorVariation(ImageFrame frame)
+    {
+        var pixels = frame.GetPixelSpan();
+        for (var i = 4; i < pixels.Length; i += 4)
+        {
+            if (pixels[i] != pixels[0] || pixels[i + 1] != pixels[1] || pixels[i + 2] != pixels[2])
+                return true;
+        }
+
+        return false;
+    }
+
+    private static Byte[] ReadFile(String name) => File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Assets", name));
 
     private static Byte[] IsoBmff(String brand)
     {
