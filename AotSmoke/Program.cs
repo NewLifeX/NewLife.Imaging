@@ -35,6 +35,14 @@ Check("PNM", () => RoundTrip(new PnmCodec(), frame, true));
 Check("HEIC", () => RoundTripPair(new HeicEncoder(), new HeifDecoder(), frame, false));
 Check("AVIF", () => RoundTrip(new AvifCodec(), frame, false));
 Check("JPEG XL", () => RoundTrip(new JpegXlCodec(), frame, true, new JxlEncodeOptions { Lossless = true, Effort = 1 }));
+Check("JPEG XL 动画", () =>
+{
+    var data = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Assets", "libjxl-cropped-traffic-light.jxl"));
+    using var reader = new JpegXlCodec().OpenFrames(data);
+    if (reader.FrameCount != 4) throw new InvalidOperationException("JXL frame count");
+    var decoded = reader.DecodeFrame(2);
+    if (decoded.Width != 50 || decoded.Height != 80) throw new InvalidOperationException("JXL animation size");
+});
 Check("JBIG2", () =>
 {
     var data = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Assets", "text-page.jb2"));

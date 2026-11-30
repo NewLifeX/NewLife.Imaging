@@ -12,7 +12,7 @@ namespace NewLife.Imaging.Codecs;
 /// 8/16 位与浮点样本、动画合成；编码支持有损 VarDCT 与无损 Modular 静态图。
 /// net10.0 默认注册并优先于系统 libjxl，因此不依赖任何原生库。
 /// </remarks>
-public sealed class JpegXlCodec : ImageCodec
+public sealed partial class JpegXlCodec : ImageCodec, IImageFrameDecoder
 {
     #region 属性
     /// <summary>显示名称</summary>
@@ -23,7 +23,7 @@ public sealed class JpegXlCodec : ImageCodec
 
     /// <summary>能力标志</summary>
     public override ImageCodecCapabilities Capabilities =>
-        ImageCodecCapabilities.Decode | ImageCodecCapabilities.Encode | ImageCodecCapabilities.Info;
+        ImageCodecCapabilities.Decode | ImageCodecCapabilities.Encode | ImageCodecCapabilities.Info | ImageCodecCapabilities.Frames;
     #endregion
 
     #region 静态注册
@@ -116,7 +116,18 @@ public sealed class JpegXlCodec : ImageCodec
             var source = PeachImage.Image.Identify(stream);
             if (source.Width <= 0 || source.Height <= 0) return false;
 
-            info = new ImageFileInfo(source.Width, source.Height, "JXL", source.IsAnimated ? 2 : 1, source.BitsPerSample);
+            var frameCount = 1;
+            if (source.IsAnimated)
+            {
+                stream.Position = 0;
+                var animated = PeachImage.AnimatedImage.Load(stream, new PeachImage.DecoderOptions
+                {
+                    TargetPixelFormat = PeachImage.PixelFormat.Rgba32,
+                });
+                frameCount = animated.Frames.Count();
+            }
+
+            info = new ImageFileInfo(source.Width, source.Height, "JXL", frameCount, source.BitsPerSample);
 
             return true;
         }

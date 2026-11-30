@@ -320,6 +320,54 @@ public class ManagedCodecTests
     }
 
     [Fact]
+    [DisplayName("纯托管 JPEG XL 动画多帧读取")]
+    public void DecodesJpegXlAnimation()
+    {
+        var data = ReadFile("libjxl-cropped-traffic-light.jxl");
+        var codec = new JpegXlCodec();
+
+        using var reader = codec.OpenFrames(data);
+
+        Assert.Equal(4, reader.FrameCount);
+        Assert.Equal(4, reader.Info.FrameCount);
+        Assert.Equal(50, reader.Info.Width);
+        Assert.Equal(80, reader.Info.Height);
+        Assert.Equal(0, reader.LoopCount);
+
+        for (var i = 0; i < reader.FrameCount; i++)
+        {
+            var info = reader.GetFrameInfo(i);
+            Assert.Equal(50, info.Width);
+            Assert.Equal(80, info.Height);
+            Assert.Equal(PixelFormat.Rgba32, info.Format);
+            Assert.Equal(TimeSpan.FromSeconds(i % 2 == 0 ? 3 : 1), info.Duration);
+            Assert.Equal(GifDisposalMethod.Unspecified, info.Disposal);
+
+            var frame = reader.DecodeFrame(i);
+            Assert.Equal(50, frame.Width);
+            Assert.Equal(80, frame.Height);
+            Assert.Equal(PixelFormat.Rgba32, frame.Format);
+        }
+    }
+
+    [Fact]
+    [DisplayName("纯托管 JPEG XL 静态图按单帧读取")]
+    public void OpensStaticJpegXlAsSingleFrame()
+    {
+        var data = ReadFile("libjxl-odd.jxl");
+        var codec = new JpegXlCodec();
+
+        Assert.True(codec.TryReadInfo(data, out var info));
+        Assert.Equal(1, info.FrameCount);
+
+        using var reader = codec.OpenFrames(data);
+        Assert.Equal(1, reader.FrameCount);
+        Assert.Null(reader.LoopCount);
+        Assert.Equal(info.Width, reader.DecodeFrame(0).Width);
+        Assert.Equal(info.Height, reader.DecodeFrame(0).Height);
+    }
+
+    [Fact]
     [DisplayName("纯托管 HEIC 编码可被本库解码")]
     public void EncodesHeic()
     {
