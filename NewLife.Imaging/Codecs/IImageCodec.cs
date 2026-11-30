@@ -164,6 +164,17 @@ public interface IImageFrameEncoder : IImageEncoder
     Task EncodeFramesAsync(IReadOnlyList<ImageFrame> frames, Stream stream, ImageEncodeOptions options = null, CancellationToken cancellationToken = default);
 }
 
+/// <summary>支持真正边写边输出的流式编码器</summary>
+/// <remarks>与 <see cref="IImageFrameEncoder"/> 的缓冲写入器区分：<see cref="IImageFrameWriter.IsStreaming"/> 必须为 true。</remarks>
+public interface IImageStreamingEncoder : IImageFrameEncoder
+{
+    /// <summary>创建逐行流式写入器，写入的行会立即压缩并输出到目标缓冲</summary>
+    /// <param name="writer">目标写入器</param>
+    /// <param name="options">编码选项</param>
+    /// <returns>流式写入器</returns>
+    IImageFrameWriter CreateStreamingWriter(IBufferWriter<Byte> writer, ImageEncodeOptions options = null);
+}
+
 /// <summary>多帧读取器</summary>
 /// <remarks>只操作内存帧；流式读取由 <see cref="IImageFrameDecoder.OpenFramesAsync"/> 负责。</remarks>
 public interface IImageFrameReader : IDisposable

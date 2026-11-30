@@ -27,6 +27,21 @@ public class ImageCodecTests
     }
 
     [Fact]
+    [DisplayName("静态 JPEG 可通过帧读取器逐行读取")]
+    public void StaticJpegCanReadRows()
+    {
+        var data = new JpegCodec().Encode(CreateGradient(8, 4));
+        using var reader = ImageCodecs.OpenFrames(data);
+
+        Assert.Equal(1, reader.FrameCount);
+        Assert.Equal(4, reader.Info.Height);
+        var rows = new Byte[2 * 8 * 3];
+        Assert.Equal(2, reader.ReadRows(rows, 2));
+        Assert.Equal(2, reader.ReadRows(rows, 2));
+        Assert.Equal(0, reader.ReadRows(rows, 1));
+    }
+
+    [Fact]
     [DisplayName("JPEG DCT 域缩放按分母输出目标尺寸")]
     public void JpegDctScaleOutputsReducedSize()
     {

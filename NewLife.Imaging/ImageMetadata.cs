@@ -91,6 +91,21 @@ public sealed class ImageMetadata
 
     /// <summary>PNG cLLI 内容亮度原始 4 字节</summary>
     public Byte[] Clli { get; set; }
+
+    /// <summary>cICP 色彩原色代码；未知时为 0</summary>
+    public Byte ColorPrimaries => Cicp is { Length: >= 1 } ? Cicp[0] : (Byte)0;
+
+    /// <summary>cICP 传递函数代码；16 为 PQ，18 为 HLG，未知时为 0</summary>
+    public Byte TransferFunction => Cicp is { Length: >= 2 } ? Cicp[1] : (Byte)0;
+
+    /// <summary>cICP 矩阵系数代码；未知时为 0</summary>
+    public Byte MatrixCoefficients => Cicp is { Length: >= 3 } ? Cicp[2] : (Byte)0;
+
+    /// <summary>cICP 是否使用全范围量化</summary>
+    public Boolean FullRange => Cicp is { Length: >= 4 } && Cicp[3] == 1;
+
+    /// <summary>是否为 HDR 信号；PQ/HLG 传递函数或存在 mDCV/cLLI 时为 true</summary>
+    public Boolean IsHdr => TransferFunction is 16 or 18 || Mdcv is { Length: >= 24 } || Clli is { Length: >= 4 };
     #endregion
 
     #region 方法
