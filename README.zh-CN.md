@@ -17,7 +17,7 @@
 
 > **[English](README.md)** | 简体中文
 
-纯托管 .NET 图像基础库：JPEG、PNG、GIF、BMP、ICO、QOI、PNM、TGA、HDR、EXR、PSD 编解码，像素处理、光栅绘制与最小矢量填充、元数据，默认零原生依赖。
+纯托管 .NET 图像基础库：JPEG、PNG、GIF、BMP、ICO、QOI、PNM、TGA、HDR、EXR、PSD 编解码，像素处理、光栅绘制、状态化 2D 渲染与最小矢量填充、元数据，默认零原生依赖。
 
 源码：https://github.com/NewLifeX/NewLife.Imaging  
 NuGet：`NewLife.Imaging`
@@ -44,11 +44,11 @@ var captcha = NewLife.Imaging.Drawing.CaptchaGenerator.Generate();
 File.WriteAllBytes("captcha.png", captcha.ToPng());
 ```
 
-目标框架：`net45`、`netstandard2.0`、`netstandard2.1`、`net8.0`、`net10.0`、`net8.0-windows10.0.19041.0`、`net10.0-windows10.0.19041.0`。
+目标框架：`net45`、`netstandard2.0`、`netstandard2.1`、`net8.0`、`net8.0-windows10.0.19041.0`。
 
 ## 主要功能
 
-已落地像素模型、编解码契约、像素处理、绘制原语与纯托管编解码器。JPEG、PNG、GIF、BMP、ICO、QOI、PNM 与 TIFF（baseline、Deflate/LZW/PackBits、8/16/32 位浮点、CMYK）在主包内完成编码与解码；WebP 提供 VP8L 无损编解码、VP8 有损关键帧编解码与 Alpha 解码、以及 VP8/VP8L 动画，JPEG 支持 CMYK 编解码。GIF、ICO、TIFF、WebP 与 APNG 支持多帧读写；元数据覆盖 EXIF/XMP/IPTC/ICC 原始块，EXIF/IPTC/XMP 常用标签模型，以及方向、DPI、PNG 文本块与 JPEG 注释。可选 OpenCL 与 nvJPEG 加速在运行时探测，不可用时回退纯托管路径。TGA 与 Radiance HDR 编解码、OpenEXR 解码与 PSD/PSB 扁平读写也在主包内；HEIC/AVIF、JPEG 2000 与 JPEG XL 解码走运行时探测的系统库。
+已落地像素模型、编解码契约、像素处理、绘制原语与纯托管编解码器。JPEG、PNG、GIF、BMP、ICO、QOI、PNM 与 TIFF（baseline、Deflate/LZW/PackBits、8/16/32 位浮点、CMYK）在主包内完成编码与解码；WebP 提供 VP8L 无损编解码、VP8 有损关键帧编解码与 Alpha 解码、以及 VP8/VP8L 动画，JPEG 支持 CMYK 编解码。GIF、ICO、TIFF、WebP 与 APNG 支持多帧读写；元数据覆盖 EXIF/XMP/IPTC/ICC 原始块，EXIF/IPTC/XMP 常用标签模型，以及方向、DPI、PNG 文本块与 JPEG 注释。可选 OpenCL 与 nvJPEG 加速在运行时探测，不可用时回退纯托管路径。TGA 与 Radiance HDR 编解码、OpenEXR 解码与 PSD/PSB 扁平读写也在主包内。HEIC 编码为主包内自研的纯托管 HEVC 帧内编码器，不依赖任何第三方编解码包；JBIG2 解码已并入主包（独立实现）；HEIC/AVIF、JPEG 2000 与 JPEG XL 的解码以及 AVIF/JPEG XL 编码走运行时探测的系统库（WIC/ImageIO/libheif/OpenJPEG/libjxl），系统库由主包自动探测注册，纯托管 HEIC/AVIF/JPEG 2000/JPEG XL 编解码暂缓。PNG 还支持 `IImageStreamingEncoder` 的逐行真流式编码。
 
 ## 性能
 
@@ -111,6 +111,24 @@ File.WriteAllBytes("captcha.png", captcha.ToPng());
 </details>
 
 <details>
+<summary><b>2D 渲染引擎</b></summary>
+
+在像素模型之上提供状态化 CPU 光栅画布：画笔、变换与裁剪状态栈、带线宽描边、着色器、混合模式与文本排版。纯托管、AOT 友好；不做 SkiaSharp 兼容层、GPU 后端与 SVG/PDF 解析。
+
+| 能力 | 带来的价值 |
+| --- | --- |
+| 渲染画布 | `RenderCanvas` 支持 Save/Restore、平移/缩放/旋转/错切/矩阵串接与矩形/路径裁剪 |
+| 画笔模型 | `RenderPaint` 统一颜色、不透明度、填充/描边、线宽、线帽、拐角、斜接限制、虚线、抗锯齿、着色器与混合模式 |
+| 描边细节 | 线宽、平头/圆头/方头、尖角/圆角/斜切、虚线，以及矩形、椭圆、直线便捷方法 |
+| 着色器 | 纯色、线性/径向/扫掠渐变（Clamp/Repeat/Mirror 平铺）与图片平铺 |
+| 混合模式 | Porter-Duff 13 种、可分离 11 种、不可分离 4 种，遵循 W3C 合成规范 |
+| 图片绘制 | 仿射矩阵或目标矩形绘制，最近邻/双线性采样 |
+| 文本 | `RenderFont`/`RenderFontCollection` 按码点回退、步进宽度与 kern 字距、换行对齐排版、填充或描边文字 |
+| 动画 | `GifRenderWriter` 复用纯托管 GIF 编码器逐帧写出动画 |
+
+</details>
+
+<details>
 <summary><b>元数据</b></summary>
 
 | 能力 | 带来的价值 |
@@ -131,10 +149,11 @@ File.WriteAllBytes("captcha.png", captcha.ToPng());
 | --- | --- |
 | System.Drawing | 面向 Windows 旧代码的 `Bitmap` 与 `ImageFrame` 互转 |
 | WinUI 3 | 经 `SoftwareBitmap` 互转；WPF 与 Avalonia 的 UI 位图桥接不在范围内 |
-| JPEG 2000、JPEG XL | 主包内置，只做解码：运行时探测系统 OpenJPEG 与 libjxl |
-| HEIC、AVIF | 主包内置：.NET Core 3.0+ 全平台探测系统 libheif；Windows 另有 WIC/WinRT（需装 HEIF/AV1 扩展） |
+| HEIC、AVIF、JPEG 2000 | HEIC 编码为主包内自研 HEVC 帧内编码器（8/10 位、Alpha、grid、缩略图、ICC/EXIF/XMP、ISO 增益图）；HEIC/AVIF/JPEG 2000 解码走系统 libheif/OpenJPEG；AVIF 编码走系统 libheif，JPEG 2000 编码走系统 OpenJPEG；纯托管 HEIC/AVIF/JPEG 2000 暂缓；JBIG2 解码已并入主包 |
+| AVIF、JPEG XL | AVIF 走系统 libheif/WIC，JPEG XL 走系统 libjxl；这些系统库由主包自动探测注册，纯托管 AVIF/JPEG XL 编解码暂缓；动画编码未做 |
 | SkiaSharp | 面向既有 Skia 技术栈的 `SKBitmap`、`SKImage` 互转 |
-| 内置编解码器 | JPEG、PNG、GIF、BMP、TIFF、WebP、PSD/PSB、TGA、HDR、EXR、ICO、QOI、PNM 均在主包内，无第三方编解码依赖 |
+| 原生编解码 | `NewLife.Imaging.Native` 包装系统 libjpeg-turbo/libpng/libwebp/libtiff，调用 `NativeCodecs.RegisterNative()` 注册；不随包 RID 二进制，需系统安装 |
+| 内置编解码器 | JPEG、PNG、GIF、BMP、TIFF、WebP、PSD/PSB、TGA、HDR、EXR、ICO、QOI、PNM 与 JBIG2（解码）均在主包内，无原生编解码依赖 |
 | VideoFrame | 视频帧适配实现在 NewLife.Video 仓库 |
 | Office、Cube、Vision | 文档、管理后台与视觉管线共用的像素模型 |
 
