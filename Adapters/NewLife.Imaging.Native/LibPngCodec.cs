@@ -106,14 +106,20 @@ public sealed class LibPngDecoder : ImageDecoder
 }
 
 /// <summary>通过系统 libpng 编码 PNG</summary>
-/// <remarks>支持 8/16 位灰度/RGB/RGBA；压缩级别使用 libpng 默认值，调色板编码未实现。</remarks>
-public sealed class LibPngEncoder : ImageEncoder
+/// <remarks>
+/// 默认走 libpng 8/16 位灰度/RGB/RGBA；索引调色板、压缩级别、Adam7 与 APNG 由主包 <c>PngCodec</c> 生成，
+/// 保证原生线在高级选项下仍输出符合请求的 PNG。
+/// </remarks>
+public sealed class LibPngEncoder : ImageEncoder, IImageFrameEncoder
 {
     /// <summary>显示名称</summary>
     public override String Name => "libpng (PNG)";
 
     /// <summary>支持的扩展名</summary>
     public override IReadOnlyList<String> Extensions { get; } = [".png"];
+
+    /// <summary>能力标志</summary>
+    public override ImageCodecCapabilities Capabilities => ImageCodecCapabilities.Encode | ImageCodecCapabilities.Frames;
 
     /// <summary>系统是否提供可用的 libpng</summary>
     public static Boolean IsAvailable => LibPngNative.Instance != null;
@@ -133,9 +139,31 @@ public sealed class LibPngEncoder : ImageEncoder
         if (frame == null) throw new ArgumentNullException(nameof(frame));
         if (writer == null) throw new ArgumentNullException(nameof(writer));
 
+        var png = options as PngEncodeOptions;
+        if (options?.Metadata != null || (png != null && (png.Indexed || png.Interlaced || png.CompressionLevel != 6)))
+        {
+            new PngCodec().Encode(frame, writer, options);
+            return;
+        }
+
         var native = LibPngNative.Instance ?? throw new NotSupportedException(UnavailableReason);
         writer.Write(native.Encode(frame));
     }
+
+    /// <summary>创建 PNG 多帧写入器；APNG 由主包生成</summary>
+    /// <param name="writer">目标写入器</param>
+    /// <param name="options">编码选项</param>
+    /// <returns>多帧写入器</returns>
+    public IImageFrameWriter CreateWriter(IBufferWriter<Byte> writer, ImageEncodeOptions options = null) => new PngCodec().CreateWriter(writer, options);
+
+    /// <summary>将多帧异步写入流；APNG 由主包生成</summary>
+    /// <param name="frames">帧列表</param>
+    /// <param name="stream">目标流</param>
+    /// <param name="options">编码选项</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>异步任务</returns>
+    public Task EncodeFramesAsync(IReadOnlyList<ImageFrame> frames, Stream stream, ImageEncodeOptions options = null, CancellationToken cancellationToken = default)
+        => new PngCodec().EncodeFramesAsync(frames, stream, options, cancellationToken);
 }
 
 internal static class LibPngNative

@@ -9,9 +9,9 @@ namespace NewLife.Imaging.Native;
 /// <summary>通过系统 libtiff 解码 TIFF</summary>
 /// <remarks>
 /// 使用 <c>TIFFReadRGBAImageOriented</c> 读取首帧并输出 RGBA8；支持常见 8 位 TIFF、LZW/Deflate/PackBits/JPEG/CCITT 解码。
-/// 多页、16 位与 CMYK 仍需主包 <c>TiffCodec</c>；原生库缺失时跳过注册。
+/// 16 位与多页由主包 <c>TiffCodec</c> 承接；原生库缺失时跳过注册。
 /// </remarks>
-public sealed class LibTiffDecoder : ImageDecoder
+public sealed class LibTiffDecoder : ImageDecoder, IImageFrameDecoder
 {
     /// <summary>显示名称</summary>
     public override String Name => "libtiff (TIFF)";
@@ -20,7 +20,7 @@ public sealed class LibTiffDecoder : ImageDecoder
     public override IReadOnlyList<String> Extensions { get; } = [".tif", ".tiff"];
 
     /// <summary>能力标志</summary>
-    public override ImageCodecCapabilities Capabilities => ImageCodecCapabilities.Decode | ImageCodecCapabilities.Info;
+    public override ImageCodecCapabilities Capabilities => ImageCodecCapabilities.Decode | ImageCodecCapabilities.Info | ImageCodecCapabilities.Frames;
 
     /// <summary>系统是否提供可用的 libtiff</summary>
     public static Boolean IsAvailable => LibTiffNative.Instance != null;
@@ -41,8 +41,8 @@ public sealed class LibTiffDecoder : ImageDecoder
     {
         format = null;
         if (data.Length < 4) return false;
-        if ((data[0] == 0x49 && data[1] == 0x49 && data[2] == 42 && data[3] == 0) ||
-            (data[0] == 0x4D && data[1] == 0x4D && data[2] == 0 && data[3] == 42))
+        if ((data[0] == 0x49 && data[1] == 0x49 && (data[2] == 42 || data[2] == 43) && data[3] == 0) ||
+            (data[0] == 0x4D && data[1] == 0x4D && data[2] == 0 && (data[3] == 42 || data[3] == 43)))
         {
             format = "TIFF";
             return true;
@@ -59,9 +59,28 @@ public sealed class LibTiffDecoder : ImageDecoder
     {
         if (data.IsEmpty) throw new ArgumentException("Image data is empty", nameof(data));
 
+        // 16 位样本经 RGBA 接口会降到 8 位，交给托管线保留精度
+        var managed = new TiffCodec();
+        if (managed.TryReadInfo(data.Span, out var info) && info.BitDepth > 8)
+            return managed.Decode(data, options);
+
         var native = LibTiffNative.Instance ?? throw new NotSupportedException(UnavailableReason);
         return native.Decode(data, options?.Format);
     }
+
+    /// <summary>打开 TIFF 多帧读取器；多页由主包承接</summary>
+    /// <param name="data">TIFF 数据</param>
+    /// <param name="options">解码选项</param>
+    /// <returns>多帧读取器</returns>
+    public IImageFrameReader OpenFrames(ReadOnlyMemory<Byte> data, ImageDecodeOptions options = null) => new TiffCodec().OpenFrames(data, options);
+
+    /// <summary>从流异步读取 TIFF 多帧；多页由主包承接</summary>
+    /// <param name="stream">TIFF 流</param>
+    /// <param name="options">解码选项</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>多帧读取器</returns>
+    public Task<IImageFrameReader> OpenFramesAsync(Stream stream, ImageDecodeOptions options = null, CancellationToken cancellationToken = default)
+        => new TiffCodec().OpenFramesAsync(stream, options, cancellationToken);
 
     /// <summary>读取文件头信息</summary>
     /// <param name="data">图像数据</param>
@@ -71,6 +90,7 @@ public sealed class LibTiffDecoder : ImageDecoder
     {
         info = null;
         if (!TryDetectFormat(data, out var format)) return false;
+        if (new TiffCodec().TryReadInfo(data, out info)) return true;
 
         var native = LibTiffNative.Instance;
         if (native == null) return false;
@@ -91,14 +111,20 @@ public sealed class LibTiffDecoder : ImageDecoder
 }
 
 /// <summary>通过系统 libtiff 编码 TIFF</summary>
-/// <remarks>首帧、8 位灰度/RGB、条带编码；LZW/Deflate/PackBits/无压缩可选；BigTIFF、瓦片、多页与 CMYK 未实现。</remarks>
-public sealed class LibTiffEncoder : ImageEncoder
+/// <remarks>
+/// 默认 8 位灰度/RGB 走 libtiff 条带编码，LZW/Deflate/PackBits/无压缩可选；
+/// 16 位、CMYK、多页、BigTIFF 与元数据由主包 <c>TiffCodec</c> 生成。
+/// </remarks>
+public sealed class LibTiffEncoder : ImageEncoder, IImageFrameEncoder
 {
     /// <summary>显示名称</summary>
     public override String Name => "libtiff (TIFF)";
 
     /// <summary>支持的扩展名</summary>
     public override IReadOnlyList<String> Extensions { get; } = [".tif", ".tiff"];
+
+    /// <summary>能力标志</summary>
+    public override ImageCodecCapabilities Capabilities => ImageCodecCapabilities.Encode | ImageCodecCapabilities.Frames;
 
     /// <summary>系统是否提供可用的 libtiff</summary>
     public static Boolean IsAvailable => LibTiffNative.Instance != null;
@@ -118,10 +144,31 @@ public sealed class LibTiffEncoder : ImageEncoder
         if (frame == null) throw new ArgumentNullException(nameof(frame));
         if (writer == null) throw new ArgumentNullException(nameof(writer));
 
+        if (options?.Metadata != null || frame.Format is not (PixelFormat.Gray8 or PixelFormat.Rgb24 or PixelFormat.Bgr24))
+        {
+            new TiffCodec().Encode(frame, writer, options);
+            return;
+        }
+
         var native = LibTiffNative.Instance ?? throw new NotSupportedException(UnavailableReason);
         var tiff = options as TiffEncodeOptions;
         writer.Write(native.Encode(frame, tiff?.Compression ?? TiffCompression.None));
     }
+
+    /// <summary>创建 TIFF 多帧写入器；多页由主包生成</summary>
+    /// <param name="writer">目标写入器</param>
+    /// <param name="options">编码选项</param>
+    /// <returns>多帧写入器</returns>
+    public IImageFrameWriter CreateWriter(IBufferWriter<Byte> writer, ImageEncodeOptions options = null) => new TiffCodec().CreateWriter(writer, options);
+
+    /// <summary>将多帧异步写入流；多页由主包生成</summary>
+    /// <param name="frames">帧列表</param>
+    /// <param name="stream">目标流</param>
+    /// <param name="options">编码选项</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>异步任务</returns>
+    public Task EncodeFramesAsync(IReadOnlyList<ImageFrame> frames, Stream stream, ImageEncodeOptions options = null, CancellationToken cancellationToken = default)
+        => new TiffCodec().EncodeFramesAsync(frames, stream, options, cancellationToken);
 }
 
 internal static class LibTiffNative

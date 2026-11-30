@@ -238,14 +238,20 @@ public sealed class LibWebPDecoder : ImageDecoder, IImageFrameDecoder
 }
 
 /// <summary>通过系统 libwebp 编码 WebP</summary>
-/// <remarks>支持有损/无损、Alpha 与静态图；动画编码未实现。</remarks>
-public sealed class LibWebPEncoder : ImageEncoder
+/// <remarks>
+/// 默认有损/无损、Alpha 走 libwebp 单帧编码；非默认 effort、元数据与动画由主包 <c>WebPCodec</c> 生成，
+/// 保证原生线在高级选项下仍输出符合请求的 WebP。
+/// </remarks>
+public sealed class LibWebPEncoder : ImageEncoder, IImageFrameEncoder
 {
     /// <summary>显示名称</summary>
     public override String Name => "libwebp (WebP)";
 
     /// <summary>支持的扩展名</summary>
     public override IReadOnlyList<String> Extensions { get; } = [".webp"];
+
+    /// <summary>能力标志</summary>
+    public override ImageCodecCapabilities Capabilities => ImageCodecCapabilities.Encode | ImageCodecCapabilities.Frames;
 
     /// <summary>系统是否提供可用的 libwebp</summary>
     public static Boolean IsAvailable => LibWebPNative.Instance != null;
@@ -265,10 +271,31 @@ public sealed class LibWebPEncoder : ImageEncoder
         if (frame == null) throw new ArgumentNullException(nameof(frame));
         if (writer == null) throw new ArgumentNullException(nameof(writer));
 
-        var native = LibWebPNative.Instance ?? throw new NotSupportedException(UnavailableReason);
         var webp = options as WebpEncodeOptions;
+        if (options?.Metadata != null || (webp != null && Math.Abs(webp.Effort - 4f) > 0.001f))
+        {
+            new WebPCodec().Encode(frame, writer, options);
+            return;
+        }
+
+        var native = LibWebPNative.Instance ?? throw new NotSupportedException(UnavailableReason);
         writer.Write(native.Encode(frame, options?.Quality ?? 90, webp?.Lossless ?? true));
     }
+
+    /// <summary>创建 WebP 多帧写入器；动画由主包生成</summary>
+    /// <param name="writer">目标写入器</param>
+    /// <param name="options">编码选项</param>
+    /// <returns>多帧写入器</returns>
+    public IImageFrameWriter CreateWriter(IBufferWriter<Byte> writer, ImageEncodeOptions options = null) => new WebPCodec().CreateWriter(writer, options);
+
+    /// <summary>将多帧异步写入流；动画由主包生成</summary>
+    /// <param name="frames">帧列表</param>
+    /// <param name="stream">目标流</param>
+    /// <param name="options">编码选项</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>异步任务</returns>
+    public Task EncodeFramesAsync(IReadOnlyList<ImageFrame> frames, Stream stream, ImageEncodeOptions options = null, CancellationToken cancellationToken = default)
+        => new WebPCodec().EncodeFramesAsync(frames, stream, options, cancellationToken);
 }
 
 internal static class LibWebPNative
