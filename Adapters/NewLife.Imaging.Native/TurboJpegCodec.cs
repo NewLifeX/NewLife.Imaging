@@ -21,7 +21,7 @@ public sealed class TurboJpegDecoder : ImageDecoder
     public override IReadOnlyList<String> Extensions { get; } = [".jpg", ".jpeg", ".jpe", ".jfif"];
 
     /// <summary>能力标志</summary>
-    public override ImageCodecCapabilities Capabilities => ImageCodecCapabilities.Decode | ImageCodecCapabilities.Info;
+    public override ImageCodecCapabilities Capabilities => ImageCodecCapabilities.Decode | ImageCodecCapabilities.Info | ImageCodecCapabilities.Metadata;
 
     /// <summary>系统是否提供可用的 libjpeg-turbo</summary>
     public static Boolean IsAvailable => TurboJpegNative.Instance != null;
@@ -84,6 +84,12 @@ public sealed class TurboJpegDecoder : ImageDecoder
             return false;
         }
     }
+
+    /// <summary>读取 JPEG 元数据</summary>
+    /// <param name="data">JPEG 数据</param>
+    /// <param name="metadata">解析得到的元数据</param>
+    /// <returns>解析成功时返回 true</returns>
+    public override Boolean TryReadMetadata(ReadOnlySpan<Byte> data, out ImageMetadata metadata) => new JpegCodec().TryReadMetadata(data, out metadata);
 }
 
 /// <summary>通过系统 libjpeg-turbo 编码 JPEG</summary>
@@ -117,6 +123,22 @@ public sealed class TurboJpegEncoder : ImageEncoder
         var native = TurboJpegNative.Instance ?? throw new NotSupportedException(UnavailableReason);
         var jpeg = options as JpegEncodeOptions;
         var data = native.Encode(frame, options?.Quality ?? 90, jpeg?.Subsampling ?? JpegSubsampling.Yuv420, jpeg?.Progressive == true);
+        var metadata = options?.Metadata;
+        if (options?.PreserveMetadata == false && metadata != null)
+        {
+            metadata = new ImageMetadata
+            {
+                Orientation = metadata.Orientation,
+                DpiX = metadata.DpiX,
+                DpiY = metadata.DpiY,
+                Comment = metadata.Comment,
+                FrameCount = metadata.FrameCount,
+                FrameDelays = metadata.FrameDelays,
+                LoopCount = metadata.LoopCount,
+            };
+        }
+        if (metadata != null) data = JpegMetadataInjector.Inject(data, metadata);
+
         writer.Write(data);
     }
 }

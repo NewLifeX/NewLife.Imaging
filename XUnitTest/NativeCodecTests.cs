@@ -204,6 +204,38 @@ public class NativeCodecTests
     }
 
     [Fact]
+    [DisplayName("libjpeg-turbo 编码透传 EXIF 与 XMP")]
+    public void TurboJpeg_MetadataPassthrough()
+    {
+        if (!TurboJpegEncoder.IsAvailable) return;
+
+        var source = CreateGradient(32, 24, PixelFormat.Rgb24);
+        var metadata = new ImageMetadata
+        {
+            Exif = [0x49, 0x49, 0x2A, 0x00, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00],
+            Xmp = System.Text.Encoding.UTF8.GetBytes("<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"/>"),
+            Comment = "native",
+        };
+        using var buffer = new CodecBufferWriter();
+        new TurboJpegEncoder().Encode(source, buffer, new JpegEncodeOptions { Quality = 90, Metadata = metadata });
+
+        var data = buffer.ToArray();
+        Assert.True(new TurboJpegDecoder().TryReadMetadata(data, out var read));
+        Assert.Equal(metadata.Exif, read.Exif);
+        Assert.Equal(metadata.Xmp, read.Xmp);
+        Assert.Equal("native", read.Comment);
+        AssertClose(source, new JpegCodec().Decode(data), 40);
+        AssertClose(source, new TurboJpegDecoder().Decode(data), 40);
+
+        using var stripped = new CodecBufferWriter();
+        new TurboJpegEncoder().Encode(source, stripped, new JpegEncodeOptions { Quality = 90, Metadata = metadata, PreserveMetadata = false });
+        Assert.True(new TurboJpegDecoder().TryReadMetadata(stripped.ToArray(), out var clean));
+        Assert.Null(clean.Exif);
+        Assert.Null(clean.Xmp);
+        Assert.Equal("native", clean.Comment);
+    }
+
+    [Fact]
     [DisplayName("libjpeg-turbo CMYK 往返")]
     public void TurboJpeg_CmykRoundTrip()
     {
