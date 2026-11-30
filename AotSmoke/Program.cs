@@ -31,6 +31,14 @@ Check("WebP", () => RoundTrip(new WebPCodec(), frame, true));
 Check("QOI", () => RoundTrip(new QoiCodec(), frame, true));
 Check("PNM", () => RoundTrip(new PnmCodec(), frame, true));
 
+// 主包内自研 HEIC 编码器必须能在 AOT 下运行（解码由系统库承接，不计入 AOT 冒烟）
+Check("HEIC 编码", () =>
+{
+    var data = new HeicEncoder().Encode(frame, new HeicEncodeOptions { Quality = 80 });
+    if (data.Length < 32) throw new InvalidOperationException("HEIC 输出过短");
+    if (!data.AsSpan(4, 4).SequenceEqual("ftyp"u8)) throw new InvalidOperationException("HEIC 缺少 ftyp");
+});
+
 var icon = ImageFrame.Create(32, 32, PixelFormat.Rgba32);
 icon.GetPixelSpan().Fill(128);
 Check("ICO", () => RoundTrip(new IcoCodec(), icon, true));
@@ -107,12 +115,17 @@ void Check(String name, Action action)
     }
 }
 
-static void RoundTrip(IImageCodecInfo info, ImageFrame source, Boolean lossless)
+static void RoundTrip(IImageCodecInfo info, ImageFrame source, Boolean lossless, ImageEncodeOptions options = null)
 {
     if (info is not IImageEncoder encoder || info is not IImageDecoder decoder)
         throw new InvalidOperationException("codec role missing");
 
-    var data = encoder.Encode(source);
+    RoundTripPair(encoder, decoder, source, lossless, options);
+}
+
+static void RoundTripPair(IImageEncoder encoder, IImageDecoder decoder, ImageFrame source, Boolean lossless, ImageEncodeOptions options = null)
+{
+    var data = encoder.Encode(source, options);
     var decoded = decoder.Decode(data, new ImageDecodeOptions { Format = PixelFormat.Rgba32 });
     if (decoded.Width != source.Width || decoded.Height != source.Height)
         throw new InvalidOperationException($"size {decoded.Width}x{decoded.Height}");

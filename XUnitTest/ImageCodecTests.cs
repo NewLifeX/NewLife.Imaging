@@ -275,6 +275,17 @@ public class ImageCodecTests
         Assert.Equal(1, count);
         Assert.Equal(count, after);
     }
+
+#if !NET10_0_OR_GREATER
+    [Fact]
+    [DisplayName("net8 默认注册表包含自研 HEIC 编码器")]
+    public void Net8DefaultsContainHeicEncoder()
+    {
+        var registry = new ImageCodecRegistry(registerDefaults: true);
+
+        Assert.IsType<HeicEncoder>(registry.FindEncoderByFormat("heic"));
+    }
+#endif
     #endregion
 
     #region 校验

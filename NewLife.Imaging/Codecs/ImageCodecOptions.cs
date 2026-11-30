@@ -347,6 +347,67 @@ public sealed class HdrEncodeOptions : ImageEncodeOptions
     public Boolean Rle { get; init; } = true;
 }
 
+/// <summary>HEIC 色度格式</summary>
+public enum HeicChromaFormat
+{
+    /// <summary>4:2:0</summary>
+    Yuv420 = 0,
+
+    /// <summary>4:4:4（当前纯托管 HEIC 编码器不支持，传入会抛 <see cref="NotSupportedException"/>）</summary>
+    Yuv444 = 1,
+
+    /// <summary>单色</summary>
+    Monochrome = 2,
+}
+
+/// <summary>HEIC 增益图</summary>
+/// <remarks>按 ISO 21496-1 写入 tmap 项；增益值以 log2 表示，0 表示不放大。</remarks>
+public sealed class HeicGainMap
+{
+    /// <summary>增益图帧，灰度或 RGBA/RGB 源</summary>
+    public ImageFrame Frame { get; init; }
+
+    /// <summary>最小增益 log2</summary>
+    public Single MinLog2 { get; init; }
+
+    /// <summary>最大增益 log2，必须大于等于 <see cref="MinLog2"/></summary>
+    public Single MaxLog2 { get; init; } = 1;
+
+    /// <summary>增益图 gamma，必须大于 0</summary>
+    public Single Gamma { get; init; } = 1;
+
+    /// <summary>SDR 基色偏移，必须大于等于 0</summary>
+    public Single OffsetSdr { get; init; }
+
+    /// <summary>HDR 基色偏移，必须大于等于 0</summary>
+    public Single OffsetHdr { get; init; }
+}
+
+/// <summary>HEIC 编码选项</summary>
+public sealed class HeicEncodeOptions : ImageEncodeOptions
+{
+    /// <summary>输出位深：0 自动（8/16 位源分别写 Main/Main 10），8 或 10</summary>
+    public Int32 BitDepth { get; init; }
+
+    /// <summary>Alpha 平面质量 0 到 100，默认跟随 <see cref="ImageEncodeOptions.Quality"/></summary>
+    public Int32? AlphaQuality { get; init; }
+
+    /// <summary>色度格式，默认 4:2:0</summary>
+    public HeicChromaFormat ChromaFormat { get; init; } = HeicChromaFormat.Yuv420;
+
+    /// <summary>grid 分块尺寸；0 表示不分块，大于 0 时按该尺寸切 tile，须为 8 的倍数且不小于 16</summary>
+    public Int32 TileSize { get; init; }
+
+    /// <summary>缩略图最大边长；0 表示不写缩略图</summary>
+    public Int32 ThumbnailMaxDimension { get; init; }
+
+    /// <summary>增益图；为空表示不写</summary>
+    public HeicGainMap GainMap { get; init; }
+
+    /// <summary>增益图编码质量 0 到 100</summary>
+    public Int32 GainMapQuality { get; init; } = 90;
+}
+
 /// <summary>JPEG 编码选项</summary>
 public sealed class JpegEncodeOptions : ImageEncodeOptions
 {

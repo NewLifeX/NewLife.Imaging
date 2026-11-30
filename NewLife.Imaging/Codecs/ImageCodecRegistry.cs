@@ -85,6 +85,9 @@ public sealed class ImageCodecRegistry
             Add(new ExrCodec());
             Add(new PsdCodec());
 
+            // 主包内自研的纯托管 HEIC 编码器，不依赖任何第三方编解码包或原生库，所有目标框架统一注册
+            Add(new HeicEncoder());
+
 #if NETCOREAPP3_0_OR_GREATER
             // 系统 libheif 是 HEIC/AVIF 唯一可用的纯系统路径，探测到就先注册，优先于 WIC（WIC 需要额外装图像扩展）
             if (LibHeifCodec.IsAvailable) Add(new LibHeifCodec(), 0);

@@ -6,6 +6,7 @@
     <TargetFrameworks Condition="'$(Configuration)' != 'Debug'">net8.0;net10.0</TargetFrameworks>
     <OutputPath>..\Bin\UnitTest</OutputPath>
     <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
     <IsPackable>false</IsPackable>
     <!-- 与主包共用 newlife.snk，才能通过 InternalsVisibleTo 访问 internal 成员 -->
     <SignAssembly>True</SignAssembly>
@@ -16,6 +17,10 @@
     <PackageReference Include="Magick.NET-Q8-AnyCPU" Version="15.1.1" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.11.0" />
     <PackageReference Include="Sdcb.SimdCodecs" Version="2.1.0" Condition="'$(TargetFramework)' == 'net10.0'" />
+    <!-- HEIC 解码对照；仅测试使用，不进入主包 -->
+    <PackageReference Include="Sdcb.SimdCodecs.Heif" Version="2.1.0" Condition="'$(TargetFramework)' == 'net10.0'" />
+    <!-- Alpha 辅助图解码对照；仅测试使用，不进入主包 -->
+    <PackageReference Include="PictureSharp.Heif" Version="0.7.0" Condition="'$(TargetFramework)' == 'net10.0'" />
     <PackageReference Include="SkiaSharp" Version="3.119.4" />
     <!-- Linux 原生资产单独分发；NoDependencies 避免 fontconfig 依赖，测试只做编解码。 -->
     <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="3.119.4" />
@@ -43,6 +48,10 @@
     <!-- JPEG XL 与 JPEG 2000 样本：由 cjxl / opj_compress 生成 -->
     <None Include="..\Tools\TestMatrix\Assets\libjxl-*.*" Link="Assets\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\Tools\TestMatrix\Assets\openjpeg-*.*" Link="Assets\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <!-- macOS ImageIO 真机用例：PNG/JPEG 与 Alpha 样本 -->
+    <None Include="..\Tools\TestMatrix\Assets\imagesharp-photo.png" Link="Assets\imagesharp-photo.png" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\Tools\TestMatrix\Assets\imagesharp-photo.jpg" Link="Assets\imagesharp-photo.jpg" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\Tools\TestMatrix\Assets\imagesharp-alpha.png" Link="Assets\imagesharp-alpha.png" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

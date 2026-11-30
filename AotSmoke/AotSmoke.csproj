@@ -16,4 +16,5 @@
   <ItemGroup>
     <ProjectReference Include="..\NewLife.Imaging\NewLife.Imaging.csproj" />
   </ItemGroup>
+
 </Project>

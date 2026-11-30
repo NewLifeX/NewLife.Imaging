@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFrameworks>net45;netstandard2.0;netstandard2.1;net8.0;net10.0;net8.0-windows10.0.19041.0;net10.0-windows10.0.19041.0</TargetFrameworks>
-    <!-- Windows 目标框架用于直接调用系统图像管线（WIC），其它目标框架只有纯托管实现 -->
+    <TargetFrameworks>net45;netstandard2.0;netstandard2.1;net8.0;net8.0-windows10.0.19041.0</TargetFrameworks>
+    <!-- Windows 目标框架用于直接调用系统图像管线（WIC）与 SoftwareBitmap 互转，其它目标框架只有纯托管实现 -->
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <AssemblyTitle>NewLife Imaging Library</AssemblyTitle>
     <Description>Pure managed image codec, processing and drawing foundation library. 纯托管图像编解码、像素处理与绘制基础库。</Description>
