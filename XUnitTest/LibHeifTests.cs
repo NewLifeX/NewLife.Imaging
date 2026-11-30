@@ -12,6 +12,7 @@ namespace XUnitTest;
 /// 样本由 libheif 的 <c>heif-enc</c> 生成（<c>Tools/TestMatrix/Assets/libheif-*.heic|avif</c>）。
 /// 系统没有 libheif 时解码类用例提前返回；格式识别与注册不依赖原生库，任何平台都执行。
 /// </remarks>
+[Collection("NativeCodec")]
 public class LibHeifTests
 {
     [Fact]

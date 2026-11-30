@@ -143,10 +143,10 @@ public sealed class OpenJpegDecoder : ImageDecoder
 
         Validate(data.Span);
 
-        var frame = native.Decode(data);
-        var format = options?.Format ?? (frame.Format == PixelFormat.Gray8 ? PixelFormat.Gray8 : PixelFormat.Rgba32);
+        var requested = options?.Format;
+        var frame = native.Decode(data, requested);
 
-        return frame.Format == format ? frame : ImageProcessor.Convert(frame, format);
+        return requested == null || frame.Format == requested ? frame : ImageProcessor.Convert(frame, requested.Value);
     }
 
     /// <summary>读取文件头信息</summary>
@@ -313,10 +313,10 @@ public sealed class OpenJpegDecoder : ImageDecoder
             }
         }
 
-        public ImageFrame Decode(ReadOnlyMemory<Byte> memory)
+        public ImageFrame Decode(ReadOnlyMemory<Byte> memory, PixelFormat? requested)
         {
             if (!MemoryMarshal.TryGetArray(memory, out var segment) || segment.Array == null)
-                return Decode(memory.ToArray());
+                return Decode(memory.ToArray(), requested);
 
             var data = segment.Array;
             var state = new StreamState(data, segment.Offset, segment.Count);
@@ -326,7 +326,7 @@ public sealed class OpenJpegDecoder : ImageDecoder
             {
                 if (!_decode(codec, stream, image)) throw new InvalidDataException("opj_decode failed.");
 
-                return Convert(image);
+                return Convert(image, requested);
             }
             finally
             {
@@ -337,7 +337,7 @@ public sealed class OpenJpegDecoder : ImageDecoder
             }
         }
 
-        private ImageFrame Decode(Byte[] data)
+        private ImageFrame Decode(Byte[] data, PixelFormat? requested)
         {
             var state = new StreamState(data);
             var image = ReadImageHeader(state, out var codec, out var stream);
@@ -346,7 +346,7 @@ public sealed class OpenJpegDecoder : ImageDecoder
             {
                 if (!_decode(codec, stream, image)) throw new InvalidDataException("opj_decode failed.");
 
-                return Convert(image);
+                return Convert(image, requested);
             }
             finally
             {
@@ -417,7 +417,7 @@ public sealed class OpenJpegDecoder : ImageDecoder
             return (x1 - x0, y1 - y0);
         }
 
-        private static ImageFrame Convert(IntPtr image)
+        private static ImageFrame Convert(IntPtr image, PixelFormat? requested)
         {
             var (width, height) = GetSize(image);
             if (width <= 0 || height <= 0) throw new InvalidDataException("Image has no pixel");
@@ -446,6 +446,7 @@ public sealed class OpenJpegDecoder : ImageDecoder
             var dataOffset = IntPtr.Size == 8 ? 48 : 44;
 
             var gray = colorSpace == ColorSpaceGray;
+            var cmyk = colorSpace == ColorSpaceCmyk;
             var alpha = (colorSpace == ColorSpaceSrgb && components >= 4) || (gray && components >= 2);
 
             switch (colorSpace)
@@ -458,56 +459,122 @@ public sealed class OpenJpegDecoder : ImageDecoder
                     throw new NotSupportedException($"JPEG 2000 color space {colorSpace} is not supported; only sRGB, grayscale and CMYK are decoded.");
             }
 
-            var frame = ImageFrame.Create(width, height, gray ? (alpha ? PixelFormat.Rgba32 : PixelFormat.Gray8) : PixelFormat.Rgba32);
+            var target = Normalize(requested, gray, cmyk, alpha);
+            var frame = ImageFrame.Create(width, height, target);
             var pixel = frame.GetPixelSpan();
 
             var r = ReadComponent(comps, 0, compSize, dataOffset, width * height, out var rBits, out var rSigned);
             var g = gray ? r : ReadComponent(comps, 1, compSize, dataOffset, width * height, out _, out _);
             var b = gray ? r : ReadComponent(comps, 2, compSize, dataOffset, width * height, out _, out _);
-            var a = alpha ? ReadComponent(comps, components - 1, compSize, dataOffset, width * height, out _, out _) : null;
-            var k = colorSpace == ColorSpaceCmyk && components >= 4 ? ReadComponent(comps, 3, compSize, dataOffset, width * height, out _, out _) : null;
+            var aBits = 0;
+            var aSigned = false;
+            var kBits = 0;
+            var kSigned = false;
+            var a = alpha ? ReadComponent(comps, components - 1, compSize, dataOffset, width * height, out aBits, out aSigned) : null;
+            var k = cmyk && components >= 4 ? ReadComponent(comps, 3, compSize, dataOffset, width * height, out kBits, out kSigned) : null;
 
-            if (gray)
+            for (var i = 0; i < width * height; i++)
             {
-                for (var i = 0; i < width * height; i++)
+                switch (target)
                 {
-                    var value = ToByte(r[i], rBits, rSigned);
-                    if (alpha)
-                    {
-                        pixel[i * 4] = value;
-                        pixel[i * 4 + 1] = value;
-                        pixel[i * 4 + 2] = value;
-                        pixel[i * 4 + 3] = a == null ? (Byte)255 : ToByte(a[i], rBits, rSigned);
-                    }
-                    else
-                    {
-                        pixel[i] = value;
-                    }
-                }
-            }
-            else if (colorSpace == ColorSpaceCmyk && k != null)
-            {
-                for (var i = 0; i < width * height; i++)
-                {
-                    var black = ToByte(k[i], rBits, rSigned);
-                    pixel[i * 4] = (Byte)(255 - Math.Min(255, ToByte(r[i], rBits, rSigned) + black));
-                    pixel[i * 4 + 1] = (Byte)(255 - Math.Min(255, ToByte(g[i], rBits, rSigned) + black));
-                    pixel[i * 4 + 2] = (Byte)(255 - Math.Min(255, ToByte(b[i], rBits, rSigned) + black));
-                    pixel[i * 4 + 3] = 255;
-                }
-            }
-            else
-            {
-                for (var i = 0; i < width * height; i++)
-                {
-                    pixel[i * 4] = ToByte(r[i], rBits, rSigned);
-                    pixel[i * 4 + 1] = ToByte(g[i], rBits, rSigned);
-                    pixel[i * 4 + 2] = ToByte(b[i], rBits, rSigned);
-                    pixel[i * 4 + 3] = alpha && a != null ? ToByte(a[i], rBits, rSigned) : (Byte)255;
+                    case PixelFormat.Gray8:
+                        pixel[i] = ToByte(r[i], rBits, rSigned);
+                        break;
+                    case PixelFormat.Gray16:
+                        WriteUInt16(pixel, i * 2, ToUInt16(r[i], rBits, rSigned));
+                        break;
+                    case PixelFormat.Rgb24:
+                        pixel[i * 3] = ToByte(r[i], rBits, rSigned);
+                        pixel[i * 3 + 1] = ToByte(g[i], rBits, rSigned);
+                        pixel[i * 3 + 2] = ToByte(b[i], rBits, rSigned);
+                        break;
+                    case PixelFormat.Rgb48:
+                        WriteUInt16(pixel, i * 6, ToUInt16(r[i], rBits, rSigned));
+                        WriteUInt16(pixel, i * 6 + 2, ToUInt16(g[i], rBits, rSigned));
+                        WriteUInt16(pixel, i * 6 + 4, ToUInt16(b[i], rBits, rSigned));
+                        break;
+                    case PixelFormat.Rgba32:
+                        if (cmyk && k != null)
+                        {
+                            var black = ToByte(k[i], kBits, kSigned);
+                            pixel[i * 4] = (Byte)(255 - Math.Min(255, ToByte(r[i], rBits, rSigned) + black));
+                            pixel[i * 4 + 1] = (Byte)(255 - Math.Min(255, ToByte(g[i], rBits, rSigned) + black));
+                            pixel[i * 4 + 2] = (Byte)(255 - Math.Min(255, ToByte(b[i], rBits, rSigned) + black));
+                            pixel[i * 4 + 3] = 255;
+                        }
+                        else if (gray)
+                        {
+                            var value = ToByte(r[i], rBits, rSigned);
+                            pixel[i * 4] = value;
+                            pixel[i * 4 + 1] = value;
+                            pixel[i * 4 + 2] = value;
+                            pixel[i * 4 + 3] = a == null ? (Byte)255 : ToByte(a[i], aBits, aSigned);
+                        }
+                        else
+                        {
+                            pixel[i * 4] = ToByte(r[i], rBits, rSigned);
+                            pixel[i * 4 + 1] = ToByte(g[i], rBits, rSigned);
+                            pixel[i * 4 + 2] = ToByte(b[i], rBits, rSigned);
+                            pixel[i * 4 + 3] = a == null ? (Byte)255 : ToByte(a[i], aBits, aSigned);
+                        }
+                        break;
+                    case PixelFormat.Rgba64:
+                        if (cmyk && k != null)
+                        {
+                            var black = ToUInt16(k[i], kBits, kSigned);
+                            var rv = ToUInt16(r[i], rBits, rSigned);
+                            var gv = ToUInt16(g[i], rBits, rSigned);
+                            var bv = ToUInt16(b[i], rBits, rSigned);
+                            WriteUInt16(pixel, i * 8, (UInt16)(65535 - Math.Min(65535, rv + black)));
+                            WriteUInt16(pixel, i * 8 + 2, (UInt16)(65535 - Math.Min(65535, gv + black)));
+                            WriteUInt16(pixel, i * 8 + 4, (UInt16)(65535 - Math.Min(65535, bv + black)));
+                            WriteUInt16(pixel, i * 8 + 6, 65535);
+                        }
+                        else if (gray)
+                        {
+                            var value = ToUInt16(r[i], rBits, rSigned);
+                            WriteUInt16(pixel, i * 8, value);
+                            WriteUInt16(pixel, i * 8 + 2, value);
+                            WriteUInt16(pixel, i * 8 + 4, value);
+                            WriteUInt16(pixel, i * 8 + 6, a == null ? (UInt16)65535 : ToUInt16(a[i], aBits, aSigned));
+                        }
+                        else
+                        {
+                            WriteUInt16(pixel, i * 8, ToUInt16(r[i], rBits, rSigned));
+                            WriteUInt16(pixel, i * 8 + 2, ToUInt16(g[i], rBits, rSigned));
+                            WriteUInt16(pixel, i * 8 + 4, ToUInt16(b[i], rBits, rSigned));
+                            WriteUInt16(pixel, i * 8 + 6, a == null ? (UInt16)65535 : ToUInt16(a[i], aBits, aSigned));
+                        }
+                        break;
+                    case PixelFormat.Cmyk32:
+                        pixel[i * 4] = ToByte(r[i], rBits, rSigned);
+                        pixel[i * 4 + 1] = ToByte(g[i], rBits, rSigned);
+                        pixel[i * 4 + 2] = ToByte(b[i], rBits, rSigned);
+                        pixel[i * 4 + 3] = k == null ? (Byte)0 : ToByte(k[i], kBits, kSigned);
+                        break;
                 }
             }
 
             return frame;
+        }
+
+        private static PixelFormat Normalize(PixelFormat? requested, Boolean gray, Boolean cmyk, Boolean alpha)
+        {
+            var target = requested ?? (gray ? (alpha ? PixelFormat.Rgba32 : PixelFormat.Gray8) : PixelFormat.Rgba32);
+            if (gray && target is not (PixelFormat.Gray8 or PixelFormat.Gray16 or PixelFormat.Rgba32 or PixelFormat.Rgba64))
+                target = alpha ? PixelFormat.Rgba32 : PixelFormat.Gray8;
+            if (!gray && !cmyk && target is PixelFormat.Gray8 or PixelFormat.Gray16 or PixelFormat.Cmyk32)
+                target = PixelFormat.Rgba32;
+            if (cmyk && target is not (PixelFormat.Cmyk32 or PixelFormat.Rgba32 or PixelFormat.Rgba64))
+                target = PixelFormat.Rgba32;
+
+            return target;
+        }
+
+        private static void WriteUInt16(Span<Byte> span, Int32 offset, UInt16 value)
+        {
+            span[offset] = (Byte)value;
+            span[offset + 1] = (Byte)(value >> 8);
         }
 
         private static Int32[] ReadComponent(IntPtr comps, Int32 index, Int32 compSize, Int32 dataOffset, Int32 count, out Int32 bits, out Boolean signed)
@@ -537,6 +604,20 @@ public sealed class OpenJpegDecoder : ImageDecoder
             if (result > 255) result = 255;
 
             return (Byte)result;
+        }
+
+        private static UInt16 ToUInt16(Int32 value, Int32 bits, Boolean signed)
+        {
+            if (bits <= 0 || bits > 31) bits = 8;
+
+            var sample = (Int64)value;
+            if (signed) sample += 1L << (bits - 1);
+
+            var result = sample * 65535 / ((1L << bits) - 1);
+            if (result < 0) result = 0;
+            if (result > 65535) result = 65535;
+
+            return (UInt16)result;
         }
 
         private static StreamState GetState(IntPtr userData) => (StreamState)GCHandle.FromIntPtr(userData).Target;

@@ -14,6 +14,7 @@ namespace XUnitTest;
 /// 样本由 <c>opj_compress -n 1</c> 生成（<c>Tools/TestMatrix/Assets/openjpeg-odd.jp2</c>）。
 /// 系统没有 OpenJPEG 时解码类用例提前返回；格式识别与注册不依赖原生库，任何平台都执行。
 /// </remarks>
+[Collection("NativeCodec")]
 public class OpenJpegTests
 {
     [Fact]

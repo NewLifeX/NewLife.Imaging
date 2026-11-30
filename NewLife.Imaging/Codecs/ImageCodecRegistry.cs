@@ -96,6 +96,15 @@ public sealed class ImageCodecRegistry
             if (OpenJpegDecoder.IsAvailable) Add(new OpenJpegDecoder(), 0);
             if (LibJxlDecoder.IsAvailable) Add(new LibJxlDecoder(), 0);
 
+            // 系统编码线与解码线并存：HEIC 仍由纯托管 HeicEncoder 默认承接，需要 x265 时可调用 LibHeifEncoder.RegisterHeic() 提升优先级
+            if (LibHeifEncoder.IsAvailable)
+            {
+                Add(new LibHeifEncoder(), 0);
+                Add(new LibHeifEncoder(true), 0);
+            }
+            if (OpenJpegEncoder.IsAvailable) Add(new OpenJpegEncoder(), 0);
+            if (LibJxlEncoder.IsAvailable) Add(new LibJxlEncoder(), 0);
+
             // macOS 的 ImageIO 只做兜底：托管实现已经覆盖的格式仍由托管实现先命中
             if (MacImageIOCodec.IsAvailable) Add(new MacImageIOCodec(), 0);
 #endif

@@ -408,6 +408,35 @@ public sealed class HeicEncodeOptions : ImageEncodeOptions
     public Int32 GainMapQuality { get; init; } = 90;
 }
 
+/// <summary>JPEG 2000 编码选项</summary>
+public sealed class Jpeg2000EncodeOptions : ImageEncodeOptions
+{
+    /// <summary>是否无损编码；true 使用 5/3 可逆小波，false 使用 9/7 不可逆小波</summary>
+    public Boolean Lossless { get; init; } = true;
+
+    /// <summary>有损压缩比，仅在 <see cref="Lossless"/> 为 false 时生效；数值越大体积越小</summary>
+    public Single CompressionRatio { get; init; } = 10;
+
+    /// <summary>小波分解层数，默认 6</summary>
+    public Int32 NumResolution { get; init; } = 6;
+
+    /// <summary>是否写入 JP2 容器；false 输出裸 J2K 码流</summary>
+    public Boolean UseContainer { get; init; } = true;
+}
+
+/// <summary>JPEG XL 编码选项</summary>
+public sealed class JxlEncodeOptions : ImageEncodeOptions
+{
+    /// <summary>是否无损编码；为 true 时忽略 <see cref="Distance"/></summary>
+    public Boolean Lossless { get; init; }
+
+    /// <summary>VarDCT 距离，越小质量越高；为空时按 <see cref="ImageEncodeOptions.Quality"/> 推算</summary>
+    public Single? Distance { get; init; }
+
+    /// <summary>编码努力程度，0 到 9，默认 7</summary>
+    public Int32 Effort { get; init; } = 7;
+}
+
 /// <summary>JPEG 编码选项</summary>
 public sealed class JpegEncodeOptions : ImageEncodeOptions
 {

@@ -14,6 +14,7 @@ namespace XUnitTest;
 /// 样本由 <c>cjxl -q 90</c> 生成（<c>Tools/TestMatrix/Assets/libjxl-odd.jxl</c>）。
 /// 系统没有 libjxl 时解码类用例提前返回；格式识别与注册不依赖原生库，任何平台都执行。
 /// </remarks>
+[Collection("NativeCodec")]
 public class LibJxlTests
 {
     [Fact]
