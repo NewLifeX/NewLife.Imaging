@@ -42,6 +42,7 @@
     <ProjectReference Include="..\NewLife.Imaging\NewLife.Imaging.csproj" />
     <ProjectReference Include="..\Adapters\NewLife.Imaging.SystemDrawing\NewLife.Imaging.SystemDrawing.csproj" />
     <ProjectReference Include="..\Adapters\NewLife.Imaging.SkiaSharp\NewLife.Imaging.SkiaSharp.csproj" />
+    <ProjectReference Include="..\Adapters\NewLife.Imaging.Native\NewLife.Imaging.Native.csproj" />
   </ItemGroup>
 
   <ItemGroup>
