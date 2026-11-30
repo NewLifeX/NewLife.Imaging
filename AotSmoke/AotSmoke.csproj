@@ -16,4 +16,9 @@
   <ItemGroup>
     <ProjectReference Include="..\NewLife.Imaging\NewLife.Imaging.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\Tools\TestMatrix\Assets\text-page.jb2" Link="Assets\text-page.jb2" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\Tools\TestMatrix\Assets\openjpeg-odd.jp2" Link="Assets\openjpeg-odd.jp2" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

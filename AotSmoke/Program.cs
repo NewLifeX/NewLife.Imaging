@@ -31,6 +31,23 @@ Check("WebP", () => RoundTrip(new WebPCodec(), frame, true));
 Check("QOI", () => RoundTrip(new QoiCodec(), frame, true));
 Check("PNM", () => RoundTrip(new PnmCodec(), frame, true));
 
+// net10.0 纯托管重型 codec：编码/解码与容器解析都必须能在 AOT 下运行
+Check("HEIC", () => RoundTripPair(new HeicEncoder(), new HeifDecoder(), frame, false));
+Check("AVIF", () => RoundTrip(new AvifCodec(), frame, false));
+Check("JPEG XL", () => RoundTrip(new JpegXlCodec(), frame, true, new JxlEncodeOptions { Lossless = true, Effort = 1 }));
+Check("JBIG2", () =>
+{
+    var data = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Assets", "text-page.jb2"));
+    var decoded = new Jbig2Decoder().Decode(data);
+    if (decoded.Width < 1000 || decoded.Height < 1000) throw new InvalidOperationException("JBIG2 size");
+});
+Check("JPEG 2000", () =>
+{
+    var data = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Assets", "openjpeg-odd.jp2"));
+    var decoded = new Jpeg2000Decoder().Decode(data);
+    if (decoded.Width != 17 || decoded.Height != 9) throw new InvalidOperationException("JP2 size");
+});
+
 var icon = ImageFrame.Create(32, 32, PixelFormat.Rgba32);
 icon.GetPixelSpan().Fill(128);
 Check("ICO", () => RoundTrip(new IcoCodec(), icon, true));
@@ -107,12 +124,17 @@ void Check(String name, Action action)
     }
 }
 
-static void RoundTrip(IImageCodecInfo info, ImageFrame source, Boolean lossless)
+static void RoundTrip(IImageCodecInfo info, ImageFrame source, Boolean lossless, ImageEncodeOptions options = null)
 {
     if (info is not IImageEncoder encoder || info is not IImageDecoder decoder)
         throw new InvalidOperationException("codec role missing");
 
-    var data = encoder.Encode(source);
+    RoundTripPair(encoder, decoder, source, lossless, options);
+}
+
+static void RoundTripPair(IImageEncoder encoder, IImageDecoder decoder, ImageFrame source, Boolean lossless, ImageEncodeOptions options = null)
+{
+    var data = encoder.Encode(source, options);
     var decoded = decoder.Decode(data, new ImageDecodeOptions { Format = PixelFormat.Rgba32 });
     if (decoded.Width != source.Width || decoded.Height != source.Height)
         throw new InvalidOperationException($"size {decoded.Width}x{decoded.Height}");
