@@ -51,6 +51,7 @@
     <!-- JPEG XL 与 JPEG 2000 样本：由 cjxl / opj_compress 生成 -->
     <None Include="..\Tools\TestMatrix\Assets\libjxl-*.*" Link="Assets\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\Tools\TestMatrix\Assets\openjpeg-*.*" Link="Assets\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\Tools\TestMatrix\Assets\jbig2-*.*" Link="Assets\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <!-- macOS ImageIO 真机用例：PNG/JPEG 与 Alpha 样本 -->
     <None Include="..\Tools\TestMatrix\Assets\imagesharp-photo.png" Link="Assets\imagesharp-photo.png" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\Tools\TestMatrix\Assets\imagesharp-photo.jpg" Link="Assets\imagesharp-photo.jpg" CopyToOutputDirectory="PreserveNewest" />

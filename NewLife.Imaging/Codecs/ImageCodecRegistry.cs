@@ -84,6 +84,7 @@ public sealed class ImageCodecRegistry
             Add(new HdrCodec());
             Add(new ExrCodec());
             Add(new PsdCodec());
+            Add(new Jbig2Codec());
 
             // 主包内自研的纯托管 HEIC 编码器，不依赖任何第三方编解码包或原生库，所有目标框架统一注册
             Add(new HeicEncoder());

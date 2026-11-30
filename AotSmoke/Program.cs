@@ -44,6 +44,14 @@ var icon = ImageFrame.Create(32, 32, PixelFormat.Rgba32);
 icon.GetPixelSpan().Fill(128);
 Check("ICO", () => RoundTrip(new IcoCodec(), icon, true));
 
+// 主包内置 JBIG2 解码必须能在 AOT 下运行
+Check("JBIG2", () =>
+{
+    var data = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Assets", "jbig2-s.jb2"));
+    var decoded = new Jbig2Codec().Decode(data);
+    if (decoded.Width <= 0 || decoded.Height <= 0) throw new InvalidOperationException("jbig2 decode");
+});
+
 Check("Processing", () =>
 {
     var resized = ImageProcessor.Resize(frame, 16, 12);

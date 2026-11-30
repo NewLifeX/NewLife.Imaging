@@ -18,4 +18,8 @@
     <ProjectReference Include="..\Adapters\NewLife.Imaging.Native\NewLife.Imaging.Native.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Include="..\Tools\TestMatrix\Assets\jbig2-s.jb2" Link="Assets\jbig2-s.jb2" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

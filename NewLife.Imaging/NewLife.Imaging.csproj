@@ -36,7 +36,7 @@
     <PackageIcon>leaf.png</PackageIcon>
     <RepositoryUrl>https://github.com/NewLifeX/NewLife.Imaging</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
-    <PackageTags>图像;Image;PNG;JPEG;GIF;WebP;像素;绘制;新生命团队;NewLife;$(AssemblyName)</PackageTags>
+    <PackageTags>图像;Image;PNG;JPEG;GIF;WebP;JBIG2;像素;绘制;新生命团队;NewLife;$(AssemblyName)</PackageTags>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PublishRepositoryUrl>true</PublishRepositoryUrl>
     <EmbedUntrackedSources>true</EmbedUntrackedSources>
