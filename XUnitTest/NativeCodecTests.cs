@@ -45,6 +45,8 @@ public class NativeCodecTests
         if (LibPngEncoder.IsAvailable) Assert.IsType<LibPngEncoder>(registry.FindEncoder("png"));
         if (LibWebPEncoder.IsAvailable) Assert.IsType<LibWebPEncoder>(registry.FindEncoder("webp"));
         if (LibTiffEncoder.IsAvailable) Assert.IsType<LibTiffEncoder>(registry.FindEncoder("tif"));
+        if (LibWebPDecoder.IsAvailable) Assert.IsType<LibWebPDecoder>(registry.FindDecoder("webp"));
+        if (LibTiffDecoder.IsAvailable) Assert.IsType<LibTiffDecoder>(registry.FindDecoder("tif"));
     }
 
     [Fact]
@@ -272,6 +274,105 @@ public class NativeCodecTests
     }
 
     [Fact]
+    [DisplayName("libpng 高级选项回退托管生成索引 PNG")]
+    public void LibPng_IndexedFallback()
+    {
+        if (!LibPngEncoder.IsAvailable) return;
+
+        var source = CreateGradient(8, 8, PixelFormat.Rgba32);
+        using var buffer = new CodecBufferWriter();
+        new LibPngEncoder().Encode(source, buffer, new PngEncodeOptions { Indexed = true });
+
+        var data = buffer.ToArray();
+        Assert.Equal(3, data[25]);
+        AssertClose(source, new PngCodec().Decode(data), 0);
+    }
+
+    [Fact]
+    [DisplayName("libpng 多帧写入回退托管生成 APNG")]
+    public void LibPng_ApngFallback()
+    {
+        if (!LibPngEncoder.IsAvailable) return;
+
+        using var buffer = new CodecBufferWriter();
+        using (var writer = new LibPngEncoder().CreateWriter(buffer))
+        {
+            foreach (var color in new[] { (255, 0, 0), (0, 255, 0) })
+            {
+                var frame = CreateSolid(8, 8, (Byte)color.Item1, (Byte)color.Item2, (Byte)color.Item3);
+                writer.BeginFrame(frame.Width, frame.Height, frame.Format);
+                writer.WriteRows(frame.GetPixelSpan(), frame.Height, frame.Stride);
+                writer.CommitFrame();
+            }
+            writer.Commit();
+        }
+
+        using var reader = new PngCodec().OpenFrames(buffer.ToArray());
+        Assert.Equal(2, reader.FrameCount);
+    }
+
+    [Fact]
+    [DisplayName("libtiff 16 位与多页回退托管")]
+    public void LibTiff_AdvancedFallback()
+    {
+        if (!LibTiffEncoder.IsAvailable) return;
+
+        var wide = CreateGradient(8, 8, PixelFormat.Rgb48);
+        using var wideBuffer = new CodecBufferWriter();
+        new LibTiffEncoder().Encode(wide, wideBuffer);
+
+        var wideData = wideBuffer.ToArray();
+        var managedWide = new TiffCodec().Decode(wideData, new ImageDecodeOptions { Format = PixelFormat.Rgb48 });
+        Assert.Equal(wide.GetPixelSpan().ToArray(), managedWide.GetPixelSpan().ToArray());
+        var nativeWide = new LibTiffDecoder().Decode(wideData, new ImageDecodeOptions { Format = PixelFormat.Rgb48 });
+        Assert.Equal(wide.GetPixelSpan().ToArray(), nativeWide.GetPixelSpan().ToArray());
+
+        using var pages = new CodecBufferWriter();
+        using (var writer = new LibTiffEncoder().CreateWriter(pages))
+        {
+            foreach (var color in new[] { (255, 0, 0), (0, 255, 0) })
+            {
+                var frame = CreateSolidRgb(8, 8, (Byte)color.Item1, (Byte)color.Item2, (Byte)color.Item3);
+                writer.BeginFrame(frame.Width, frame.Height, frame.Format);
+                writer.WriteRows(frame.GetPixelSpan(), frame.Height, frame.Stride);
+                writer.CommitFrame();
+            }
+            writer.Commit();
+        }
+
+        using var reader = new LibTiffDecoder().OpenFrames(pages.ToArray());
+        Assert.Equal(2, reader.FrameCount);
+    }
+
+    [Fact]
+    [DisplayName("libwebp 非默认 effort 与动画回退托管")]
+    public void LibWebP_AdvancedFallback()
+    {
+        if (!LibWebPEncoder.IsAvailable) return;
+
+        var source = CreateGradient(16, 12, PixelFormat.Rgba32);
+        using var effort = new CodecBufferWriter();
+        new LibWebPEncoder().Encode(source, effort, new WebpEncodeOptions { Lossless = true, Effort = 8 });
+        AssertClose(source, new WebPCodec().Decode(effort.ToArray()), 0);
+
+        using var animation = new CodecBufferWriter();
+        using (var writer = new LibWebPEncoder().CreateWriter(animation))
+        {
+            foreach (var color in new[] { (255, 0, 0), (0, 255, 0) })
+            {
+                var frame = CreateSolid(8, 8, (Byte)color.Item1, (Byte)color.Item2, (Byte)color.Item3);
+                writer.BeginFrame(frame.Width, frame.Height, frame.Format);
+                writer.WriteRows(frame.GetPixelSpan(), frame.Height, frame.Stride);
+                writer.CommitFrame();
+            }
+            writer.Commit();
+        }
+
+        using var reader = new WebPCodec().OpenFrames(animation.ToArray());
+        Assert.Equal(2, reader.FrameCount);
+    }
+
+    [Fact]
     [DisplayName("libwebp 无损与有损往返")]
     public void LibWebP_RoundTrip()
     {
@@ -319,6 +420,24 @@ public class NativeCodecTests
                 span[offset + 1] = g;
                 span[offset + 2] = b;
                 span[offset + 3] = 255;
+            }
+        }
+
+        return frame;
+    }
+
+    private static ImageFrame CreateSolidRgb(Int32 width, Int32 height, Byte r, Byte g, Byte b)
+    {
+        var frame = new ImageFrame(width, height, PixelFormat.Rgb24);
+        var span = frame.GetPixelSpan();
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                var offset = y * frame.Stride + x * 3;
+                span[offset] = r;
+                span[offset + 1] = g;
+                span[offset + 2] = b;
             }
         }
 

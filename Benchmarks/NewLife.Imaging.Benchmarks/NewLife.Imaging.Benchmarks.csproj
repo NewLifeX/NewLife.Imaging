@@ -24,5 +24,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\NewLife.Imaging\NewLife.Imaging.csproj" />
+    <ProjectReference Include="..\..\Adapters\NewLife.Imaging.Native\NewLife.Imaging.Native.csproj" />
   </ItemGroup>
 </Project>

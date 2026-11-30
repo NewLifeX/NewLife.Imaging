@@ -2,6 +2,7 @@ using NewLife.Imaging;
 using NewLife.Imaging.Codecs;
 using NewLife.Imaging.Drawing;
 using NewLife.Imaging.Fonts;
+using NewLife.Imaging.Native;
 using NewLife.Imaging.Processing;
 
 // AOT 冒烟：覆盖全部内置编解码、处理、绘制与内存来源。
@@ -96,6 +97,19 @@ Check("LibHeif", () =>
     // 未安装 libheif 时返回 false，安装后返回 true；两种结果都必须可执行
     _ = LibHeifCodec.IsAvailable;
     _ = LibHeifCodec.LibraryVersion;
+});
+
+Check("NativeCodecs", () =>
+{
+    // 状态查询与注册入口必须在 AOT 下可用；装库时顺带跑一条往返
+    var status = NativeCodecs.GetStatus();
+    if (status.Count != 8) throw new InvalidOperationException($"status count {status.Count}");
+
+    _ = NativeCodecs.RegisterNative(new NativeRegisterOptions { PreferNative = false });
+    if (TurboJpegEncoder.IsAvailable) RoundTripPair(new TurboJpegEncoder(), new TurboJpegDecoder(), frame, false);
+    if (LibPngEncoder.IsAvailable) RoundTripPair(new LibPngEncoder(), new LibPngDecoder(), frame, true);
+    if (LibWebPEncoder.IsAvailable) RoundTripPair(new LibWebPEncoder(), new LibWebPDecoder(), frame, true);
+    if (LibTiffEncoder.IsAvailable) RoundTripPair(new LibTiffEncoder(), new LibTiffDecoder(), frame, true);
 });
 
 Console.WriteLine($"AOT smoke failures={failures}");
