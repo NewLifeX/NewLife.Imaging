@@ -45,6 +45,9 @@ jobs:
     - name: Build
       run: |
         dotnet pack --no-restore --version-suffix ${{ env.VERSION }} -c Release -o out NewLife.Imaging/NewLife.Imaging.csproj
+    - name: Pack native adapters
+      run: |
+        dotnet pack --no-restore --version-suffix ${{ env.VERSION }} -c Release -o out Adapters/NewLife.Imaging.Native/NewLife.Imaging.Native.csproj
     - name: Package consumer smoke
       # 下游只加 PackageReference 的端到端验证：从本地 out 目录装包、编译并运行，失败即不发包
       shell: bash
@@ -69,14 +72,17 @@ jobs:
         </configuration>
         EOF
         dotnet add package NewLife.Imaging --version "$ver" >/dev/null
+        dotnet add package NewLife.Imaging.Native --version "$ver" >/dev/null
         cat > Program.cs <<'EOF'
         using NewLife.Imaging;
         using NewLife.Imaging.Codecs;
+        using NewLife.Imaging.Native;
 
         var frame = ImageFrame.Create(2, 2, PixelFormat.Rgb24);
         var png = new PngCodec().Encode(frame);
         var decoded = ImageCodecs.Decode(png);
-        Console.WriteLine($"{frame.Width}x{frame.Height} stride={frame.Stride} decoded={decoded.Width}x{decoded.Height}");
+        var native = NativeCodecs.GetStatus();
+        Console.WriteLine($"{frame.Width}x{frame.Height} stride={frame.Stride} decoded={decoded.Width}x{decoded.Height} native={native.Count(s => s.IsAvailable)}/{native.Count}");
         return frame.Data.Length == 12 && decoded.Width == 2 && decoded.Height == 2 ? 0 : 1;
         EOF
         dotnet run -c Release --nologo

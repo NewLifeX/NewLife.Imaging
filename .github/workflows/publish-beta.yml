@@ -5,6 +5,7 @@ on:
     branches: [ master ]
     paths:
       - 'NewLife.Imaging/**'
+      - 'Adapters/NewLife.Imaging.Native/**'
   workflow_dispatch:
 
 # GitHub Packages 需要 packages: write，Trusted Publishing 需要 id-token: write
@@ -29,9 +30,11 @@ jobs:
     - name: Restore
       run: |
         dotnet restore NewLife.Imaging/NewLife.Imaging.csproj
+        dotnet restore Adapters/NewLife.Imaging.Native/NewLife.Imaging.Native.csproj
     - name: Build
       run: |
         dotnet pack --no-restore --version-suffix $(date "+%Y.%m%d-beta%H%M") -c Release -o out NewLife.Imaging/NewLife.Imaging.csproj
+        dotnet pack --no-restore --version-suffix $(date "+%Y.%m%d-beta%H%M") -c Release -o out Adapters/NewLife.Imaging.Native/NewLife.Imaging.Native.csproj
     - name: NuGet login (OIDC)
       id: nuget-login
       continue-on-error: true

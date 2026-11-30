@@ -34,6 +34,8 @@ jobs:
       run: |
         dotnet build NewLife.Imaging/NewLife.Imaging.csproj -f net8.0 -c Release -warnaserror:IL2026,IL2046,IL2057,IL2060,IL2067,IL2070,IL2071,IL2072,IL2075,IL2091,IL2093,IL2095,IL2111,IL3000,IL3002,IL3050
         dotnet build NewLife.Imaging/NewLife.Imaging.csproj -f net10.0 -c Release -warnaserror:IL2026,IL2046,IL2057,IL2060,IL2067,IL2070,IL2071,IL2072,IL2075,IL2091,IL2093,IL2095,IL2111,IL3000,IL3002,IL3050
+        dotnet build Adapters/NewLife.Imaging.Native/NewLife.Imaging.Native.csproj -f net8.0 -c Release -warnaserror:IL2026,IL2046,IL2057,IL2060,IL2067,IL2070,IL2071,IL2072,IL2075,IL2091,IL2093,IL2095,IL2111,IL3000,IL3002,IL3050
+        dotnet build Adapters/NewLife.Imaging.Native/NewLife.Imaging.Native.csproj -f net10.0 -c Release -warnaserror:IL2026,IL2046,IL2057,IL2060,IL2067,IL2070,IL2071,IL2072,IL2075,IL2091,IL2093,IL2095,IL2111,IL3000,IL3002,IL3050
 
   # NativeAOT 发布与运行冒烟：linux-x64
   aot:
@@ -49,7 +51,7 @@ jobs:
         dotnet-version: |
           10.x
     - name: Install NativeAOT Prerequisites (Linux)
-      run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev
+      run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev libturbojpeg0 libpng16-16 libwebp7 libtiff6
     - name: JIT 基线冒烟
       # 同一冒烟工程以 JIT 运行，为 AOT 结果提供对照
       run: dotnet run -c Release --project AotSmoke/AotSmoke.csproj
