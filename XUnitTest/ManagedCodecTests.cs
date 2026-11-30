@@ -96,7 +96,16 @@ public class ManagedCodecTests
 
         if (!LibHeifCodec.IsAvailable) return;
 
-        var native = ImageProcessor.Convert(new LibHeifCodec().Decode(data), PixelFormat.Rgba32);
+        ImageFrame native;
+        try
+        {
+            native = ImageProcessor.Convert(new LibHeifCodec().Decode(data), PixelFormat.Rgba32);
+        }
+        catch (InvalidDataException ex) when (ex.Message.Contains("No decoding plugin", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
         Assert.Equal(managed.Width, native.Width);
         Assert.Equal(managed.Height, native.Height);
         AssertPixelsClose(managed, native, 2);

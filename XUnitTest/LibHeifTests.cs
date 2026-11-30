@@ -76,7 +76,15 @@ public class LibHeifTests
         if (!LibHeifCodec.IsAvailable) return;
 
         var data = ReadFile("libheif-photo.heic");
-        var frame = new LibHeifCodec().Decode(data);
+        ImageFrame frame;
+        try
+        {
+            frame = new LibHeifCodec().Decode(data);
+        }
+        catch (InvalidDataException ex) when (ex.Message.Contains("No decoding plugin", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
 
         Assert.Equal(PixelFormat.Rgba32, frame.Format);
         Assert.Equal(256, frame.Width);
@@ -93,7 +101,15 @@ public class LibHeifTests
         if (!LibHeifCodec.IsAvailable) return;
 
         var data = ReadFile("libheif-photo.avif");
-        var frame = new LibHeifCodec().Decode(data, new ImageDecodeOptions { Format = PixelFormat.Bgra32 });
+        ImageFrame frame;
+        try
+        {
+            frame = new LibHeifCodec().Decode(data, new ImageDecodeOptions { Format = PixelFormat.Bgra32 });
+        }
+        catch (InvalidDataException ex) when (ex.Message.Contains("No decoding plugin", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
 
         Assert.Equal(PixelFormat.Bgra32, frame.Format);
         Assert.Equal(256, frame.Width);

@@ -47,6 +47,10 @@
     <None Include="..\Tools\TestMatrix\Assets\text-page.jb2" Link="Assets\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <!-- HEIC Main10 与 PQ 样本：Sdcb.SimdCodecs CC0 HEIF 测试图 -->
     <None Include="..\Tools\TestMatrix\Assets\sdcb-heif-*.*" Link="Assets\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <!-- macOS ImageIO 真机用例：PNG/JPEG 与 Alpha 样本 -->
+    <None Include="..\Tools\TestMatrix\Assets\imagesharp-photo.png" Link="Assets\imagesharp-photo.png" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\Tools\TestMatrix\Assets\imagesharp-photo.jpg" Link="Assets\imagesharp-photo.jpg" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\Tools\TestMatrix\Assets\imagesharp-alpha.png" Link="Assets\imagesharp-alpha.png" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

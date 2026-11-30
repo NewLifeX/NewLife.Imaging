@@ -34,7 +34,7 @@ jobs:
     - name: Build
       run: dotnet build -c Release --nologo
     - name: Native image libraries
-      run: sudo apt-get update && sudo apt-get install -y libheif1 libopenjp2-7 libjxl0.7 || true
+      run: sudo apt-get update && sudo apt-get install -y libheif1 libheif-plugin-libde265 libheif-plugin-dav1d libopenjp2-7 libjxl0.7 || true
     - name: Test
       run: dotnet test -c Release --no-build --nologo --blame-hang-timeout 10m
 
@@ -63,7 +63,7 @@ jobs:
           10.x
     - name: Native image libraries (linux)
       if: runner.os == 'Linux'
-      run: sudo apt-get update && sudo apt-get install -y libheif1 libopenjp2-7 libjxl0.7 || true
+      run: sudo apt-get update && sudo apt-get install -y libheif1 libheif-plugin-libde265 libheif-plugin-dav1d libopenjp2-7 libjxl0.7 || true
     - name: Test
       run: dotnet test -c Release --nologo --blame-hang-timeout 15m
     - name: Windows interop tests
@@ -72,6 +72,22 @@ jobs:
     - name: Net45 Smoke
       if: matrix.rid == 'win-x64'
       run: dotnet run --project Samples/Net45Smoke/Net45Smoke.csproj -c Release
+
+  # macOS 系统 ImageIO 真机解码：系统框架只在 macOS 存在，单独跑该组用例。
+  macos-imageio:
+    name: macos-imageio (macos-latest)
+    runs-on: macos-latest
+    timeout-minutes: 30
+
+    steps:
+    - uses: actions/checkout@v7
+    - name: Setup dotNET
+      uses: actions/setup-dotnet@v6
+      with:
+        dotnet-version: |
+          10.x
+    - name: Test macOS ImageIO
+      run: dotnet test XUnitTest/XUnitTest.csproj -c Release -f net10.0 --nologo --filter FullyQualifiedName~MacImageIOCodecTests --blame-hang-timeout 10m
 
   # SIMD 回退：关闭硬件内建后，标量/低阶向量路径必须与默认路径结果一致。
   simd-off:
