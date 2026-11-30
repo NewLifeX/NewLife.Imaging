@@ -2,12 +2,14 @@
   <PropertyGroup>
     <TargetFrameworks>net8.0-windows10.0.19041.0;net10.0-windows10.0.19041.0</TargetFrameworks>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
-    <OutputPath>..\..\Bin\WindowsInteropTest</OutputPath>
+    <OutputPath>..\Bin\WindowsInteropTest</OutputPath>
+    <!-- TRX、覆盖率与 blame 转储统一落到 Bin，不污染仓库根目录 -->
+    <VSTestResultsDirectory>$(MSBuildProjectDirectory)\..\Bin\TestResults\$(MSBuildProjectName)\</VSTestResultsDirectory>
     <ImplicitUsings>enable</ImplicitUsings>
     <IsPackable>false</IsPackable>
     <LangVersion>latest</LangVersion>
     <SignAssembly>True</SignAssembly>
-    <AssemblyOriginatorKeyFile>..\..\Doc\newlife.snk</AssemblyOriginatorKeyFile>
+    <AssemblyOriginatorKeyFile>..\Doc\newlife.snk</AssemblyOriginatorKeyFile>
   </PropertyGroup>
 
   <ItemGroup>
@@ -20,7 +22,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\NewLife.Imaging.Interop.WindowsImaging\NewLife.Imaging.Interop.WindowsImaging.csproj" />
+    <ProjectReference Include="..\NewLife.Imaging\NewLife.Imaging.csproj" />
   </ItemGroup>
-
 </Project>

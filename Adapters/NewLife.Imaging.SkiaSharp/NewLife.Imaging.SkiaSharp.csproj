@@ -1,8 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
-    <AssemblyTitle>NewLife Imaging System.Drawing Interop</AssemblyTitle>
-    <Description>System.Drawing.Bitmap interop for NewLife.Imaging. 与 System.Drawing.Bitmap 互转，仅 Windows 运行时可用。</Description>
+    <AssemblyTitle>NewLife Imaging SkiaSharp Interop</AssemblyTitle>
+    <Description>SkiaSharp bitmap interop for NewLife.Imaging. 与 SkiaSharp 的 SKBitmap/SKImage 互转。</Description>
     <Company>新生命开发团队</Company>
     <Copyright>©2002-2026 新生命开发团队</Copyright>
     <VersionPrefix>1.0</VersionPrefix>
@@ -15,20 +15,19 @@
     <GenerateDocumentationFile>True</GenerateDocumentationFile>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
-    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <SignAssembly>True</SignAssembly>
     <AssemblyOriginatorKeyFile>..\..\Doc\newlife.snk</AssemblyOriginatorKeyFile>
   </PropertyGroup>
 
   <PropertyGroup>
-    <PackageId>NewLife.Imaging.Interop.SystemDrawing</PackageId>
-    <PackageDescription>System.Drawing.Bitmap interop for NewLife.Imaging: convert Bitmap to ImageFrame and back on Windows. 与 System.Drawing.Bitmap 互转的独立桥接包。</PackageDescription>
+    <PackageId>NewLife.Imaging.SkiaSharp</PackageId>
+    <PackageDescription>SkiaSharp bitmap interop for NewLife.Imaging: convert SKBitmap/SKImage to ImageFrame and back. 与 SkiaSharp 互转的独立桥接包。</PackageDescription>
     <Authors>$(Company)</Authors>
     <PackageProjectUrl>https://newlifex.com</PackageProjectUrl>
     <PackageIcon>leaf.png</PackageIcon>
     <RepositoryUrl>https://github.com/NewLifeX/NewLife.Imaging</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
-    <PackageTags>图像;Image;System.Drawing;Bitmap;互操作;新生命团队;NewLife;$(AssemblyName)</PackageTags>
+    <PackageTags>图像;Image;SkiaSharp;互操作;新生命团队;NewLife;$(AssemblyName)</PackageTags>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PublishRepositoryUrl>true</PublishRepositoryUrl>
     <EmbedUntrackedSources>true</EmbedUntrackedSources>
@@ -41,8 +40,7 @@
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
-    <PackageReference Include="System.Drawing.Common" Version="8.0.2" Condition="'$(TargetFramework)' == 'net8.0'" />
-    <PackageReference Include="System.Drawing.Common" Version="11.0.0" Condition="'$(TargetFramework)' == 'net10.0'" />
+    <PackageReference Include="SkiaSharp" Version="3.119.4" />
   </ItemGroup>
 
   <ItemGroup>

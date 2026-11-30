@@ -1,51 +1,35 @@
+using System;
 using System.ComponentModel;
 using System.IO;
+
 using NewLife.Imaging;
 using NewLife.Imaging.Codecs;
-using NewLife.Imaging.Interop;
+
 using Windows.Graphics.Imaging;
 using Windows.Storage.Streams;
+
 using Xunit;
+
 using PixelFormat = NewLife.Imaging.PixelFormat;
 
 namespace XUnitTest;
 
-/// <summary>Windows 系统图像管线 HEIC/AVIF 解码测试</summary>
+/// <summary>Windows 系统图像管线 HEIC 解码测试</summary>
 /// <remarks>
-/// 依赖系统已安装 HEIF/HEVC 与 AV1 图像扩展；缺失时相关用例以「提前返回」跳过，
+/// 依赖系统已安装 HEIF/HEVC 图像扩展；缺失时相关用例以「提前返回」跳过，
 /// 与仓库其它 Windows 专属用例的处理方式一致。
 /// </remarks>
-public class WindowsImagingDecoderTests
+public class WindowsImagingHeicTests
 {
-    [Fact]
-    [DisplayName("识别 HEIC 与 AVIF 的 ftyp 品牌")]
-    public void DetectsFormatBrands()
-    {
-        var decoder = new WindowsImagingDecoder();
-
-        Assert.True(decoder.TryDetectFormat(Brand("heic"), out var heic));
-        Assert.Equal("HEIC", heic);
-        Assert.True(decoder.TryDetectFormat(Brand("mif1"), out var mif1));
-        Assert.Equal("HEIC", mif1);
-        Assert.True(decoder.TryDetectFormat(Brand("avif"), out var avif));
-        Assert.Equal("AVIF", avif);
-        Assert.True(decoder.TryDetectFormat(Brand("avis"), out var avis));
-        Assert.Equal("AVIF", avis);
-
-        Assert.False(decoder.TryDetectFormat(Brand("jpeg"), out _));
-        Assert.False(decoder.TryDetectFormat([1, 2, 3], out _));
-        Assert.False(decoder.TryDetectFormat([], out _));
-    }
-
     [Fact]
     [DisplayName("非法数据被拒绝，缺失编解码器时给出明确错误")]
     public void DecodeGarbageThrows()
     {
-        var decoder = new WindowsImagingDecoder();
+        var codec = WindowsImagingCodec.Create("heic");
         var data = new Byte[64];
         Brand("heic").CopyTo(data, 0);
 
-        var ex = Record.Exception(() => decoder.Decode(data));
+        var ex = Record.Exception(() => codec.Decode(data));
         Assert.NotNull(ex);
         Assert.True(ex is InvalidDataException or NotSupportedException, ex.GetType().Name);
         if (ex is NotSupportedException) Assert.Contains("codec", ex.Message);
@@ -60,8 +44,7 @@ public class WindowsImagingDecoderTests
         // 系统未安装 HEIF 编码器时跳过
         if (encoded == null) return;
 
-        var decoder = new WindowsImagingDecoder();
-        var decoded = decoder.Decode(encoded);
+        var decoded = WindowsImagingCodec.Create("heic").Decode(encoded, new ImageDecodeOptions { Format = PixelFormat.Rgba32 });
 
         Assert.Equal(source.Width, decoded.Width);
         Assert.Equal(source.Height, decoded.Height);
@@ -75,21 +58,11 @@ public class WindowsImagingDecoderTests
         var encoded = TryEncodeHeic(CreateFrame(24, 12));
         if (encoded == null) return;
 
-        var decoder = new WindowsImagingDecoder();
-        Assert.True(decoder.TryReadInfo(encoded, out var info));
+        var codec = WindowsImagingCodec.Create("heic");
+        Assert.True(codec.TryReadInfo(encoded, out var info));
         Assert.Equal(24, info.Width);
         Assert.Equal(12, info.Height);
         Assert.Equal("HEIC", info.Format);
-    }
-
-    [Fact]
-    [DisplayName("注册后可按扩展名找到解码器")]
-    public void RegistersIntoGlobalRegistry()
-    {
-        var decoder = WindowsImagingDecoder.Register();
-
-        Assert.Same(decoder, ImageCodecs.FindDecoder("heic"));
-        Assert.NotNull(ImageCodecs.FindDecoder("avif"));
     }
 
     private static Byte[] Brand(String brand)

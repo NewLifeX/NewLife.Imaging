@@ -1,4 +1,5 @@
 using BenchmarkDotNet.Attributes;
+using BenchmarkDotNet.Configs;
 using BenchmarkDotNet.Running;
 using NewLife.Imaging;
 using NewLife.Imaging.Codecs;
@@ -14,7 +15,11 @@ using NewLife.Imaging.Benchmarks;
 if (args.Length > 0 && args[0].Equals("compare", StringComparison.OrdinalIgnoreCase))
     return PerfCompare.Run(args[1..]);
 
-BenchmarkSwitcher.FromAssembly(typeof(CodecBenchmarks).Assembly).Run(args);
+// 基准产物固定落到 Bin，避免在仓库根目录生成 BenchmarkDotNet.Artifacts
+var artifacts = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "BenchmarkDotNet.Artifacts"));
+var config = ManualConfig.Create(DefaultConfig.Instance).WithArtifactsPath(artifacts);
+
+BenchmarkSwitcher.FromAssembly(typeof(CodecBenchmarks).Assembly).Run(args, config);
 return 0;
 
 /// <summary>与 ImageSharp、Sdcb.SimdCodecs 的编解码对比</summary>

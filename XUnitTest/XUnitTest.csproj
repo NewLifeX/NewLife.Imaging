@@ -5,6 +5,8 @@
     <TargetFrameworks Condition="'$(Configuration)' == 'Debug'">net10.0</TargetFrameworks>
     <TargetFrameworks Condition="'$(Configuration)' != 'Debug'">net8.0;net10.0</TargetFrameworks>
     <OutputPath>..\Bin\UnitTest</OutputPath>
+    <!-- TRX、覆盖率与 blame 转储统一落到 Bin，不污染仓库根目录 -->
+    <VSTestResultsDirectory>$(MSBuildProjectDirectory)\..\Bin\TestResults\$(MSBuildProjectName)\</VSTestResultsDirectory>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
     <IsPackable>false</IsPackable>
@@ -38,8 +40,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\NewLife.Imaging\NewLife.Imaging.csproj" />
-    <ProjectReference Include="..\Adapters\NewLife.Imaging.Interop.SystemDrawing\NewLife.Imaging.Interop.SystemDrawing.csproj" />
-    <ProjectReference Include="..\Adapters\NewLife.Imaging.Interop.SkiaSharp\NewLife.Imaging.Interop.SkiaSharp.csproj" />
+    <ProjectReference Include="..\Adapters\NewLife.Imaging.SystemDrawing\NewLife.Imaging.SystemDrawing.csproj" />
+    <ProjectReference Include="..\Adapters\NewLife.Imaging.SkiaSharp\NewLife.Imaging.SkiaSharp.csproj" />
   </ItemGroup>
 
   <ItemGroup>

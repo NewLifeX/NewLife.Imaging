@@ -1,3 +1,4 @@
+#if WINDOWS
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 
@@ -13,6 +14,7 @@ namespace NewLife.Imaging.Interop;
 /// <remarks>
 /// WinUI 3、UWP 与 WinRT 组件统一用 <see cref="SoftwareBitmap"/> 承载位图，可再交给 <c>SoftwareBitmapSource</c> 显示。
 /// 中转格式为 Bgra8：读取时转成不预乘 Alpha，写出时按需预乘；其他像素格式交由系统做一次转换。
+/// 仅在 Windows 目标框架下编译，不引入 Windows App SDK 依赖。
 /// </remarks>
 [SupportedOSPlatform("windows10.0.19041.0")]
 public static class SoftwareBitmapInterop
@@ -120,3 +122,4 @@ public static class SoftwareBitmapInterop
     }
     #endregion
 }
+#endif

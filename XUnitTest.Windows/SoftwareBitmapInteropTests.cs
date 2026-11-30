@@ -9,7 +9,7 @@ using Windows.Graphics.Imaging;
 
 using Xunit;
 
-namespace NewLife.Imaging.Interop.Windows.Tests;
+namespace XUnitTest;
 
 /// <summary>SoftwareBitmap 与 ImageFrame 互转测试</summary>
 [SupportedOSPlatform("windows10.0.19041.0")]

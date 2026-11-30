@@ -88,7 +88,8 @@ public sealed class WindowsImagingCodec : ImageCodec
             var codec = Create(item);
             if (codec == null) continue;
 
-            ImageCodecs.Register(codec, priority, true);
+            // 替换按类型生效，只有首个实例能清掉既有系统实现；后续实例直接追加，避免同类型互相删除
+            ImageCodecs.Register(codec, priority, list.Count == 0);
             list.Add(codec);
         }
 

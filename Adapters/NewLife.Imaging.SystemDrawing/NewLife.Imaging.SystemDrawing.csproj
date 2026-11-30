@@ -1,9 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFrameworks>net8.0-windows10.0.19041.0;net10.0-windows10.0.19041.0</TargetFrameworks>
-    <EnableWindowsTargeting>true</EnableWindowsTargeting>
-    <AssemblyTitle>NewLife Imaging Windows Imaging Interop</AssemblyTitle>
-    <Description>HEIC/AVIF decoding through the Windows imaging pipeline plus SoftwareBitmap interop. 借助系统图像管线解码 HEIC/AVIF，并与 WinUI/UWP 的 SoftwareBitmap 互转。</Description>
+    <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
+    <AssemblyTitle>NewLife Imaging System.Drawing Interop</AssemblyTitle>
+    <Description>System.Drawing.Bitmap interop for NewLife.Imaging. 与 System.Drawing.Bitmap 互转，仅 Windows 运行时可用。</Description>
     <Company>新生命开发团队</Company>
     <Copyright>©2002-2026 新生命开发团队</Copyright>
     <VersionPrefix>1.0</VersionPrefix>
@@ -16,19 +15,20 @@
     <GenerateDocumentationFile>True</GenerateDocumentationFile>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <SignAssembly>True</SignAssembly>
     <AssemblyOriginatorKeyFile>..\..\Doc\newlife.snk</AssemblyOriginatorKeyFile>
   </PropertyGroup>
 
   <PropertyGroup>
-    <PackageId>NewLife.Imaging.Interop.WindowsImaging</PackageId>
-    <PackageDescription>HEIC/AVIF decoder and SoftwareBitmap interop for NewLife.Imaging backed by the Windows imaging pipeline. 使用系统图像管线解码 HEIC/AVIF 并与 WinUI/UWP SoftwareBitmap 互转的独立适配包。</PackageDescription>
+    <PackageId>NewLife.Imaging.SystemDrawing</PackageId>
+    <PackageDescription>System.Drawing.Bitmap interop for NewLife.Imaging: convert Bitmap to ImageFrame and back on Windows. 与 System.Drawing.Bitmap 互转的独立桥接包。</PackageDescription>
     <Authors>$(Company)</Authors>
     <PackageProjectUrl>https://newlifex.com</PackageProjectUrl>
     <PackageIcon>leaf.png</PackageIcon>
     <RepositoryUrl>https://github.com/NewLifeX/NewLife.Imaging</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
-    <PackageTags>图像;Image;HEIC;HEIF;AVIF;WIC;SoftwareBitmap;WinUI;新生命团队;NewLife;$(AssemblyName)</PackageTags>
+    <PackageTags>图像;Image;System.Drawing;Bitmap;互操作;新生命团队;NewLife;$(AssemblyName)</PackageTags>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PublishRepositoryUrl>true</PublishRepositoryUrl>
     <EmbedUntrackedSources>true</EmbedUntrackedSources>
@@ -41,6 +41,8 @@
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
+    <PackageReference Include="System.Drawing.Common" Version="8.0.2" Condition="'$(TargetFramework)' == 'net8.0'" />
+    <PackageReference Include="System.Drawing.Common" Version="11.0.0" Condition="'$(TargetFramework)' == 'net10.0'" />
   </ItemGroup>
 
   <ItemGroup>
