@@ -22,6 +22,7 @@ internal static class TestTrueTypeFont
             ("cmap", BuildCmap()),
             ("loca", BuildLoca()),
             ("glyf", BuildGlyf()),
+            ("kern", BuildKern()),
         };
 
         var offset = 12 + tables.Count * 16;
@@ -221,6 +222,27 @@ internal static class TestTrueTypeFont
         writer.WriteUInt16(p + 12, 1);
         writer.WriteInt16(p + 14, 50);
         writer.WriteInt16(p + 16, 0);
+
+        return data;
+    }
+
+    private static Byte[] BuildKern()
+    {
+        // Microsoft 版本 0，一个水平格式 0 子表：'A' + 'B' 字距 -100
+        var data = new Byte[24];
+        var writer = new BigEndianWriter(data);
+        writer.WriteUInt16(0, 0);
+        writer.WriteUInt16(2, 1);
+        writer.WriteUInt16(4, 0);
+        writer.WriteUInt16(6, 20);
+        writer.WriteUInt16(8, 0x0001);
+        writer.WriteUInt16(10, 1);
+        writer.WriteUInt16(12, 6);
+        writer.WriteUInt16(14, 0);
+        writer.WriteUInt16(16, 0);
+        writer.WriteUInt16(18, 1);
+        writer.WriteUInt16(20, 2);
+        writer.WriteInt16(22, -100);
 
         return data;
     }

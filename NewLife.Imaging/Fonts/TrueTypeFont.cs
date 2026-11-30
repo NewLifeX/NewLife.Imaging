@@ -52,6 +52,9 @@ public sealed class TrueTypeFont
     private Int32[] _groupStart;
     private Int32[] _groupEnd;
     private Int32[] _groupGlyph;
+
+    // kern 字距表，键为左字形索引 << 16 | 右字形索引
+    private Dictionary<Int32, Int32> _kerning;
     #endregion
 
     #region 加载
@@ -334,6 +337,86 @@ public sealed class TrueTypeFont
         if (_advances == null || glyphIndex < 0 || glyphIndex >= _advances.Length) return 0;
 
         return _advances[glyphIndex];
+    }
+
+    /// <summary>读取两个字形的字距调整值</summary>
+    /// <param name="leftGlyphIndex">左侧字形索引</param>
+    /// <param name="rightGlyphIndex">右侧字形索引</param>
+    /// <returns>字距调整值，字体单位，正值表示拉大间距；没有 kern 表或没有该组合时返回 0</returns>
+    public Int32 GetKerning(Int32 leftGlyphIndex, Int32 rightGlyphIndex)
+    {
+        var kerning = _kerning ??= ParseKerning();
+        if (kerning.Count == 0) return 0;
+
+        var key = leftGlyphIndex << 16 | (rightGlyphIndex & 0xFFFF);
+
+        return kerning.TryGetValue(key, out var value) ? value : 0;
+    }
+
+    private Dictionary<Int32, Int32> ParseKerning()
+    {
+        var result = new Dictionary<Int32, Int32>();
+        if (!_tables.TryGetValue("kern", out var table)) return result;
+
+        var offset = table.Offset;
+        var end = table.Offset + table.Length;
+        if (offset + 4 > end) return result;
+
+        var version = ReadUInt16(offset);
+        if (version == 0)
+        {
+            // Microsoft 版本 0：nTables 为 UInt16，子表头 6 字节
+            var count = ReadUInt16(offset + 2);
+            var pos = offset + 4;
+            for (var i = 0; i < count && pos + 6 <= end; i++)
+            {
+                var subLength = ReadUInt16(pos + 2);
+                var coverage = ReadUInt16(pos + 4);
+                var format = coverage >> 8;
+                if (subLength < 6 || pos + subLength > end) break;
+
+                // 只处理水平、格式 0 的子表
+                if (format == 0 && (coverage & 0x0001) != 0)
+                    ReadKerningPairs(pos + 6, pos + subLength, result);
+
+                pos += subLength;
+            }
+        }
+        else if (version == 1 && offset + 8 <= end)
+        {
+            // Apple 版本 1.0：nTables 为 UInt32，子表头 8 字节
+            var count = (Int32)ReadUInt32(offset + 4);
+            var pos = offset + 8;
+            for (var i = 0; i < count && pos + 8 <= end; i++)
+            {
+                var subLength = (Int32)ReadUInt32(pos);
+                var format = _data[pos + 5];
+                if (subLength < 8 || pos + subLength > end) break;
+
+                if (format == 0) ReadKerningPairs(pos + 8, pos + subLength, result);
+
+                pos += subLength;
+            }
+        }
+
+        return result;
+    }
+
+    private void ReadKerningPairs(Int32 start, Int32 end, Dictionary<Int32, Int32> result)
+    {
+        if (start + 2 > end) return;
+
+        var count = ReadUInt16(start);
+        var pos = start + 8;    // nPairs + searchRange + entrySelector + rangeShift
+        for (var i = 0; i < count && pos + 6 <= end; i++, pos += 6)
+        {
+            var left = ReadUInt16(pos);
+            var right = ReadUInt16(pos + 2);
+            var value = ReadInt16(pos + 4);
+            if (value == 0) continue;
+
+            result[left << 16 | right] = value;
+        }
     }
 
     /// <summary>尝试把字形转换为二次贝塞尔路径</summary>
