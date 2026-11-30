@@ -21,8 +21,19 @@ public class LibHeifTests
         var registry = new ImageCodecRegistry(registerDefaults: true);
 
         var decoder = registry.FindDecoder("heic");
+#if NET10_0_OR_GREATER
         Assert.NotNull(decoder);
         Assert.True(decoder is HeifDecoder || decoder is LibHeifCodec);
+#else
+        // net8 没有纯托管 HEIC；系统 libheif 不可用时不应注册任何 HEIC 解码器
+        if (!LibHeifCodec.IsAvailable)
+        {
+            Assert.Null(decoder);
+            return;
+        }
+
+        Assert.IsType<LibHeifCodec>(decoder);
+#endif
         if (LibHeifCodec.IsAvailable) Assert.Contains(registry.Decoders, d => d is LibHeifCodec);
     }
     [Fact]

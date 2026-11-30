@@ -1,3 +1,4 @@
+#if NET10_0_OR_GREATER
 using System.Buffers;
 using System.ComponentModel;
 using System.IO;
@@ -481,3 +482,4 @@ public class ManagedCodecTests
         }
     }
 }
+#endif
