@@ -102,7 +102,88 @@ public class NativeCodecTests
         anim[8] = (Byte)'W'; anim[9] = (Byte)'E'; anim[10] = (Byte)'B'; anim[11] = (Byte)'P';
         anim[12] = (Byte)'A'; anim[13] = (Byte)'N'; anim[14] = (Byte)'I'; anim[15] = (Byte)'M';
         anim[16] = 6;
-        Assert.False(new LibWebPDecoder().TryDetectFormat(anim, out _));
+        var detected = new LibWebPDecoder().TryDetectFormat(anim, out var format);
+        Assert.Equal(LibWebPDecoder.IsAnimationAvailable, detected);
+        if (detected) Assert.Equal("WEBP", format);
+    }
+
+    [Fact]
+    [DisplayName("libwebpdemux 解码动画 WebP 多帧")]
+    public void LibWebP_AnimationFrames()
+    {
+        if (!LibWebPDecoder.IsAnimationAvailable) return;
+
+        var frames = new[]
+        {
+            CreateSolid(16, 12, 255, 0, 0),
+            CreateSolid(16, 12, 0, 255, 0),
+            CreateSolid(16, 12, 0, 0, 255),
+        };
+        using var buffer = new CodecBufferWriter();
+        using (var writer = new WebPCodec().CreateWriter(buffer))
+        {
+            foreach (var frame in frames)
+            {
+                writer.BeginFrame(frame.Width, frame.Height, frame.Format, new ImageFrameEncodeOptions { Duration = TimeSpan.FromMilliseconds(40) });
+                writer.WriteRows(frame.GetPixelSpan(), frame.Height, frame.Stride);
+                writer.CommitFrame();
+            }
+            writer.Commit();
+        }
+
+        var animated = buffer.ToArray();
+        Assert.True(new LibWebPDecoder().TryDetectFormat(animated, out var format));
+        Assert.Equal("WEBP", format);
+        Assert.True(new LibWebPDecoder().TryReadInfo(animated, out var info));
+        Assert.Equal(3, info.FrameCount);
+
+        using var reader = new LibWebPDecoder().OpenFrames(animated);
+        Assert.Equal(3, reader.FrameCount);
+        Assert.Equal(3, reader.Info.FrameCount);
+        for (var i = 0; i < reader.FrameCount; i++) Assert.True(reader.GetFrameInfo(i).Duration >= TimeSpan.FromMilliseconds(1));
+
+        var first = reader.DecodeFrame(0);
+        var second = reader.DecodeFrame(1);
+        Assert.Equal(16, first.Width);
+        Assert.Equal(PixelFormat.Rgba32, first.Format);
+        Assert.True(first.GetPixelSpan()[0] > 200 && first.GetPixelSpan()[1] < 60);
+        Assert.True(second.GetPixelSpan()[1] > 200 && second.GetPixelSpan()[0] < 60);
+
+        var row = new Byte[16 * 4];
+        Assert.Equal(1, reader.ReadRows(row, 1));
+
+        using var limited = new LibWebPDecoder().OpenFrames(animated, new ImageDecodeOptions { MaxFrames = 2 });
+        Assert.Equal(2, limited.FrameCount);
+    }
+
+    [Fact]
+    [DisplayName("原生与托管线双向交叉解码")]
+    public void CrossDecode_BetweenNativeAndManaged()
+    {
+        if (!TurboJpegEncoder.IsAvailable || !LibPngEncoder.IsAvailable || !LibWebPEncoder.IsAvailable || !LibTiffEncoder.IsAvailable) return;
+
+        var source = CreateGradient(32, 24, PixelFormat.Rgba32);
+        var rgb = CreateGradient(32, 24, PixelFormat.Rgb24);
+
+        var nativeJpeg = new TurboJpegEncoder().Encode(source, new JpegEncodeOptions { Quality = 90 });
+        AssertClose(source, new JpegCodec().Decode(nativeJpeg), 40);
+        var managedJpeg = new JpegCodec().Encode(source, 90);
+        AssertClose(source, new TurboJpegDecoder().Decode(managedJpeg), 40);
+
+        var nativePng = new LibPngEncoder().Encode(source);
+        AssertClose(source, new PngCodec().Decode(nativePng), 0);
+        var managedPng = new PngCodec().Encode(source);
+        AssertClose(source, new LibPngDecoder().Decode(managedPng), 0);
+
+        var nativeWebP = new LibWebPEncoder().Encode(source, new WebpEncodeOptions { Lossless = true });
+        AssertClose(source, new WebPCodec().Decode(nativeWebP), 0);
+        var managedWebP = new WebPCodec().Encode(source);
+        AssertClose(source, new LibWebPDecoder().Decode(managedWebP), 0);
+
+        var nativeTiff = new LibTiffEncoder().Encode(rgb);
+        AssertClose(rgb, new TiffCodec().Decode(nativeTiff), 0);
+        var managedTiff = new TiffCodec().Encode(rgb);
+        AssertClose(rgb, new LibTiffDecoder().Decode(managedTiff), 0);
     }
 
     [Fact]
@@ -119,6 +200,21 @@ public class NativeCodecTests
         Assert.Equal(PixelFormat.Rgba32, decoded.Format);
         Assert.Equal(source.Width, decoded.Width);
         Assert.Equal(source.Height, decoded.Height);
+        AssertClose(source, decoded, 40);
+    }
+
+    [Fact]
+    [DisplayName("libjpeg-turbo CMYK 往返")]
+    public void TurboJpeg_CmykRoundTrip()
+    {
+        if (!TurboJpegEncoder.IsAvailable) return;
+
+        var source = CreateGradient(32, 24, PixelFormat.Cmyk32);
+        using var buffer = new CodecBufferWriter();
+        new TurboJpegEncoder().Encode(source, buffer, new JpegEncodeOptions { Quality = 95, Subsampling = JpegSubsampling.Yuv444 });
+
+        var decoded = new TurboJpegDecoder().Decode(buffer.ToArray(), new ImageDecodeOptions { Format = PixelFormat.Cmyk32 });
+        Assert.Equal(PixelFormat.Cmyk32, decoded.Format);
         AssertClose(source, decoded, 40);
     }
 
@@ -178,6 +274,25 @@ public class NativeCodecTests
         AssertClose(source, decoded, 0);
     }
 
+    private static ImageFrame CreateSolid(Int32 width, Int32 height, Byte r, Byte g, Byte b)
+    {
+        var frame = new ImageFrame(width, height, PixelFormat.Rgba32);
+        var span = frame.GetPixelSpan();
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                var offset = y * frame.Stride + x * 4;
+                span[offset] = r;
+                span[offset + 1] = g;
+                span[offset + 2] = b;
+                span[offset + 3] = 255;
+            }
+        }
+
+        return frame;
+    }
+
     private static ImageFrame CreateGradient(Int32 width, Int32 height, PixelFormat format)
     {
         var frame = new ImageFrame(width, height, format);
@@ -205,6 +320,12 @@ public class NativeCodecTests
                         WriteUInt16(span, offset, (UInt16)(x * 65535 / Math.Max(1, width - 1)));
                         WriteUInt16(span, offset + 2, (UInt16)(y * 65535 / Math.Max(1, height - 1)));
                         WriteUInt16(span, offset + 4, 32768);
+                        break;
+                    case PixelFormat.Cmyk32:
+                        span[offset] = (Byte)(x * 255 / Math.Max(1, width - 1));
+                        span[offset + 1] = (Byte)(y * 255 / Math.Max(1, height - 1));
+                        span[offset + 2] = 64;
+                        span[offset + 3] = 32;
                         break;
                     default:
                         throw new NotSupportedException(format.ToString());

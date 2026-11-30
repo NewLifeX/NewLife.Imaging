@@ -7,8 +7,8 @@ using NewLife.Imaging.Processing;
 namespace NewLife.Imaging.Native;
 
 /// <summary>通过系统 libwebp 解码 WebP</summary>
-/// <remarks>支持 VP8/VP8L、Alpha 与静态首帧；动画仍需主包 <c>WebPCodec</c>。</remarks>
-public sealed class LibWebPDecoder : ImageDecoder
+/// <remarks>支持 VP8/VP8L、Alpha 与动画；动画解码依赖 libwebpdemux，缺失时由主包 <c>WebPCodec</c> 接管。</remarks>
+public sealed class LibWebPDecoder : ImageDecoder, IImageFrameDecoder
 {
     /// <summary>显示名称</summary>
     public override String Name => "libwebp (WebP)";
@@ -17,13 +17,21 @@ public sealed class LibWebPDecoder : ImageDecoder
     public override IReadOnlyList<String> Extensions { get; } = [".webp"];
 
     /// <summary>能力标志</summary>
-    public override ImageCodecCapabilities Capabilities => ImageCodecCapabilities.Decode | ImageCodecCapabilities.Info;
+    public override ImageCodecCapabilities Capabilities => ImageCodecCapabilities.Decode | ImageCodecCapabilities.Info | ImageCodecCapabilities.Frames;
 
     /// <summary>系统是否提供可用的 libwebp</summary>
     public static Boolean IsAvailable => LibWebPNative.Instance != null;
 
     /// <summary>已加载的 libwebp 版本字符串；不可用时为空串</summary>
     public static String LibraryVersion => LibWebPNative.Instance?.Version ?? "";
+
+    /// <summary>系统是否提供可用的 libwebpdemux（动画解码）</summary>
+    public static Boolean IsAnimationAvailable => LibWebPDemuxNative.Instance != null;
+
+    /// <summary>动画不可用原因；可用时为空串</summary>
+    public static String AnimationUnavailableReason => LibWebPDemuxNative.Instance == null
+        ? "libwebpdemux not found. Install libwebpdemux (Linux: apt install libwebpdemux2; macOS: brew install webp; Windows: ship webpdemux.dll)."
+        : "";
 
     /// <summary>不可用原因；可用时为空串</summary>
     public static String UnavailableReason => LibWebPNative.Instance == null
@@ -41,13 +49,15 @@ public sealed class LibWebPDecoder : ImageDecoder
         if (data[0] != (Byte)'R' || data[1] != (Byte)'I' || data[2] != (Byte)'F' || data[3] != (Byte)'F') return false;
         if (data[8] != (Byte)'W' || data[9] != (Byte)'E' || data[10] != (Byte)'B' || data[11] != (Byte)'P') return false;
 
-        // 动画 WebP 由主包 WebPCodec 承接，原生线不抢
-        if (HasChunk(data, (Byte)'A', (Byte)'N', (Byte)'I', (Byte)'M') ||
-            HasChunk(data, (Byte)'A', (Byte)'N', (Byte)'M', (Byte)'F')) return false;
+        // 缺少 libwebpdemux 时，动画 WebP 仍由主包 WebPCodec 承接
+        if (IsAnimation(data) && !IsAnimationAvailable) return false;
 
         format = "WEBP";
         return true;
     }
+
+    internal static Boolean IsAnimation(ReadOnlySpan<Byte> data)
+        => HasChunk(data, (Byte)'A', (Byte)'N', (Byte)'I', (Byte)'M') || HasChunk(data, (Byte)'A', (Byte)'N', (Byte)'M', (Byte)'F');
 
     private static Boolean HasChunk(ReadOnlySpan<Byte> data, Byte a, Byte b, Byte c, Byte d)
     {
@@ -71,8 +81,32 @@ public sealed class LibWebPDecoder : ImageDecoder
     {
         if (data.IsEmpty) throw new ArgumentException("Image data is empty", nameof(data));
 
+        if (IsAnimation(data.Span) && LibWebPDemuxNative.Instance != null)
+            return LibWebPDemuxNative.Instance.DecodeFirstFrame(data, options?.Format);
+
         var native = LibWebPNative.Instance ?? throw new NotSupportedException(UnavailableReason);
         return native.Decode(data, options?.Format);
+    }
+
+    /// <summary>打开 WebP 多帧读取器</summary>
+    /// <param name="data">WebP 数据</param>
+    /// <param name="options">解码选项</param>
+    /// <returns>多帧读取器</returns>
+    public IImageFrameReader OpenFrames(ReadOnlyMemory<Byte> data, ImageDecodeOptions options = null) => new WebPFrameReader(data, options);
+
+    /// <summary>从流异步读取多帧</summary>
+    /// <param name="stream">WebP 流</param>
+    /// <param name="options">解码选项</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>多帧读取器</returns>
+    public async Task<IImageFrameReader> OpenFramesAsync(Stream stream, ImageDecodeOptions options = null, CancellationToken cancellationToken = default)
+    {
+        if (stream == null) throw new ArgumentNullException(nameof(stream));
+
+        using var buffer = new MemoryStream();
+        await stream.CopyToAsync(buffer, 81920, cancellationToken).ConfigureAwait(false);
+
+        return OpenFrames(buffer.ToArray(), options);
     }
 
     /// <summary>读取文件头信息</summary>
@@ -83,6 +117,24 @@ public sealed class LibWebPDecoder : ImageDecoder
     {
         info = null;
         if (!TryDetectFormat(data, out var format)) return false;
+
+        if (IsAnimation(data))
+        {
+            if (LibWebPDemuxNative.Instance == null) return false;
+
+            try
+            {
+                var (width, height, frameCount) = LibWebPDemuxNative.Instance.ReadInfo(data);
+                if (width <= 0 || height <= 0) return false;
+
+                info = new ImageFileInfo(width, height, format, frameCount);
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
 
         var native = LibWebPNative.Instance;
         if (native == null) return false;
@@ -98,6 +150,89 @@ public sealed class LibWebPDecoder : ImageDecoder
         catch (Exception)
         {
             return false;
+        }
+    }
+
+    private sealed class WebPFrameReader : IImageFrameReader
+    {
+        private readonly List<ImageFrame> _frames;
+        private readonly List<TimeSpan> _durations;
+        private Int32 _row;
+
+        public WebPFrameReader(ReadOnlyMemory<Byte> data, ImageDecodeOptions options)
+        {
+            if (data.IsEmpty) throw new ArgumentException("Image data is empty", nameof(data));
+
+            if (IsAnimation(data.Span))
+            {
+                var demux = LibWebPDemuxNative.Instance ?? throw new NotSupportedException(AnimationUnavailableReason);
+                var animation = demux.Decode(data, options?.MaxFrames ?? 0);
+                _frames = animation.Frames;
+                _durations = animation.Durations;
+                LoopCount = animation.LoopCount;
+                Info = new ImageFileInfo(animation.Width, animation.Height, "WEBP", _frames.Count);
+            }
+            else
+            {
+                var native = LibWebPNative.Instance ?? throw new NotSupportedException(UnavailableReason);
+                var frame = native.Decode(data, options?.Format);
+                _frames = [frame];
+                _durations = [];
+                LoopCount = null;
+                Info = new ImageFileInfo(frame.Width, frame.Height, "WEBP");
+            }
+        }
+
+        public ImageFileInfo Info { get; }
+
+        public Int32 FrameCount => _frames.Count;
+
+        public Int32? LoopCount { get; }
+
+        public ImageFrameInfo GetFrameInfo(Int32 index)
+        {
+            var frame = GetFrame(index);
+            var duration = index < _durations.Count ? _durations[index] : (TimeSpan?)null;
+
+            return new ImageFrameInfo(frame.Width, frame.Height, frame.Format, duration);
+        }
+
+        public ImageFrame DecodeFrame(Int32 index, ImageDecodeOptions options = null)
+        {
+            var frame = GetFrame(index);
+            if (options?.Format != null && options.Format != frame.Format) return ImageProcessor.Convert(frame, options.Format);
+
+            return frame;
+        }
+
+        public Int32 ReadRows(Span<Byte> destination, Int32 rowCount)
+        {
+            if (destination.IsEmpty || rowCount <= 0) return 0;
+
+            var frame = _frames[0];
+            if (_row >= frame.Height) return 0;
+
+            var rows = Math.Min(rowCount, frame.Height - _row);
+            var rowBytes = frame.Width * frame.Format.GetBytesPerPixel();
+            if (destination.Length < (Int64)rows * rowBytes) rows = (Int32)(destination.Length / rowBytes);
+            if (rows <= 0) return 0;
+
+            for (var i = 0; i < rows; i++)
+            {
+                frame.GetRowSpan(_row + i).CopyTo(destination.Slice(i * rowBytes, rowBytes));
+            }
+            _row += rows;
+
+            return rows;
+        }
+
+        public void Dispose() { }
+
+        private ImageFrame GetFrame(Int32 index)
+        {
+            if (index < 0 || index >= _frames.Count) throw new ArgumentOutOfRangeException(nameof(index));
+
+            return _frames[index];
         }
     }
 }

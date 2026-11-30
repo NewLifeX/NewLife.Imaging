@@ -7,7 +7,7 @@
 |---|---|---|---|
 | libjpeg-turbo | JPEG 解码/编码 | BSD-3-Clause / IJG | https://github.com/libjpeg-turbo/libjpeg-turbo |
 | libpng | PNG 解码/编码 | libpng-2.0 | http://www.libpng.org/pub/png/libpng.html |
-| libwebp | WebP 解码/编码 | BSD-3-Clause | https://chromium.googlesource.com/webm/libwebp |
+| libwebp / libwebpdemux | WebP 解码/编码/动画解复用 | BSD-3-Clause | https://chromium.googlesource.com/webm/libwebp |
 | libtiff | TIFF 解码/编码 | BSD-like (libtiff) | https://gitlab.com/libtiff/libtiff |
 | giflib | GIF 解码/编码（仅评估，未接入） | MIT | https://sourceforge.net/projects/giflib/ |
 
