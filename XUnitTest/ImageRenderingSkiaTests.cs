@@ -74,6 +74,70 @@ public class ImageRenderingSkiaTests
     #endregion
 
     #region 交叉测试
+    public static IEnumerable<Object[]> BlendModes =>
+    [
+        [RenderBlendMode.SourceOver, SKBlendMode.SrcOver],
+        [RenderBlendMode.Source, SKBlendMode.Src],
+        [RenderBlendMode.Clear, SKBlendMode.Clear],
+        [RenderBlendMode.SrcIn, SKBlendMode.SrcIn],
+        [RenderBlendMode.SrcOut, SKBlendMode.SrcOut],
+        [RenderBlendMode.SrcATop, SKBlendMode.SrcATop],
+        [RenderBlendMode.Destination, SKBlendMode.Dst],
+        [RenderBlendMode.DestIn, SKBlendMode.DstIn],
+        [RenderBlendMode.DestOut, SKBlendMode.DstOut],
+        [RenderBlendMode.DestATop, SKBlendMode.DstATop],
+        [RenderBlendMode.DestOver, SKBlendMode.DstOver],
+        [RenderBlendMode.Xor, SKBlendMode.Xor],
+        [RenderBlendMode.Plus, SKBlendMode.Plus],
+        [RenderBlendMode.Multiply, SKBlendMode.Multiply],
+        [RenderBlendMode.Screen, SKBlendMode.Screen],
+        [RenderBlendMode.Overlay, SKBlendMode.Overlay],
+        [RenderBlendMode.Darken, SKBlendMode.Darken],
+        [RenderBlendMode.Lighten, SKBlendMode.Lighten],
+        [RenderBlendMode.ColorDodge, SKBlendMode.ColorDodge],
+        [RenderBlendMode.ColorBurn, SKBlendMode.ColorBurn],
+        [RenderBlendMode.HardLight, SKBlendMode.HardLight],
+        [RenderBlendMode.SoftLight, SKBlendMode.SoftLight],
+        [RenderBlendMode.Difference, SKBlendMode.Difference],
+        [RenderBlendMode.Exclusion, SKBlendMode.Exclusion],
+        [RenderBlendMode.Hue, SKBlendMode.Hue],
+        [RenderBlendMode.Saturation, SKBlendMode.Saturation],
+        [RenderBlendMode.Color, SKBlendMode.Color],
+        [RenderBlendMode.Luminosity, SKBlendMode.Luminosity],
+    ];
+
+    [Theory]
+    [MemberData(nameof(BlendModes))]
+    [DisplayName("28 种混合模式与 SkiaSharp 对拍")]
+    public void BlendModeMatchesSkia(RenderBlendMode mode, SKBlendMode skiaMode)
+    {
+        var background = ImageColor.FromRgb(40, 120, 200);
+        var source = ImageColor.FromArgb(160, 200, 100, 50);
+
+        var actual = RenderNewLife(canvas =>
+        {
+            canvas.Clear(background);
+            canvas.FillRect(16, 16, 32, 32, new RenderPaint { Color = source, BlendMode = mode });
+        });
+
+        var expected = RenderSkia(canvas =>
+        {
+            canvas.Clear(new SKColor(40, 120, 200));
+            using var paint = new SKPaint
+            {
+                Color = new SKColor(200, 100, 50, 160),
+                IsAntialias = true,
+                BlendMode = skiaMode,
+            };
+            canvas.DrawRect(SKRect.Create(16, 16, 32, 32), paint);
+        });
+
+        var (er, eg, eb) = GetPixel(expected, 32, 32);
+        var tolerance = mode >= RenderBlendMode.Hue ? 12 : 6;
+        AssertPixel(actual, 32, 32, er, eg, eb, tolerance);
+        AssertMeanError(actual, expected, 4);
+    }
+
     [Fact]
     [DisplayName("纯色矩形与 SkiaSharp 逐像素一致")]
     public void SolidRectMatchesSkia()

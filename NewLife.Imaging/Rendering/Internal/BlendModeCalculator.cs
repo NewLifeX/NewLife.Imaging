@@ -125,10 +125,12 @@ internal static class BlendModeCalculator
             return;
         }
 
-        rr = (sr * sa * fa + dr * da * fb) / ao;
-        rg = (sg * sa * fa + dg * da * fb) / ao;
-        rb = (sb * sa * fa + db * da * fb) / ao;
-        ra = ao;
+        // 合成结果先按预乘颜色钳制到 1，再按钳制后的 Alpha 还原为直通颜色
+        var aoOut = ao > 1 ? 1 : ao;
+        rr = Math.Min(1, sr * sa * fa + dr * da * fb) / aoOut;
+        rg = Math.Min(1, sg * sa * fa + dg * da * fb) / aoOut;
+        rb = Math.Min(1, sb * sa * fa + db * da * fb) / aoOut;
+        ra = aoOut;
 
         Clamp(ref rr);
         Clamp(ref rg);

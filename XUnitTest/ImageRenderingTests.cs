@@ -354,6 +354,24 @@ public class ImageRenderingTests
 
         AssertColor(ImageColor.FromRgb(0, 0, 255), Pixel(frame, 0, 0));
     }
+
+    [Fact]
+    [DisplayName("Plus 模式按钳制后的 Alpha 还原颜色")]
+    public void PlusBlendsPremultipliedAndClampsAlpha()
+    {
+        var frame = ImageFrame.Create(1, 1, PixelFormat.Rgba32);
+        var canvas = new RenderCanvas(frame);
+        canvas.Clear(ImageColor.Blue);
+
+        // 半透明红叠加到不透明蓝：预乘相加后 Alpha 钳制到 1，颜色按直通还原为 (128,0,255)
+        canvas.FillRect(0, 0, 1, 1, new RenderPaint
+        {
+            Color = ImageColor.FromArgb(128, 255, 0, 0),
+            BlendMode = RenderBlendMode.Plus,
+        });
+
+        AssertColor(ImageColor.FromRgb(128, 0, 255), Pixel(frame, 0, 0), 2);
+    }
     #endregion
 
     #region 图片绘制
