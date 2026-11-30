@@ -340,12 +340,21 @@ public sealed class ImagePath
     /// <param name="transform">先应用到控制点的仿射变换</param>
     /// <param name="tolerance">最大弦高误差（像素），建议 0.1~1，过小会显著增加顶点数</param>
     /// <returns>每条子路径一个顶点数组，不重复闭合点</returns>
-    public ImagePointF[][] FlattenContours(ImageMatrix transform, Single tolerance = 0.25f)
+    public ImagePointF[][] FlattenContours(ImageMatrix transform, Single tolerance = 0.25f) =>
+        FlattenContours(transform, tolerance, out _);
+
+    /// <summary>按容差折线化为多条轮廓，并返回每条轮廓是否显式闭合</summary>
+    /// <param name="transform">先应用到控制点的仿射变换</param>
+    /// <param name="tolerance">最大弦高误差（像素）</param>
+    /// <param name="closed">每条轮廓是否以 Close 命令结束</param>
+    /// <returns>每条子路径一个顶点数组，不重复闭合点</returns>
+    internal ImagePointF[][] FlattenContours(ImageMatrix transform, Single tolerance, out Boolean[] closed)
     {
         if (tolerance < 0.05f) tolerance = 0.05f;
         if (tolerance > 16) tolerance = 16;
 
         var contours = new List<ImagePointF[]>();
+        var closures = new List<Boolean>();
         List<ImagePointF> points = null;
         var x = 0f;
         var y = 0f;
@@ -357,7 +366,7 @@ public sealed class ImagePath
             switch (command.Type)
             {
                 case CommandType.MoveTo:
-                    FlushContour(contours, points);
+                    FlushContour(contours, closures, points, false);
                     transform.TransformPoint(command.X1, command.Y1, out x, out y);
                     startX = x;
                     startY = y;
@@ -405,7 +414,7 @@ public sealed class ImagePath
                     break;
 
                 case CommandType.Close:
-                    if (points != null) FlushContour(contours, points);
+                    if (points != null) FlushContour(contours, closures, points, true);
                     points = null;
                     x = startX;
                     y = startY;
@@ -413,16 +422,19 @@ public sealed class ImagePath
             }
         }
 
-        FlushContour(contours, points);
+        FlushContour(contours, closures, points, false);
+
+        closed = closures.ToArray();
 
         return contours.ToArray();
     }
 
-    private static void FlushContour(List<ImagePointF[]> contours, List<ImagePointF> points)
+    private static void FlushContour(List<ImagePointF[]> contours, List<Boolean> closures, List<ImagePointF> points, Boolean closed)
     {
         if (points == null || points.Count < 2) return;
 
         contours.Add(points.ToArray());
+        closures.Add(closed);
     }
 
     private static void AddPoint(List<ImagePointF> points, Single x, Single y)
