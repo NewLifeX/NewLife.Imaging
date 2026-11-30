@@ -44,7 +44,7 @@ internal sealed class CodecBufferWriter : IBufferWriter<Byte>, IDisposable
     /// <returns>可写内存块，未使用部分不计入长度</returns>
     public Memory<Byte> GetMemory(Int32 sizeHint = 0)
     {
-        Ensure(sizeHint);
+        Ensure(sizeHint > 0 ? sizeHint : 1);
         var buffer = _buffer ?? throw new ObjectDisposedException(nameof(CodecBufferWriter));
 
         return new Memory<Byte>(buffer, _length, buffer.Length - _length);
@@ -55,7 +55,7 @@ internal sealed class CodecBufferWriter : IBufferWriter<Byte>, IDisposable
     /// <returns>可写跨度，未使用部分不计入长度</returns>
     public Span<Byte> GetSpan(Int32 sizeHint = 0)
     {
-        Ensure(sizeHint);
+        Ensure(sizeHint > 0 ? sizeHint : 1);
         var buffer = _buffer ?? throw new ObjectDisposedException(nameof(CodecBufferWriter));
 
         return new Span<Byte>(buffer, _length, buffer.Length - _length);

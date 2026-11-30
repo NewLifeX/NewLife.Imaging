@@ -21,8 +21,6 @@ internal static class CcittDecoder
         }
     }
 
-    private static readonly Dictionary<Int32, Int32> _white = Build(WhiteCodes);
-    private static readonly Dictionary<Int32, Int32> _black = Build(BlackCodes);
     private static readonly Dictionary<Int32, Int32> _modes = BuildModes();
 
     public static Byte[] Decode(ReadOnlySpan<Byte> data, Int32 width, Int32 height, Boolean group4, Boolean twoDimensional)
@@ -275,4 +273,8 @@ internal static class CcittDecoder
         new("0000001010011", 1344), new("0000001010100", 1408), new("0000001010101", 1472), new("0000001011010", 1536),
         new("0000001011011", 1600), new("0000001100100", 1664), new("0000001100101", 1728),
     ];
+
+    // 码表必须先于查表初始化，静态字段按声明顺序执行
+    private static readonly Dictionary<Int32, Int32> _white = Build(WhiteCodes);
+    private static readonly Dictionary<Int32, Int32> _black = Build(BlackCodes);
 }

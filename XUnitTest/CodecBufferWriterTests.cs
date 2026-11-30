@@ -37,6 +37,19 @@ public class CodecBufferWriterTests
     }
 
     [Fact]
+    [DisplayName("通过 IBufferWriter.Write 写入超过初始容量的大块")]
+    public void WritesLargeBlockThroughInterface()
+    {
+        using var writer = new CodecBufferWriter(4096);
+        var data = new Byte[13500];
+        for (var i = 0; i < data.Length; i++) data[i] = (Byte)i;
+
+        ((IBufferWriter<Byte>)writer).Write(data);
+
+        Assert.Equal(data, writer.ToArray());
+    }
+
+    [Fact]
     [DisplayName("ToArray 返回与内部缓冲解耦的精确副本")]
     public void ToArrayReturnsDetachedCopy()
     {
