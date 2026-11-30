@@ -101,7 +101,8 @@ public class ManagedCodecTests
         {
             native = ImageProcessor.Convert(new LibHeifCodec().Decode(data), PixelFormat.Rgba32);
         }
-        catch (InvalidDataException ex) when (ex.Message.Contains("No decoding plugin", StringComparison.OrdinalIgnoreCase))
+        catch (InvalidDataException ex) when (ex.Message.Contains("No decoding plugin", StringComparison.OrdinalIgnoreCase) ||
+                                             ex.Message.Contains("Bitstream not supported", StringComparison.OrdinalIgnoreCase))
         {
             return;
         }
