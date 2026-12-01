@@ -52,7 +52,7 @@ canvas.FillRect(16, 16, 220, 96, new NewLife.Imaging.Rendering.RenderPaint { Col
 
 ## 主要功能
 
-已落地像素模型、编解码契约、像素处理、绘制原语、状态化 2D 渲染引擎与纯托管编解码器。JPEG、PNG、GIF、BMP、ICO、QOI、PNM 与 TIFF（baseline、Deflate/LZW/PackBits、8/16/32 位浮点、CMYK）在主包内完成编码与解码；WebP 提供 VP8L 无损编解码、VP8 有损关键帧编解码与 Alpha 解码、以及 VP8/VP8L 动画，JPEG 支持 CMYK 编解码。GIF、ICO、TIFF、WebP 与 APNG 支持多帧读写；元数据覆盖 EXIF/XMP/IPTC/ICC 原始块，EXIF/IPTC/XMP 常用标签模型，以及方向、DPI、PNG 文本块与 JPEG 注释。可选 OpenCL 与 nvJPEG 加速在运行时探测，不可用时回退纯托管路径。TGA 与 Radiance HDR 编解码、OpenEXR 解码与 PSD/PSB 扁平读写也在主包内。HEIC 编码为主包内自研的纯托管 HEVC 帧内编码器，不依赖任何第三方编解码包；JBIG2 解码已并入主包（独立实现）；JPEG 2000 由主包纯托管编解码（JP2/J2K、5/3 无损与 9/7 有损、8/16 位）；JPEG XL 模块化无损编解码由主包纯托管实现（单帧、灰度/RGB/Alpha、8/16 位、LZ77、加权预测器、调色板、RCT、Squeeze、多组，已与 libjxl 逐像素对拍），VarDCT 与动画回退系统 libjxl；AVIF 编解码走运行时探测的系统库（WIC/ImageIO/libheif），纯托管 AVIF 编解码暂缓。PNG 还支持 `IImageStreamingEncoder` 的逐行真流式编码。
+已落地像素模型、编解码契约、像素处理、绘制原语、状态化 2D 渲染引擎与纯托管编解码器。JPEG、PNG、GIF、BMP、ICO、QOI、PNM 与 TIFF（baseline、Deflate/LZW/PackBits、8/16/32 位浮点、CMYK）在主包内完成编码与解码；WebP 提供 VP8L 无损编解码、VP8 有损关键帧编解码与 Alpha 解码、以及 VP8/VP8L 动画，JPEG 支持 CMYK 编解码。GIF、ICO、TIFF、WebP 与 APNG 支持多帧读写；元数据覆盖 EXIF/XMP/IPTC/ICC 原始块，EXIF/IPTC/XMP 常用标签模型，以及方向、DPI、PNG 文本块与 JPEG 注释。可选 OpenCL 与 nvJPEG 加速在运行时探测，不可用时回退纯托管路径。TGA 与 Radiance HDR 编解码、OpenEXR 解码与 PSD/PSB 扁平读写也在主包内。HEIC 编码为主包内自研的纯托管 HEVC 帧内编码器，不依赖任何第三方编解码包；JBIG2 解码已并入主包（独立实现）；JPEG 2000 由主包纯托管编解码（JP2/J2K、5/3 无损与 9/7 有损、8/16 位）；JPEG XL 模块化无损编解码由主包纯托管实现（单帧、灰度/RGB/Alpha、8/16 位、LZ77、加权预测器、调色板、RCT、Squeeze、多组，已与 libjxl 逐像素对拍），VarDCT 与动画回退系统 libjxl；AVIF 解码为主包纯托管的 AV1 帧内静态图解码，系统库（WIC/ImageIO/libheif）兜底，AVIF 编码走运行时探测的系统 libheif，纯托管 AVIF 编码暂缓。PNG 还支持 `IImageStreamingEncoder` 的逐行真流式编码。
 
 ## 性能
 
@@ -153,11 +153,11 @@ canvas.FillRect(16, 16, 220, 96, new NewLife.Imaging.Rendering.RenderPaint { Col
 | --- | --- |
 | System.Drawing | 面向 Windows 旧代码的 `Bitmap` 与 `ImageFrame` 互转 |
 | WinUI 3 | 经 `SoftwareBitmap` 互转；WPF 与 Avalonia 的 UI 位图桥接不在范围内 |
-| HEIC、AVIF、JPEG 2000 | HEIC 编码为主包内自研 HEVC 帧内编码器（8/10 位、Alpha、grid、缩略图、ICC/EXIF/XMP、ISO 增益图）；HEIC/AVIF 解码走系统 libheif；AVIF 编码走系统 libheif；JPEG 2000 由主包纯托管编解码（JP2/J2K、5/3 与 9/7、8/16 位），并由系统 OpenJPEG 线兜底；纯托管 HEIC/AVIF 暂缓；JBIG2 解码已并入主包 |
-| AVIF、JPEG XL | AVIF 走系统 libheif/WIC；JPEG XL 解码/编码默认走纯托管（模块化无损），VarDCT 与动画回退系统 libjxl；纯托管 AVIF 编解码暂缓 |
+| HEIC、AVIF、JPEG 2000 | HEIC 编码为主包内自研 HEVC 帧内编码器（8/10 位、Alpha、grid、缩略图、ICC/EXIF/XMP、ISO 增益图）；AVIF 解码为主包纯托管的 AV1 帧内静态图解码，系统 libheif 兜底；AVIF 编码走系统 libheif；JPEG 2000 由主包纯托管编解码（JP2/J2K、5/3 与 9/7、8/16 位），并由系统 OpenJPEG 线兜底；JBIG2 解码已并入主包 |
+| AVIF、JPEG XL | AVIF 解码为主包纯托管的 AV1 帧内静态图解码，系统 libheif/WIC 兜底，编码走系统 libheif；JPEG XL 解码/编码默认走纯托管（模块化无损），VarDCT 与动画回退系统 libjxl |
 | SkiaSharp | 面向既有 Skia 技术栈的 `SKBitmap`、`SKImage` 互转 |
 | 原生编解码 | `NewLife.Imaging.Native` 包装系统 libjpeg-turbo/libpng/libwebp/libtiff，调用 `NativeCodecs.RegisterNative()` 注册；不随包 RID 二进制，需系统安装 |
-| 内置编解码器 | JPEG、PNG、GIF、BMP、TIFF、WebP、PSD/PSB、TGA、HDR、EXR、ICO、QOI、PNM 与 JBIG2（解码）均在主包内，无原生编解码依赖 |
+| 内置编解码器 | JPEG、PNG、GIF、BMP、TIFF、WebP、PSD/PSB、TGA、HDR、EXR、ICO、QOI、PNM、HEIC、JPEG 2000 与 JPEG XL 编解码，以及 AVIF 与 JBIG2 解码均在主包内，无原生编解码依赖 |
 | VideoFrame | 视频帧适配实现在 NewLife.Video 仓库 |
 | Office、Cube、Vision | 文档、管理后台与视觉管线共用的像素模型 |
 
