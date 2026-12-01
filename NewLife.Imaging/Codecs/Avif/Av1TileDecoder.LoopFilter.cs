@@ -144,7 +144,12 @@ internal sealed partial class Av1TileDecoder
 
     private static Av1BlockSize BlockSizeFromSamples(Int32 width, Int32 height)
     {
+        // netstandard2.0/net45 没有泛型 GetValues(Type)，这两个目标不参与 AOT，保留反射重载
+#if NET5_0_OR_GREATER
+        foreach (var size in Enum.GetValues<Av1BlockSize>())
+#else
         foreach (Av1BlockSize size in Enum.GetValues(typeof(Av1BlockSize)))
+#endif
         {
             if (Av1BlockGeometry.BlockWidth(size) == width && Av1BlockGeometry.BlockHeight(size) == height) return size;
         }
