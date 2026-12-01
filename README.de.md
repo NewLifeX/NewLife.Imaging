@@ -1,4 +1,4 @@
-# NewLife.Imaging - Imaging-Bibliothek in reinem Managed Code
+# NewLife.Imaging - Imaging- und 2D-Rendering-Bibliothek in reinem Managed Code
 
 ![GitHub top language](https://img.shields.io/github/languages/top/newlifex/NewLife.Imaging?logo=github)
 ![GitHub License](https://img.shields.io/github/license/NewLifeX/NewLife.Imaging?logo=github)
@@ -17,7 +17,7 @@
 
 > Diese Übersetzung kann hinter der [englischen Version](README.md) zurückliegen.
 
-Eine reine Managed-.NET-Bibliothek für Bildverarbeitung: JPEG-, PNG-, GIF-, BMP-, ICO-, QOI-, PNM-, TGA-, HDR-, EXR- und PSD-Codecs, Pixelverarbeitung, Zeichenprimitive und Metadaten, standardmäßig ohne native Abhängigkeiten.
+Eine reine Managed-.NET-Bibliothek für Bildverarbeitung und 2D-Rendering: JPEG-, PNG-, GIF-, BMP-, ICO-, QOI-, PNM-, TGA-, HDR-, EXR- und PSD-Codecs, Pixelverarbeitung, Zeichenprimitive, zustandsbehaftetes 2D-Rendering und minimale Vektorfüllung, Metadaten, standardmäßig ohne native Abhängigkeiten.
 
 Quelle: https://github.com/NewLifeX/NewLife.Imaging  
 NuGet: `NewLife.Imaging`
@@ -42,6 +42,10 @@ var photo = NewLife.Imaging.Codecs.ImageCodecs.Decode(File.ReadAllBytes("photo.j
 // Captcha für eine Anmeldeseite erzeugen
 var captcha = NewLife.Imaging.Drawing.CaptchaGenerator.Generate();
 File.WriteAllBytes("captcha.png", captcha.ToPng());
+
+// Zustandsbehaftete 2D-Renderfläche für Formen, Verläufe, Bilder und Text – ohne native Abhängigkeiten
+var canvas = new NewLife.Imaging.Rendering.RenderCanvas(photo);
+canvas.FillRect(16, 16, 220, 96, new NewLife.Imaging.Rendering.RenderPaint { Color = ImageColor.FromArgb(160, 0, 0, 0) });
 ```
 
 Ziele: `net45`, `netstandard2.0`, `netstandard2.1`, `net8.0`, `net8.0-windows10.0.19041.0`.
@@ -102,6 +106,24 @@ Heute implementiert: Leinwand leeren und füllen, Bresenham-Linien, Rechtecke, k
 | Captcha-Bilder | Zufälliger Code mit Störlinien und -punkten, bereit für Anmeldeseiten |
 | Clipping und Masken | Rechteckige Clip-Bereiche und Einkanalmasken |
 | Verläufe | Lineare und radiale Verläufe mit mehreren Farbstopps |
+
+</details>
+
+<details>
+<summary><b>2D-Rendering-Engine</b></summary>
+
+Eine zustandsbehaftete CPU-Rasterfläche auf dem Pixelmodell: Paint-Objekte, Stapel für Transformation und Clipping, konturierte Pfade, Shader, Mischmodi und Textlayout. Rein verwaltet und NativeAOT-freundlich; keine SkiaSharp-Kompatibilitätsschicht, kein GPU-Backend, kein SVG/PDF-Parsing.
+
+| Funktion | Nutzen |
+| --- | --- |
+| Renderfläche | `RenderCanvas` mit Save/Restore, Verschieben/Skalieren/Drehen/Scherung/Matrixverkettung und Rechteck-/Pfad-Clipping |
+| Paint-Modell | `RenderPaint` vereint Farbe, Deckkraft, Füllung/Kontur, Linienbreite, Linienenden, Ecken, Miter-Limit, Strichelung, Shader und Mischmodus |
+| Konturdetails | Linienbreite, butt/round/square-Enden, Miter/Round/Bevel-Ecken und Strichmuster, dazu Rechteck-, Ellipsen- und Linienhelfer |
+| Shader | Einfarbig, lineare/radiale/Sweep-Verläufe (Clamp/Repeat/Mirror) und Bildkachelung |
+| Mischmodi | 13 Porter-Duff-, 11 separierbare und 4 nicht separierbare Modi nach W3C-Compositing |
+| Bilder | Affine oder Zielrechteck-Zeichnung mit Nearest-/Bilinear-Sampling |
+| Text | `RenderFont`/`RenderFontCollection` mit Codepoint-Fallback, Vorschub- und Kern-Metriken, Umbruch/Ausrichtung, Füll- oder Konturtext |
+| Animation | `GifRenderWriter` nutzt den verwalteten GIF-Encoder für Einzelbildanimationen |
 
 </details>
 

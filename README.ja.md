@@ -1,4 +1,4 @@
-# NewLife.Imaging - 純マネージド画像ライブラリ
+# NewLife.Imaging - 純マネージド画像・2D レンダリングライブラリ
 
 ![GitHub top language](https://img.shields.io/github/languages/top/newlifex/NewLife.Imaging?logo=github)
 ![GitHub License](https://img.shields.io/github/license/NewLifeX/NewLife.Imaging?logo=github)
@@ -17,7 +17,7 @@
 
 > この翻訳は [英語版](README.md) より遅れている場合があります。
 
-純マネージド .NET 画像基盤ライブラリです。JPEG、PNG、GIF、BMP、ICO、QOI、PNM、TGA、HDR、EXR、PSD コーデック、ピクセル処理、描画プリミティブ、メタデータを提供し、既定でネイティブ依存はありません。
+純マネージド .NET 画像・2D レンダリングライブラリです。JPEG、PNG、GIF、BMP、ICO、QOI、PNM、TGA、HDR、EXR、PSD コーデック、ピクセル処理、描画プリミティブ、ステートフルな 2D レンダリングと最小限のベクター塗りつぶし、メタデータを提供し、既定でネイティブ依存はありません。
 
 ソース：https://github.com/NewLifeX/NewLife.Imaging  
 NuGet：`NewLife.Imaging`
@@ -42,6 +42,10 @@ var photo = NewLife.Imaging.Codecs.ImageCodecs.Decode(File.ReadAllBytes("photo.j
 // ログインページ用のキャプチャを生成
 var captcha = NewLife.Imaging.Drawing.CaptchaGenerator.Generate();
 File.WriteAllBytes("captcha.png", captcha.ToPng());
+
+// ステートフルな 2D レンダリングキャンバスで図形・グラデーション・画像・文字を描画（ネイティブ依存なし）
+var canvas = new NewLife.Imaging.Rendering.RenderCanvas(photo);
+canvas.FillRect(16, 16, 220, 96, new NewLife.Imaging.Rendering.RenderPaint { Color = ImageColor.FromArgb(160, 0, 0, 0) });
 ```
 
 対象フレームワーク：`net45`、`netstandard2.0`、`netstandard2.1`、`net8.0`、`net8.0-windows10.0.19041.0`。
@@ -102,6 +106,24 @@ File.WriteAllBytes("captcha.png", captcha.ToPng());
 | キャプチャ画像 | ランダム文字に妨害線とノイズ点を重ね、管理画面のログインに利用可能 |
 | クリッピングとマスク | 矩形クリップ領域とシングルチャネルマスク |
 | グラデーション | 複数の色停止点を持つ線形・放射状グラデーション |
+
+</details>
+
+<details>
+<summary><b>2D レンダリングエンジン</b></summary>
+
+ピクセルモデルの上にステートフルな CPU ラスタキャンバスを提供します：ペイント、変換・クリップの状態スタック、線幅付きストローク、シェーダー、ブレンドモード、テキストレイアウト。純マネージドで AOT 対応；SkiaSharp 互換レイヤー、GPU バックエンド、SVG/PDF 解析は行いません。
+
+| 機能 | 得られる価値 |
+| --- | --- |
+| レンダリングキャンバス | `RenderCanvas` の Save/Restore、平行移動・拡大縮小・回転・せん断・行列連結、矩形/パス クリップ |
+| ペイントモデル | `RenderPaint` で色、不透明度、塗り/ストローク、線幅、線端、接合、破線、シェーダー、ブレンドモードを統一 |
+| ストローク詳細 | 線幅、バット/ラウンド/スクエア線端、マイター/ラウンド/ベベル接合、破線、矩形・楕円・直線の補助メソッド |
+| シェーダー | 単色、線形/放射状/掃引グラデーション（Clamp/Repeat/Mirror）、画像タイル |
+| ブレンドモード | Porter-Duff 13 種、分離可能 11 種、分離不可能 4 種（W3C 合成仕様） |
+| 画像描画 | アフィン行列または宛先矩形、最近傍/双線形サンプリング |
+| テキスト | `RenderFont`/`RenderFontCollection` によるコードポイント フォールバック、送り幅と kern 字詰め、折り返しと揃え、塗り/ストローク文字 |
+| アニメーション | `GifRenderWriter` が純マネージド GIF エンコーダーを再利用してフレームを書き出し |
 
 </details>
 

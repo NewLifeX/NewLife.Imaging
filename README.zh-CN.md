@@ -1,4 +1,4 @@
-# NewLife.Imaging - 纯托管图像基础库
+# NewLife.Imaging - 纯托管图像与 2D 渲染库
 
 ![GitHub top language](https://img.shields.io/github/languages/top/newlifex/NewLife.Imaging?logo=github)
 ![GitHub License](https://img.shields.io/github/license/NewLifeX/NewLife.Imaging?logo=github)
@@ -17,7 +17,7 @@
 
 > **[English](README.md)** | 简体中文
 
-纯托管 .NET 图像基础库：JPEG、PNG、GIF、BMP、ICO、QOI、PNM、TGA、HDR、EXR、PSD 编解码，像素处理、光栅绘制、状态化 2D 渲染与最小矢量填充、元数据，默认零原生依赖。
+纯托管 .NET 图像与 2D 渲染库：JPEG、PNG、GIF、BMP、ICO、QOI、PNM、TGA、HDR、EXR、PSD 编解码，像素处理、光栅绘制、状态化 2D 渲染与最小矢量填充、元数据，默认零原生依赖。
 
 源码：https://github.com/NewLifeX/NewLife.Imaging  
 NuGet：`NewLife.Imaging`
@@ -42,13 +42,17 @@ var photo = NewLife.Imaging.Codecs.ImageCodecs.Decode(File.ReadAllBytes("photo.j
 // 生成登录页验证码
 var captcha = NewLife.Imaging.Drawing.CaptchaGenerator.Generate();
 File.WriteAllBytes("captcha.png", captcha.ToPng());
+
+// 用状态化 2D 渲染画布画图形、渐变、图片与文字，不引入任何原生依赖
+var canvas = new NewLife.Imaging.Rendering.RenderCanvas(photo);
+canvas.FillRect(16, 16, 220, 96, new NewLife.Imaging.Rendering.RenderPaint { Color = ImageColor.FromArgb(160, 0, 0, 0) });
 ```
 
 目标框架：`net45`、`netstandard2.0`、`netstandard2.1`、`net8.0`、`net8.0-windows10.0.19041.0`。
 
 ## 主要功能
 
-已落地像素模型、编解码契约、像素处理、绘制原语与纯托管编解码器。JPEG、PNG、GIF、BMP、ICO、QOI、PNM 与 TIFF（baseline、Deflate/LZW/PackBits、8/16/32 位浮点、CMYK）在主包内完成编码与解码；WebP 提供 VP8L 无损编解码、VP8 有损关键帧编解码与 Alpha 解码、以及 VP8/VP8L 动画，JPEG 支持 CMYK 编解码。GIF、ICO、TIFF、WebP 与 APNG 支持多帧读写；元数据覆盖 EXIF/XMP/IPTC/ICC 原始块，EXIF/IPTC/XMP 常用标签模型，以及方向、DPI、PNG 文本块与 JPEG 注释。可选 OpenCL 与 nvJPEG 加速在运行时探测，不可用时回退纯托管路径。TGA 与 Radiance HDR 编解码、OpenEXR 解码与 PSD/PSB 扁平读写也在主包内。HEIC 编码为主包内自研的纯托管 HEVC 帧内编码器，不依赖任何第三方编解码包；JBIG2 解码已并入主包（独立实现）；HEIC/AVIF、JPEG 2000 与 JPEG XL 的解码以及 AVIF/JPEG XL 编码走运行时探测的系统库（WIC/ImageIO/libheif/OpenJPEG/libjxl），系统库由主包自动探测注册，纯托管 HEIC/AVIF/JPEG 2000/JPEG XL 编解码暂缓。PNG 还支持 `IImageStreamingEncoder` 的逐行真流式编码。
+已落地像素模型、编解码契约、像素处理、绘制原语、状态化 2D 渲染引擎与纯托管编解码器。JPEG、PNG、GIF、BMP、ICO、QOI、PNM 与 TIFF（baseline、Deflate/LZW/PackBits、8/16/32 位浮点、CMYK）在主包内完成编码与解码；WebP 提供 VP8L 无损编解码、VP8 有损关键帧编解码与 Alpha 解码、以及 VP8/VP8L 动画，JPEG 支持 CMYK 编解码。GIF、ICO、TIFF、WebP 与 APNG 支持多帧读写；元数据覆盖 EXIF/XMP/IPTC/ICC 原始块，EXIF/IPTC/XMP 常用标签模型，以及方向、DPI、PNG 文本块与 JPEG 注释。可选 OpenCL 与 nvJPEG 加速在运行时探测，不可用时回退纯托管路径。TGA 与 Radiance HDR 编解码、OpenEXR 解码与 PSD/PSB 扁平读写也在主包内。HEIC 编码为主包内自研的纯托管 HEVC 帧内编码器，不依赖任何第三方编解码包；JBIG2 解码已并入主包（独立实现）；JPEG 2000 由主包纯托管编解码（JP2/J2K、5/3 无损与 9/7 有损、8/16 位）；JPEG XL 模块化无损编解码由主包纯托管实现（单帧、灰度/RGB/Alpha、8/16 位、LZ77、加权预测器、调色板、RCT、Squeeze、多组，已与 libjxl 逐像素对拍），VarDCT 与动画回退系统 libjxl；AVIF 编解码走运行时探测的系统库（WIC/ImageIO/libheif），纯托管 AVIF 编解码暂缓。PNG 还支持 `IImageStreamingEncoder` 的逐行真流式编码。
 
 ## 性能
 
@@ -149,8 +153,8 @@ File.WriteAllBytes("captcha.png", captcha.ToPng());
 | --- | --- |
 | System.Drawing | 面向 Windows 旧代码的 `Bitmap` 与 `ImageFrame` 互转 |
 | WinUI 3 | 经 `SoftwareBitmap` 互转；WPF 与 Avalonia 的 UI 位图桥接不在范围内 |
-| HEIC、AVIF、JPEG 2000 | HEIC 编码为主包内自研 HEVC 帧内编码器（8/10 位、Alpha、grid、缩略图、ICC/EXIF/XMP、ISO 增益图）；HEIC/AVIF/JPEG 2000 解码走系统 libheif/OpenJPEG；AVIF 编码走系统 libheif，JPEG 2000 编码走系统 OpenJPEG；纯托管 HEIC/AVIF/JPEG 2000 暂缓；JBIG2 解码已并入主包 |
-| AVIF、JPEG XL | AVIF 走系统 libheif/WIC，JPEG XL 走系统 libjxl；这些系统库由主包自动探测注册，纯托管 AVIF/JPEG XL 编解码暂缓；动画编码未做 |
+| HEIC、AVIF、JPEG 2000 | HEIC 编码为主包内自研 HEVC 帧内编码器（8/10 位、Alpha、grid、缩略图、ICC/EXIF/XMP、ISO 增益图）；HEIC/AVIF 解码走系统 libheif；AVIF 编码走系统 libheif；JPEG 2000 由主包纯托管编解码（JP2/J2K、5/3 与 9/7、8/16 位），并由系统 OpenJPEG 线兜底；纯托管 HEIC/AVIF 暂缓；JBIG2 解码已并入主包 |
+| AVIF、JPEG XL | AVIF 走系统 libheif/WIC；JPEG XL 解码/编码默认走纯托管（模块化无损），VarDCT 与动画回退系统 libjxl；纯托管 AVIF 编解码暂缓 |
 | SkiaSharp | 面向既有 Skia 技术栈的 `SKBitmap`、`SKImage` 互转 |
 | 原生编解码 | `NewLife.Imaging.Native` 包装系统 libjpeg-turbo/libpng/libwebp/libtiff，调用 `NativeCodecs.RegisterNative()` 注册；不随包 RID 二进制，需系统安装 |
 | 内置编解码器 | JPEG、PNG、GIF、BMP、TIFF、WebP、PSD/PSB、TGA、HDR、EXR、ICO、QOI、PNM 与 JBIG2（解码）均在主包内，无原生编解码依赖 |
@@ -232,7 +236,7 @@ NewLife 生态按依赖分层，各项目独立版本、独立发版。下面的
 | [性能测试](Doc/性能测试.md) | 基准方法与逐轮优化记录 |
 | [竞品分析](Doc/竞品分析.md) | 与主流 .NET 图像库的方案对比 |
 | [使用规范](Doc/使用规范.md) | 面向 Office / Cube / Vision 等上层库的接入约定 |
-| [常用场景指南](Doc/常用场景指南.md) | 缩图、转格式、压缩、缩略图、照片元数据与图上文字的代码示例 |
+| [常用场景指南](Doc/常用场景指南.md) | 缩图、转格式、压缩、缩略图、照片元数据、图上文字与图表海报动画的代码示例 |
 | [更新记录](Doc/ChangeLog.md) | 版本发布历史 |
 | [示例](Samples/ImagingDemo) | 可运行的控制台示例 |
 

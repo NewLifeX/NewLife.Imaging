@@ -1,4 +1,4 @@
-# NewLife.Imaging - Bibliothèque d'images 100 % managée
+# NewLife.Imaging - Bibliothèque d'images et de rendu 2D 100 % managée
 
 ![GitHub top language](https://img.shields.io/github/languages/top/newlifex/NewLife.Imaging?logo=github)
 ![GitHub License](https://img.shields.io/github/license/NewLifeX/NewLife.Imaging?logo=github)
@@ -17,7 +17,7 @@
 
 > Cette traduction peut être en retard sur la [version anglaise](README.md).
 
-Bibliothèque de base d'images .NET entièrement managée : codecs JPEG, PNG, GIF, BMP, ICO, QOI, PNM, TGA, HDR, EXR et PSD, traitement des pixels, primitives de dessin et métadonnées, sans dépendance native par défaut.
+Bibliothèque .NET entièrement managée pour l'image et le rendu 2D : codecs JPEG, PNG, GIF, BMP, ICO, QOI, PNM, TGA, HDR, EXR et PSD, traitement des pixels, primitives de dessin, rendu 2D à états et remplissage vectoriel minimal, métadonnées, sans dépendance native par défaut.
 
 Source : https://github.com/NewLifeX/NewLife.Imaging  
 NuGet : `NewLife.Imaging`
@@ -42,6 +42,10 @@ var photo = NewLife.Imaging.Codecs.ImageCodecs.Decode(File.ReadAllBytes("photo.j
 // Génère un captcha pour une page de connexion
 var captcha = NewLife.Imaging.Drawing.CaptchaGenerator.Generate();
 File.WriteAllBytes("captcha.png", captcha.ToPng());
+
+// Dessine une scène 2D à états (formes, dégradés, images, texte) sans dépendance native
+var canvas = new NewLife.Imaging.Rendering.RenderCanvas(photo);
+canvas.FillRect(16, 16, 220, 96, new NewLife.Imaging.Rendering.RenderPaint { Color = ImageColor.FromArgb(160, 0, 0, 0) });
 ```
 
 Cibles : `net45`, `netstandard2.0`, `netstandard2.1`, `net8.0`, `net8.0-windows10.0.19041.0`.
@@ -102,6 +106,24 @@ Implémenté aujourd'hui : effacement et remplissage du canevas, lignes de Brese
 | Images captcha | Code aléatoire avec lignes et points de bruit, prêt pour les pages de connexion |
 | Découpe et masques | Régions de découpe rectangulaires et masques monocanal |
 | Dégradés | Dégradés linéaires et radiaux avec plusieurs arrêts de couleur |
+
+</details>
+
+<details>
+<summary><b>Moteur de rendu 2D</b></summary>
+
+Un canevas raster CPU à états au-dessus du modèle de pixels : pinceaux, piles de transformation et de découpe, tracés avec épaisseur, shaders, modes de fusion et mise en page de texte. Entièrement managé et compatible NativeAOT ; pas de couche de compatibilité SkiaSharp, pas de backend GPU, pas d'analyse SVG/PDF.
+
+| Capacité | Ce qu'elle apporte |
+| --- | --- |
+| Canevas de rendu | `RenderCanvas` avec Save/Restore, translation/échelle/rotation/cisaillement/concaténation et découpe rectangle/tracé |
+| Modèle de pinceau | `RenderPaint` réunit couleur, opacité, remplissage/trait, épaisseur, extrémités, jonctions, limite de miter, pointillés, shader et mode de fusion |
+| Détails de trait | Épaisseur, extrémités butt/round/square, jonctions miter/round/bevel et pointillés, plus des aides rectangle, ellipse et ligne |
+| Shaders | Uni, dégradés linéaire/radial/balayé (Clamp/Repeat/Mirror) et mosaïque d'images |
+| Modes de fusion | 13 modes Porter-Duff, 11 séparables et 4 non séparables selon W3C |
+| Images | Dessin par matrice affine ou rectangle cible, échantillonnage plus proche/bilinéaire |
+| Texte | `RenderFont`/`RenderFontCollection` avec repli par point de code, avance et crénage kern, retour à la ligne et alignement, texte rempli ou tracé |
+| Animation | `GifRenderWriter` réutilise l'encodeur GIF managé pour écrire les images d'animation |
 
 </details>
 

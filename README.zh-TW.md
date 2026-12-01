@@ -1,4 +1,4 @@
-# NewLife.Imaging - 純受控影像基礎庫
+# NewLife.Imaging - 純受控影像與 2D 繪圖庫
 
 ![GitHub top language](https://img.shields.io/github/languages/top/newlifex/NewLife.Imaging?logo=github)
 ![GitHub License](https://img.shields.io/github/license/NewLifeX/NewLife.Imaging?logo=github)
@@ -17,7 +17,7 @@
 
 > 本翻譯可能落後，以 [English README](README.md) 為準。
 
-純受控 .NET 影像基礎庫：JPEG、PNG、GIF、BMP、ICO、QOI、PNM、TGA、HDR、EXR、PSD 編解碼，像素處理、繪製基本元件與中繼資料，預設零原生相依性。
+純受控 .NET 影像與 2D 繪圖庫：JPEG、PNG、GIF、BMP、ICO、QOI、PNM、TGA、HDR、EXR、PSD 編解碼，像素處理、繪製基本元件、具狀態 2D 繪圖與最小向量填滿、中繼資料，預設零原生相依性。
 
 原始碼：https://github.com/NewLifeX/NewLife.Imaging  
 NuGet：`NewLife.Imaging`
@@ -42,6 +42,10 @@ var photo = NewLife.Imaging.Codecs.ImageCodecs.Decode(File.ReadAllBytes("photo.j
 // 產生登入頁驗證碼
 var captcha = NewLife.Imaging.Drawing.CaptchaGenerator.Generate();
 File.WriteAllBytes("captcha.png", captcha.ToPng());
+
+// 用具狀態 2D 繪圖畫布畫圖形、漸層、圖片與文字，不引入任何原生相依
+var canvas = new NewLife.Imaging.Rendering.RenderCanvas(photo);
+canvas.FillRect(16, 16, 220, 96, new NewLife.Imaging.Rendering.RenderPaint { Color = ImageColor.FromArgb(160, 0, 0, 0) });
 ```
 
 目標框架：`net45`、`netstandard2.0`、`netstandard2.1`、`net8.0`、`net8.0-windows10.0.19041.0`。
@@ -102,6 +106,24 @@ File.WriteAllBytes("captcha.png", captcha.ToPng());
 | 驗證碼 | 隨機字元疊加干擾線與雜訊點，可直接用於後台登入頁 |
 | 裁剪與遮罩 | 矩形裁剪區與單通道遮罩 |
 | 漸層 | 支援多色停駐點的線性與徑向漸層 |
+
+</details>
+
+<details>
+<summary><b>2D 繪圖引擎</b></summary>
+
+在像素模型之上提供具狀態的 CPU 光柵畫布：畫筆、變換與裁剪狀態堆疊、帶線寬描邊、著色器、混合模式與文字排版。純受控、對 AOT 友善；不做 SkiaSharp 相容層、GPU 後端與 SVG/PDF 解析。
+
+| 能力 | 帶來的價值 |
+| --- | --- |
+| 繪圖畫布 | `RenderCanvas` 支援 Save/Restore、平移/縮放/旋轉/錯切/矩陣串接與矩形/路徑裁剪 |
+| 畫筆模型 | `RenderPaint` 統一顏色、不透明度、填滿/描邊、線寬、線帽、拐角、虛線、著色器與混合模式 |
+| 描邊細節 | 線寬、平頭/圓頭/方頭、尖角/圓角/斜切與虛線，另有矩形、橢圓與直線便捷方法 |
+| 著色器 | 純色、線性/徑向/掃掠漸層（Clamp/Repeat/Mirror）與圖片平鋪 |
+| 混合模式 | 13 種 Porter-Duff、11 種可分離與 4 種不可分離模式，遵循 W3C 合成規範 |
+| 圖片繪製 | 仿射矩陣或目標矩形，最近鄰/雙線性取樣 |
+| 文字 | `RenderFont`/`RenderFontCollection` 依碼點回退、步進寬度與 kern 字距、換行對齊、填滿或描邊文字 |
+| 動畫 | `GifRenderWriter` 重用純受控 GIF 編碼器逐格輸出動畫 |
 
 </details>
 

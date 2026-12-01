@@ -1,4 +1,4 @@
-# NewLife.Imaging - 순수 관리형 이미징 라이브러리
+# NewLife.Imaging - 순수 관리형 이미징 및 2D 렌더링 라이브러리
 
 ![GitHub top language](https://img.shields.io/github/languages/top/newlifex/NewLife.Imaging?logo=github)
 ![GitHub License](https://img.shields.io/github/license/NewLifeX/NewLife.Imaging?logo=github)
@@ -17,7 +17,7 @@
 
 > 이 번역은 [영어 버전](README.md)보다 늦을 수 있습니다.
 
-순수 관리형 .NET 이미징 기반 라이브러리입니다. JPEG, PNG, GIF, BMP, ICO, QOI, PNM, TGA, HDR, EXR, PSD 코덱, 픽셀 처리, 그리기 기본 요소와 메타데이터를 제공하며 기본적으로 네이티브 의존성이 없습니다.
+순수 관리형 .NET 이미징 및 2D 렌더링 라이브러리입니다. JPEG, PNG, GIF, BMP, ICO, QOI, PNM, TGA, HDR, EXR, PSD 코덱, 픽셀 처리, 그리기 기본 요소, 상태 기반 2D 렌더링과 최소 벡터 채우기, 메타데이터를 제공하며 기본적으로 네이티브 의존성이 없습니다.
 
 소스: https://github.com/NewLifeX/NewLife.Imaging  
 NuGet: `NewLife.Imaging`
@@ -42,6 +42,10 @@ var photo = NewLife.Imaging.Codecs.ImageCodecs.Decode(File.ReadAllBytes("photo.j
 // 로그인 페이지용 캡차 생성
 var captcha = NewLife.Imaging.Drawing.CaptchaGenerator.Generate();
 File.WriteAllBytes("captcha.png", captcha.ToPng());
+
+// 상태 기반 2D 렌더링 캔버스로 도형, 그라데이션, 이미지, 텍스트를 그립니다(네이티브 의존성 없음)
+var canvas = new NewLife.Imaging.Rendering.RenderCanvas(photo);
+canvas.FillRect(16, 16, 220, 96, new NewLife.Imaging.Rendering.RenderPaint { Color = ImageColor.FromArgb(160, 0, 0, 0) });
 ```
 
 대상 프레임워크: `net45`, `netstandard2.0`, `netstandard2.1`, `net8.0`, `net8.0-windows10.0.19041.0`.
@@ -102,6 +106,24 @@ File.WriteAllBytes("captcha.png", captcha.ToPng());
 | 캡차 이미지 | 무작위 문자에 방해선과 잡음 점을 더해 관리자 로그인 페이지에 바로 사용 |
 | 클리핑 및 마스크 | 사각형 클립 영역과 단일 채널 마스크 |
 | 그라데이션 | 여러 색상 지점을 가진 선형 및 방사형 그라데이션 |
+
+</details>
+
+<details>
+<summary><b>2D 렌더링 엔진</b></summary>
+
+픽셀 모델 위에 상태 기반 CPU 래스터 캔버스를 제공합니다: 페인트, 변환·클립 상태 스택, 선폭 스트로크, 셰이더, 블렌드 모드, 텍스트 레이아웃. 순수 관리형이며 AOT 친화적입니다. SkiaSharp 호환 계층, GPU 백엔드, SVG/PDF 파싱은 하지 않습니다.
+
+| 기능 | 제공 가치 |
+| --- | --- |
+| 렌더링 캔버스 | `RenderCanvas`의 Save/Restore, 이동/확대/회전/전단/행렬 연결, 사각형·경로 클립 |
+| 페인트 모델 | `RenderPaint`로 색상, 불투명도, 채우기/스트로크, 선폭, 선 끝, 연결, 점선, 셰이더, 블렌드 모드를 통일 |
+| 스트로크 세부 | 선폭, 버트/라운드/스퀘어 끝, 마이터/라운드/베벨 연결, 점선, 사각형·타원·직선 도우미 |
+| 셰이더 | 단색, 선형/방사형/스윕 그라데이션(Clamp/Repeat/Mirror), 이미지 타일 |
+| 블렌드 모드 | Porter-Duff 13종, 분리 가능 11종, 분리 불가능 4종(W3C 합성 규칙) |
+| 이미지 그리기 | 아핀 행렬 또는 대상 사각형, 최근접/양선형 샘플링 |
+| 텍스트 | `RenderFont`/`RenderFontCollection` 코드 포인트 폴백, 진행 폭과 kern 자간, 줄바꿈/정렬, 채우기 또는 스트로크 텍스트 |
+| 애니메이션 | `GifRenderWriter`가 순수 관리형 GIF 인코더를 재사용해 프레임 단위로 출력 |
 
 </details>
 

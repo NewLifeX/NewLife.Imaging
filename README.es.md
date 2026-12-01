@@ -1,4 +1,4 @@
-# NewLife.Imaging - Biblioteca de imágenes totalmente administrada
+# NewLife.Imaging - Biblioteca de imágenes y renderizado 2D totalmente administrada
 
 ![GitHub top language](https://img.shields.io/github/languages/top/newlifex/NewLife.Imaging?logo=github)
 ![GitHub License](https://img.shields.io/github/license/NewLifeX/NewLife.Imaging?logo=github)
@@ -17,7 +17,7 @@
 
 > Esta traducción puede estar desactualizada; consulte el [README en inglés](README.md).
 
-Biblioteca base de imágenes para .NET totalmente administrada: códecs JPEG, PNG, GIF, BMP, ICO, QOI, PNM, TGA, HDR, EXR y PSD, procesamiento de píxeles, primitivas de dibujo y metadatos, sin dependencias nativas de forma predeterminada.
+Biblioteca .NET totalmente administrada para imágenes y renderizado 2D: códecs JPEG, PNG, GIF, BMP, ICO, QOI, PNM, TGA, HDR, EXR y PSD, procesamiento de píxeles, primitivas de dibujo, renderizado 2D con estado y relleno vectorial mínimo, metadatos, sin dependencias nativas de forma predeterminada.
 
 Fuente: https://github.com/NewLifeX/NewLife.Imaging  
 NuGet: `NewLife.Imaging`
@@ -42,6 +42,10 @@ var photo = NewLife.Imaging.Codecs.ImageCodecs.Decode(File.ReadAllBytes("photo.j
 // Genera un captcha para una página de inicio de sesión
 var captcha = NewLife.Imaging.Drawing.CaptchaGenerator.Generate();
 File.WriteAllBytes("captcha.png", captcha.ToPng());
+
+// Dibuja una escena 2D con estado (formas, degradados, imágenes, texto) sin dependencias nativas
+var canvas = new NewLife.Imaging.Rendering.RenderCanvas(photo);
+canvas.FillRect(16, 16, 220, 96, new NewLife.Imaging.Rendering.RenderPaint { Color = ImageColor.FromArgb(160, 0, 0, 0) });
 ```
 
 Destinos: `net45`, `netstandard2.0`, `netstandard2.1`, `net8.0`, `net8.0-windows10.0.19041.0`.
@@ -102,6 +106,24 @@ Implementado hoy: limpieza y relleno del lienzo, líneas de Bresenham, rectángu
 | Captchas | Código aleatorio con líneas y puntos de ruido, listo para páginas de inicio de sesión |
 | Recorte y máscaras | Regiones de recorte rectangulares y máscaras de un solo canal |
 | Degradados | Degradados lineales y radiales con múltiples paradas de color |
+
+</details>
+
+<details>
+<summary><b>Motor de renderizado 2D</b></summary>
+
+Un lienzo raster de CPU con estado sobre el modelo de píxeles: pinceles, pilas de transformación y recorte, trazados con grosor, sombreadores, modos de mezcla y composición de texto. Totalmente administrado y compatible con NativeAOT; sin capa de compatibilidad con SkiaSharp, backend GPU ni análisis SVG/PDF.
+
+| Capacidad | Qué aporta |
+| --- | --- |
+| Lienzo de renderizado | `RenderCanvas` con Save/Restore, traslación/escala/rotación/inclinación/concatenación y recorte de rectángulo/trazado |
+| Modelo de pincel | `RenderPaint` reúne color, opacidad, relleno/trazo, grosor, extremos, uniones, límite de miter, guiones, sombreador y modo de mezcla |
+| Detalles del trazo | Grosor, extremos butt/round/square, uniones miter/round/bevel y guiones, más ayudas de rectángulo, elipse y línea |
+| Sombreadores | Sólido, degradados lineal/radial/barrido (Clamp/Repeat/Mirror) y mosaico de imágenes |
+| Modos de mezcla | 13 modos Porter-Duff, 11 separables y 4 no separables según la especificación W3C |
+| Imágenes | Dibujo por matriz afín o rectángulo destino, muestreo vecino más cercano/bilineal |
+| Texto | `RenderFont`/`RenderFontCollection` con reserva por punto de código, métricas de avance y kern, salto de línea y alineación, texto relleno o trazado |
+| Animación | `GifRenderWriter` reutiliza el codificador GIF administrado para escribir fotogramas de animación |
 
 </details>
 

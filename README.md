@@ -1,4 +1,4 @@
-# NewLife.Imaging - Pure Managed Imaging Library
+# NewLife.Imaging - Pure Managed Imaging and 2D Rendering
 
 ![GitHub top language](https://img.shields.io/github/languages/top/newlifex/NewLife.Imaging?logo=github)
 ![GitHub License](https://img.shields.io/github/license/NewLifeX/NewLife.Imaging?logo=github)
@@ -17,7 +17,7 @@
 
 > English | **[简体中文](README.zh-CN.md)**
 
-A pure managed .NET imaging foundation library: JPEG, PNG, GIF, BMP, TIFF, WebP, ICO, QOI, PNM, TGA, HDR, EXR and PSD codecs, pixel processing, raster drawing, stateful 2D rendering and minimal vector fill, plus metadata, with zero native dependencies by default.
+A pure managed .NET imaging and 2D rendering library: JPEG, PNG, GIF, BMP, TIFF, WebP, ICO, QOI, PNM, TGA, HDR, EXR and PSD codecs, pixel processing, raster drawing, stateful 2D rendering and minimal vector fill, plus metadata, with zero native dependencies by default.
 
 Source: https://github.com/NewLifeX/NewLife.Imaging  
 NuGet: `NewLife.Imaging`
@@ -42,13 +42,17 @@ var photo = NewLife.Imaging.Codecs.ImageCodecs.Decode(File.ReadAllBytes("photo.j
 // Generate a captcha for a login page
 var captcha = NewLife.Imaging.Drawing.CaptchaGenerator.Generate();
 File.WriteAllBytes("captcha.png", captcha.ToPng());
+
+// Draw a stateful 2D scene (shapes, gradients, images, text) without native dependencies
+var canvas = new NewLife.Imaging.Rendering.RenderCanvas(photo);
+canvas.FillRect(16, 16, 220, 96, new NewLife.Imaging.Rendering.RenderPaint { Color = ImageColor.FromArgb(160, 0, 0, 0) });
 ```
 
 Targets `net45`, `netstandard2.0`, `netstandard2.1`, `net8.0`, `net8.0-windows10.0.19041.0`.
 
 ## Features
 
-The library ships the pixel model, the codec contract, pixel processing, drawing primitives and pure managed codecs. JPEG, PNG, GIF, BMP, ICO, QOI, PNM and TIFF (baseline, Deflate/LZW/PackBits, 8/16/32-bit float, CMYK) encode and decode in the main package; WebP supports VP8L lossless encode/decode, VP8 lossy key-frame encoding and decoding with alpha, and VP8/VP8L animation; JPEG supports CMYK encode/decode. GIF, ICO, TIFF, WebP and APNG support multi-frame read/write. Metadata covers raw EXIF/XMP/IPTC/ICC blocks plus EXIF/IPTC/XMP common-tag models, orientation, DPI, PNG text chunks and JPEG comments. Optional nvJPEG JPEG decoding and OpenCL Gaussian blur are detected at runtime and fall back to the managed paths. TGA and Radiance HDR codecs, OpenEXR decoding and flat PSD/PSB read/write are also in the main package. HEIC encoding is implemented in-repo as a pure-managed HEVC intra encoder with no third-party codec package; JBIG2 decoding is built into the main package as an independent implementation; HEIC/AVIF, JPEG 2000 and JPEG XL decoding and AVIF/JPEG XL encoding rely on system libraries (WIC/ImageIO/libheif/OpenJPEG/libjxl) probed and auto-registered by the main package; pure managed HEIC/AVIF/JPEG 2000/JPEG XL codecs are deferred. PNG also supports true row-streaming encoding through `IImageStreamingEncoder`.
+The library ships the pixel model, the codec contract, pixel processing, drawing primitives, a stateful 2D rendering engine and pure managed codecs. JPEG, PNG, GIF, BMP, ICO, QOI, PNM and TIFF (baseline, Deflate/LZW/PackBits, 8/16/32-bit float, CMYK) encode and decode in the main package; WebP supports VP8L lossless encode/decode, VP8 lossy key-frame encoding and decoding with alpha, and VP8/VP8L animation; JPEG supports CMYK encode/decode. GIF, ICO, TIFF, WebP and APNG support multi-frame read/write. Metadata covers raw EXIF/XMP/IPTC/ICC blocks plus EXIF/IPTC/XMP common-tag models, orientation, DPI, PNG text chunks and JPEG comments. Optional nvJPEG JPEG decoding and OpenCL Gaussian blur are detected at runtime and fall back to the managed paths. TGA and Radiance HDR codecs, OpenEXR decoding and flat PSD/PSB read/write are also in the main package. HEIC encode/decode is implemented in-repo as a pure-managed HEVC intra codec (Main/Main 10, 4:2:0 and monochrome, grids, alpha, deblocking, SAO, WPP) with no third-party codec package; JBIG2 decoding is built into the main package as an independent implementation; JPEG 2000 encode/decode is pure managed in the main package (JP2/J2K, 5/3 lossless and 9/7 lossy, 8/16-bit); JPEG XL encoding and modular-lossless decoding are pure managed in the main package (single-frame, gray/RGB with alpha, 8/16-bit, LZ77, weighted predictor, palette, RCT, squeeze, multi-group, verified pixel-exact against libjxl); AVIF decoding and AVIF encoding rely on system libraries (WIC/ImageIO/libheif) probed and auto-registered by the main package; pure managed AVIF codecs are deferred. PNG also supports true row-streaming encoding through `IImageStreamingEncoder`.
 
 ## Performance
 
@@ -149,8 +153,8 @@ A stateful CPU raster canvas on top of the pixel model: paints, transform and cl
 | --- | --- |
 | System.Drawing | `Bitmap` to `ImageFrame` bridge for Windows-only legacy code |
 | WinUI 3 | UI bitmap bridge through `SoftwareBitmap`; WPF and Avalonia bridges are out of scope |
-| HEIC, AVIF, JPEG 2000 | HEIC encoding is the in-repo HEVC intra encoder (8/10-bit, alpha, grids, thumbnails, ICC/EXIF/XMP, ISO gain maps); HEIC/AVIF/JPEG 2000 decoding uses system libheif/OpenJPEG; AVIF encoding uses system libheif; JPEG 2000 encoding uses system OpenJPEG; pure managed HEIC/AVIF/JPEG 2000 codecs are deferred; JBIG2 decoding is built into the main package |
-| AVIF, JPEG XL | AVIF uses system libheif/WIC; JPEG XL uses system libjxl; these system libraries are auto-registered by the main package, and pure managed AVIF/JPEG XL codecs are deferred; animation encoding is not implemented |
+| HEIC, AVIF, JPEG 2000 | HEIC encode/decode is the in-repo HEVC intra codec (8/10-bit, alpha, grids, thumbnails, ICC/EXIF/XMP, ISO gain maps); AVIF decoding uses system libheif; AVIF encoding uses system libheif; JPEG 2000 encode/decode is pure managed in the main package with the system OpenJPEG line as fallback; pure managed AVIF codecs are deferred; JBIG2 decoding is built into the main package |
+| AVIF, JPEG XL | AVIF uses system libheif/WIC, auto-registered by the main package. JPEG XL encode/decode is pure managed in the main package (single-frame modular lossless) with VarDCT and animation falling back to system libjxl; pure managed AVIF codecs are deferred; animation encoding is not implemented |
 | SkiaSharp | `SKBitmap` and `SKImage` bridges for existing Skia stacks |
 | Native codecs | `NewLife.Imaging.Native` wraps system libjpeg-turbo/libpng/libwebp/libwebpdemux/libtiff with `NativeCodecs.RegisterNative()`, including animated WebP decode; native binaries are not bundled and must be installed on the system |
 | Built-in codecs | JPEG, PNG, GIF, BMP, TIFF, WebP, PSD/PSB, TGA, HDR, EXR, ICO, QOI, PNM and JBIG2 (decode) are in the main package; no native codec dependency |
@@ -232,7 +236,7 @@ NewLife is a layered ecosystem of independently versioned open-source projects. 
 | [Performance](Doc/性能测试.md) | Benchmark method and per-round optimization log |
 | [Competitive Analysis](Doc/竞品分析.md) | Comparison with mainstream .NET imaging libraries |
 | [Usage Guide](Doc/使用规范.md) | Integration rules for upper-layer libraries (Office / Cube / Vision) |
-| [Scenario Guide](Doc/常用场景指南.md) | Runnable recipes for resize, convert, compress, thumbnails, metadata and text |
+| [Scenario Guide](Doc/常用场景指南.md) | Runnable recipes for resize, convert, compress, thumbnails, metadata, text, and chart/poster/animation rendering |
 | [Change Log](Doc/ChangeLog.md) | Release history |
 | [Samples](Samples/ImagingDemo) | Runnable console sample |
 

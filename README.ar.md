@@ -1,4 +1,4 @@
-# NewLife.Imaging - مكتبة معالجة صور مُدارة بالكامل
+# NewLife.Imaging - مكتبة معالجة صور وتصيير ثنائي الأبعاد مُدارة بالكامل
 
 ![GitHub top language](https://img.shields.io/github/languages/top/newlifex/NewLife.Imaging?logo=github)
 ![GitHub License](https://img.shields.io/github/license/NewLifeX/NewLife.Imaging?logo=github)
@@ -17,7 +17,7 @@
 
 > قد تتأخر هذه الترجمة عن [النسخة الإنجليزية](README.md).
 
-مكتبة أساسية لمعالجة الصور في .NET مُدارة بالكامل: برامج ترميز JPEG وPNG وGIF وBMP وICO وQOI وPNM وTGA وHDR وEXR وPSD، ومعالجة البكسلات، وبدائيات الرسم، والبيانات الوصفية، دون أي تبعيات أصلية افتراضيًا.
+مكتبة .NET لمعالجة الصور والتصيير ثنائي الأبعاد مُدارة بالكامل: برامج ترميز JPEG وPNG وGIF وBMP وICO وQOI وPNM وTGA وHDR وEXR وPSD، ومعالجة البكسلات، وبدائيات الرسم، والتصيير ثنائي الأبعاد بحالة، وتعبئة المتجهات البسيطة، والبيانات الوصفية، دون أي تبعيات أصلية افتراضيًا.
 
 المصدر: https://github.com/NewLifeX/NewLife.Imaging  
 NuGet: `NewLife.Imaging`
@@ -42,6 +42,10 @@ var photo = NewLife.Imaging.Codecs.ImageCodecs.Decode(File.ReadAllBytes("photo.j
 // إنشاء رمز تحقق لصفحة تسجيل الدخول
 var captcha = NewLife.Imaging.Drawing.CaptchaGenerator.Generate();
 File.WriteAllBytes("captcha.png", captcha.ToPng());
+
+// رسم مشهد ثنائي الأبعاد بحالة (أشكال، تدرجات، صور، نص) دون أي تبعيات أصلية
+var canvas = new NewLife.Imaging.Rendering.RenderCanvas(photo);
+canvas.FillRect(16, 16, 220, 96, new NewLife.Imaging.Rendering.RenderPaint { Color = ImageColor.FromArgb(160, 0, 0, 0) });
 ```
 
 الأهداف: `net45`, `netstandard2.0`, `netstandard2.1`, `net8.0`, `net8.0-windows10.0.19041.0`.
@@ -102,6 +106,24 @@ File.WriteAllBytes("captcha.png", captcha.ToPng());
 | صور التحقق | رمز عشوائي مع خطوط ونقاط ضوضاء، جاهز لصفحات دخول الإدارة |
 | القص والأقنعة | مناطق قص مستطيلة وأقنعة أحادية القناة |
 | التدرّجات | تدرّجات خطية وشعاعية مع نقاط ألوان متعددة |
+
+</details>
+
+<details>
+<summary><b>محرك التصيير ثنائي الأبعاد</b></summary>
+
+لوحة تصيير نقطية على المعالج فوق نموذج البكسلات: فرش، ومكدّسات تحويل وقص، وممرات بسماكة، ومظللات، وأنماط مزج، وتنسيق نص. مُدارة بالكامل ومتوافقة مع NativeAOT؛ دون طبقة توافق SkiaSharp أو خلفية GPU أو تحليل SVG/PDF.
+
+| الإمكانية | القيمة المقدمة |
+| --- | --- |
+| لوحة التصيير | `RenderCanvas` مع Save/Restore، وإزاحة/تحجيم/تدوير/إمالة/تسلسل مصفوفات، وقص المستطيل/الممر |
+| نموذج الفرشاة | `RenderPaint` يجمع اللون والعتامة والتعبئة/الحد والسماكة وأطراف الخط ووصلاته وحد miter والشرطات والمظلل ونمط المزج |
+| تفاصيل الحد | السماكة، وأطراف butt/round/square، ووصلات miter/round/bevel، والشرطات، مع مساعدات المستطيل والقطع الناقص والخط |
+| المظللات | لون مصمت، وتدرجات خطية/شعاعية/ماسحة (Clamp/Repeat/Mirror)، وتبليط الصور |
+| أنماط المزج | 13 نمط Porter-Duff و11 قابلة للفصل و4 غير قابلة للفصل وفق مواصفة W3C |
+| الصور | رسم بمصفوفة أفينية أو مستطيل هدف، مع أخذ عينات الجار الأقرب/الخطي |
+| النص | `RenderFont`/`RenderFontCollection` مع احتياطي حسب نقطة الكود، ومقاييس التقدم وkern، والالتفاف والمحاذاة، ونص معبأ أو محدّد |
+| الرسوم المتحركة | `GifRenderWriter` يعيد استخدام مرمّز GIF المُدار لكتابة إطارات الرسوم المتحركة |
 
 </details>
 
