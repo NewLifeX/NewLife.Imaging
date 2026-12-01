@@ -17,17 +17,17 @@
 
   <ItemGroup>
     <PackageReference Include="Magick.NET-Q8-AnyCPU" Version="15.1.1" />
-    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.11.0" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
     <PackageReference Include="Sdcb.SimdCodecs" Version="2.1.0" Condition="'$(TargetFramework)' == 'net10.0'" />
     <!-- HEIC 解码对照；仅测试使用，不进入主包 -->
     <PackageReference Include="Sdcb.SimdCodecs.Heif" Version="2.1.0" Condition="'$(TargetFramework)' == 'net10.0'" />
     <!-- Alpha 辅助图解码对照；仅测试使用，不进入主包 -->
     <PackageReference Include="PictureSharp.Heif" Version="0.7.0" Condition="'$(TargetFramework)' == 'net10.0'" />
-    <PackageReference Include="SkiaSharp" Version="3.119.4" />
+    <PackageReference Include="SkiaSharp" Version="4.158.0" />
     <!-- Linux 原生资产单独分发；NoDependencies 避免 fontconfig 依赖，测试只做编解码。 -->
-    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="3.119.4" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.158.0" />
     <PackageReference Include="StbImageSharp" Version="2.30.16" />
-    <PackageReference Include="System.Drawing.Common" Version="8.0.2" Condition="'$(TargetFramework)' == 'net8.0'" />
+    <PackageReference Include="System.Drawing.Common" Version="8.0.34" Condition="'$(TargetFramework)' == 'net8.0'" />
     <PackageReference Include="System.Drawing.Common" Version="11.0.0" Condition="'$(TargetFramework)' == 'net10.0'" />
     <PackageReference Include="xunit" Version="2.9.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="4.0.1">

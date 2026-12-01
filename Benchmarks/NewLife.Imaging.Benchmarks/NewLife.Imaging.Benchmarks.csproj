@@ -15,9 +15,9 @@
     <!-- ImageSharp 4.x 构建期要求 license key，基准固定使用 3.1.12 作为对照 -->
     <PackageReference Include="SixLabors.ImageSharp" Version="3.1.12" />
     <PackageReference Include="Sdcb.SimdCodecs" Version="2.1.0" />
-    <PackageReference Include="SkiaSharp" Version="3.119.4" />
+    <PackageReference Include="SkiaSharp" Version="4.158.0" />
     <!-- Linux 原生资产单独分发，arm64 兼容测试需要；NoDependencies 避免 fontconfig 依赖。 -->
-    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="3.119.4" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.158.0" />
     <PackageReference Include="StbImageSharp" Version="2.30.16" />
     <PackageReference Include="System.Drawing.Common" Version="11.0.0" />
   </ItemGroup>

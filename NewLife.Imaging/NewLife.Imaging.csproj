@@ -43,6 +43,7 @@
     <IncludeSymbols>true</IncludeSymbols>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
     <PackageReadmeFile>README.nuget.md</PackageReadmeFile>
+    <PackageReleaseNotes>首个正式版本，主包纯托管支持 JPEG、PNG、GIF、BMP、TIFF、WebP、HEIC、JPEG 2000、JPEG XL 与 AVIF 解码及常用格式编码；新增状态化 2D 渲染内核 RenderCanvas、纯托管 AVIF 解码与解码尺寸安全上限；大量 SIMD 与内存池优化提升编解码吞吐；升级 NewLife.Core 12.1.2026.1201 与 SkiaSharp 4.158.0；修复 Plus 混合预乘合成、DrawText 基线对齐等问题</PackageReleaseNotes>
   </PropertyGroup>
 
   <ItemGroup Condition="'$(TargetFramework)' == 'net45'">
@@ -54,11 +55,11 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.SourceLink.GitHub" Version="10.0.402">
+    <PackageReference Include="Microsoft.SourceLink.GitHub" Version="11.0.100">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
-    <PackageReference Include="NewLife.Core" Version="12.0.2026.1024" />
+    <PackageReference Include="NewLife.Core" Version="12.1.2026.1201" />
   </ItemGroup>
 
   <ItemGroup>
