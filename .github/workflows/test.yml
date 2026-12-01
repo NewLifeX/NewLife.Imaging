@@ -34,7 +34,14 @@ jobs:
     - name: Build
       run: dotnet build -c Release --nologo
     - name: Native image libraries
-      run: sudo apt-get update && sudo apt-get install -y libheif1 libheif-plugin-x265 libheif-plugin-aomenc libheif-plugin-libde265 libheif-plugin-dav1d libopenjp2-7 libjxl0.7 libturbojpeg0 libpng16-16 libwebp7 libtiff6 || true
+      shell: bash
+      run: |
+        sudo apt-get update
+        # libheif 编码插件缺失时，HEIC/AVIF 系统编码用例会直接失败
+        sudo apt-get install -y libheif1 libheif-plugin-x265 libheif-plugin-aomenc libheif-plugin-libde265 libheif-plugin-dav1d libopenjp2-7 libturbojpeg0 libpng16-16 libwebp7 libtiff6 || true
+        # libjxl 运行时包名随发行版变化（libjxl0.7/0.9/…），按当前软件源实际存在的名字安装
+        jxl=$(apt-cache search --names-only '^libjxl[0-9]+\.[0-9]+$' | awk '{print $1}' | sort -V | tail -1)
+        if [ -n "$jxl" ]; then sudo apt-get install -y "$jxl" || true; fi
     - name: Test
       run: dotnet test -c Release --no-build --nologo --blame-hang-timeout 10m
 
@@ -53,7 +60,12 @@ jobs:
           8.x
           10.x
     - name: Native image libraries
-      run: sudo apt-get update && sudo apt-get install -y libopenjp2-7 libheif1 libheif-plugin-x265 libheif-plugin-aomenc libheif-plugin-libde265 libheif-plugin-dav1d libjxl0.7 libturbojpeg0 libpng16-16 libwebp7 libtiff6 || true
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y libopenjp2-7 libheif1 libheif-plugin-x265 libheif-plugin-aomenc libheif-plugin-libde265 libheif-plugin-dav1d libturbojpeg0 libpng16-16 libwebp7 libtiff6 || true
+        jxl=$(apt-cache search --names-only '^libjxl[0-9]+\.[0-9]+$' | awk '{print $1}' | sort -V | tail -1)
+        if [ -n "$jxl" ]; then sudo apt-get install -y "$jxl" || true; fi
     - name: Build native adapters
       run: |
         dotnet build Adapters/NewLife.Imaging.Native/NewLife.Imaging.Native.csproj -c Release --nologo
@@ -124,7 +136,12 @@ jobs:
           10.x
     - name: Native image libraries (linux)
       if: runner.os == 'Linux'
-      run: sudo apt-get update && sudo apt-get install -y libheif1 libheif-plugin-x265 libheif-plugin-aomenc libheif-plugin-libde265 libheif-plugin-dav1d libopenjp2-7 libjxl0.7 libturbojpeg0 libpng16-16 libwebp7 libtiff6 || true
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y libheif1 libheif-plugin-x265 libheif-plugin-aomenc libheif-plugin-libde265 libheif-plugin-dav1d libopenjp2-7 libturbojpeg0 libpng16-16 libwebp7 libtiff6 || true
+        jxl=$(apt-cache search --names-only '^libjxl[0-9]+\.[0-9]+$' | awk '{print $1}' | sort -V | tail -1)
+        if [ -n "$jxl" ]; then sudo apt-get install -y "$jxl" || true; fi
     - name: Test
       run: dotnet test -c Release --nologo --blame-hang-timeout 15m
     - name: Windows interop tests
@@ -168,6 +185,14 @@ jobs:
         dotnet-version: |
           8.x
           10.x
+    - name: Native image libraries (linux)
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y libheif1 libheif-plugin-x265 libheif-plugin-aomenc libheif-plugin-libde265 libheif-plugin-dav1d libopenjp2-7 libturbojpeg0 libpng16-16 libwebp7 libtiff6 || true
+        jxl=$(apt-cache search --names-only '^libjxl[0-9]+\.[0-9]+$' | awk '{print $1}' | sort -V | tail -1)
+        if [ -n "$jxl" ]; then sudo apt-get install -y "$jxl" || true; fi
     - name: Test (DOTNET_EnableHWIntrinsic=0)
       env:
         DOTNET_EnableHWIntrinsic: '0'
