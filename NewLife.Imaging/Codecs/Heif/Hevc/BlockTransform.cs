@@ -78,14 +78,15 @@ internal static class BlockTransform
     {
         var size = 1 << log2Size;
         var matrix = dst ? _dst : _dct;
-        var stride = 32 >> log2Size;
+        var stride = dst ? 1 : 32 >> log2Size;
+        var basisWidth = dst ? 4 : 32;
 
         for (var x = 0; x < size; x++)
         {
             for (var y = 0; y < size; y++)
             {
                 var sum = 0;
-                for (var k = 0; k < size; k++) sum += coefficients[(k * size) + x] * matrix[((k * stride) * 32) + y];
+                for (var k = 0; k < size; k++) sum += coefficients[(k * size) + x] * matrix[((k * stride) * basisWidth) + y];
                 temporary[(y * size) + x] = HevcMath.Clip((sum + 64) >> 7, -32768, 32767);
             }
         }
@@ -100,7 +101,7 @@ internal static class BlockTransform
             for (var x = 0; x < size; x++)
             {
                 var sum = 0;
-                for (var k = 0; k < size; k++) sum += line[k] * matrix[((k * stride) * 32) + x];
+                for (var k = 0; k < size; k++) sum += line[k] * matrix[((k * stride) * basisWidth) + x];
                 residual[(y * size) + x] = HevcMath.Clip((sum + offset) >> shift, minimum, maximum);
             }
         }
@@ -176,17 +177,28 @@ internal static class BlockTransform
     /// <returns>矩阵元素</returns>
     public static Int32 DctEntry(Int32 k, Int32 n) => _dct[(k * 32) + n];
 
+    /// <summary>读取反量化缩放表</summary>
+    /// <param name="index">qP 模 6</param>
+    /// <returns>缩放系数</returns>
+    internal static Int32 DequantScaleAt(Int32 index) => DequantScale[index];
+
     private static Int32[] CreateDctMatrix()
     {
+        // H.265 8.6.4 的 32 点 DCT 基矩阵：magnitude 表按角度（π/64 为单位）给出绝对值，
+        // 其余项由 cos 的对称性推导。整数表不能由浮点四舍五入得到，个别项会差 1。
+        ReadOnlySpan<Byte> magnitude =
+        [
+            64, 90, 90, 90, 89, 88, 87, 85, 83, 82, 80, 78, 75, 73, 70, 67,
+            64, 61, 57, 54, 50, 46, 43, 38, 36, 31, 25, 22, 18, 13, 9, 4, 0,
+        ];
         var matrix = new Int32[32 * 32];
-        var amplitude = 64.0 * Math.Sqrt(2.0);
         for (var k = 0; k < 32; k++)
         {
             for (var n = 0; n < 32; n++)
             {
-                matrix[(k * 32) + n] = k == 0
-                    ? 64
-                    : (Int32)Math.Round(amplitude * Math.Cos(((2 * n) + 1) * k * Math.PI / 64.0), MidpointRounding.AwayFromZero);
+                var angle = ((2 * n) + 1) * k % 128;
+                if (angle > 64) angle = 128 - angle;
+                matrix[(k * 32) + n] = angle > 32 ? -magnitude[64 - angle] : magnitude[angle];
             }
         }
 
@@ -210,3 +222,4 @@ internal static class BlockTransform
         return matrix;
     }
 }
+

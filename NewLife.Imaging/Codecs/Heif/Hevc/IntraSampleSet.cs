@@ -50,30 +50,51 @@ internal sealed class IntraSampleSet
     /// <param name="lumaX">块的亮度 X</param>
     /// <param name="lumaY">块的亮度 Y</param>
     /// <param name="availability">可用性判断</param>
-    public void Load(UInt16[] plane, Int32 stride, Int32 x, Int32 y, Int32 size, Boolean luma, Int32 bitDepth, Int32 lumaX, Int32 lumaY, IBlockAvailability availability)
+    public void Load(UInt16[] plane, Int32 stride, Int32 x, Int32 y, Int32 size, Boolean luma, Int32 bitDepth, Int32 lumaX, Int32 lumaY, IBlockAvailability availability) =>
+        Load(plane, stride, x, y, size, luma, bitDepth, lumaX, lumaY, 2, 2, availability);
+
+    /// <summary>收集一个块的参考样本，指定色度抽样因子</summary>
+    /// <param name="plane">当前分量的重建平面</param>
+    /// <param name="stride">平面行跨度</param>
+    /// <param name="x">块在当前平面中的 X（样本）</param>
+    /// <param name="y">块在当前平面中的 Y（样本）</param>
+    /// <param name="size">块边长</param>
+    /// <param name="luma">是否亮度分量</param>
+    /// <param name="bitDepth">位深</param>
+    /// <param name="lumaX">块的亮度 X</param>
+    /// <param name="lumaY">块的亮度 Y</param>
+    /// <param name="subWidthC">色度水平抽样因子</param>
+    /// <param name="subHeightC">色度垂直抽样因子</param>
+    /// <param name="availability">可用性判断</param>
+    public void Load(UInt16[] plane, Int32 stride, Int32 x, Int32 y, Int32 size, Boolean luma, Int32 bitDepth, Int32 lumaX, Int32 lumaY, Int32 subWidthC, Int32 subHeightC, IBlockAvailability availability)
     {
         IsSmoothed = false;
         var count = size << 1;
-        var shift = luma ? 0 : 1;
-        var unit = 4 >> shift;
+        var shiftW = luma || subWidthC <= 1 ? 0 : 1;
+        var shiftH = luma || subHeightC <= 1 ? 0 : 1;
+        var unitW = 4 >> shiftW;
+        var unitH = 4 >> shiftH;
         var corner = availability.IsCoded(lumaX, lumaY, lumaX - 1, lumaY - 1);
         var any = corner;
 
         Span<Boolean> leftOk = stackalloc Boolean[MaxSize * 2];
         Span<Boolean> topOk = stackalloc Boolean[MaxSize * 2];
-        for (var i = 0; i < count; i += unit)
+        for (var i = 0; i < count; i += unitH)
         {
-            var leftAvailable = availability.IsCoded(lumaX, lumaY, lumaX - 1, lumaY + (i << shift));
-            var topAvailable = availability.IsCoded(lumaX, lumaY, lumaX + (i << shift), lumaY - 1);
+            var leftAvailable = availability.IsCoded(lumaX, lumaY, lumaX - 1, lumaY + (i << shiftH));
             if (leftAvailable) any = true;
+
+            var end = Math.Min(i + unitH, count);
+            for (var k = i; k < end; k++) leftOk[k] = leftAvailable;
+        }
+
+        for (var i = 0; i < count; i += unitW)
+        {
+            var topAvailable = availability.IsCoded(lumaX, lumaY, lumaX + (i << shiftW), lumaY - 1);
             if (topAvailable) any = true;
 
-            var end = Math.Min(i + unit, count);
-            for (var k = i; k < end; k++)
-            {
-                leftOk[k] = leftAvailable;
-                topOk[k] = topAvailable;
-            }
+            var end = Math.Min(i + unitW, count);
+            for (var k = i; k < end; k++) topOk[k] = topAvailable;
         }
 
         if (!any)
@@ -138,8 +159,8 @@ internal sealed class IntraSampleSet
 
         var corner = Top[0];
         var strong = strongEnabled && size == MaxSize
-            && Math.Abs(Left[size] + Left[count] - (2 * Left[count >> 1])) < (1 << (bitDepth - 5))
-            && Math.Abs(Top[size] + Top[count] - (2 * Top[count >> 1])) < (1 << (bitDepth - 5));
+            && Math.Abs(Left[0] + Left[count] - (2 * Left[size])) < (1 << (bitDepth - 5))
+            && Math.Abs(Top[0] + Top[count] - (2 * Top[size])) < (1 << (bitDepth - 5));
         if (strong)
         {
             SmoothTop[0] = corner;

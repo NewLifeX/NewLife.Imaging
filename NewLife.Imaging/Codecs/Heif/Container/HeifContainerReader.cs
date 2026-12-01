@@ -2,8 +2,8 @@ namespace NewLife.Imaging.Codecs.Heif.Container;
 
 /// <summary>HEIF 容器读取</summary>
 /// <remarks>
-/// 解析本库编码器写出的结构：iinf、iloc、iprp/ipco/ipma、iref、idat/mdat。
-/// 用于测试与 Alpha/网格/元数据校验；完整外部 HEIC 解码由系统 libheif/WIC 路径承担。
+/// 解析 iinf、iloc、iprp/ipco/ipma、iref、idat/mdat。
+/// 供 <see cref="HeifImageReader"/> 与测试使用；像素解码见 <see cref="Hevc.HevcPictureDecoder"/>。
 /// </remarks>
 internal static class HeifContainerReader
 {
@@ -17,9 +17,51 @@ internal static class HeifContainerReader
     private const UInt32 Ipma = 0x69706d61;
     private const UInt32 Iref = 0x69726566;
     private const UInt32 Idat = 0x69646174;
-    private const UInt32 HvcC = 0x68766343;
-    private const UInt32 Ispe = 0x69737065;
-    private const UInt32 AuxC = 0x61757843;
+    /// <summary>HEVC 解码配置属性</summary>
+    public const UInt32 HvcC = 0x68766343;
+    /// <summary>图像尺寸属性</summary>
+    public const UInt32 Ispe = 0x69737065;
+    /// <summary>辅助图像类型属性</summary>
+    public const UInt32 AuxC = 0x61757843;
+
+    /// <summary>网格图像项类型</summary>
+    public const UInt32 Grid = 0x67726964;
+
+    /// <summary>HEVC 图像项类型 hvc1</summary>
+    public const UInt32 Hvc1 = 0x68766331;
+
+    /// <summary>HEVC 图像项类型 hev1</summary>
+    public const UInt32 Hev1 = 0x68657631;
+
+    /// <summary>色彩信息属性</summary>
+    public const UInt32 Colr = 0x636f6c72;
+
+    /// <summary>清孔属性</summary>
+    public const UInt32 Clap = 0x636c6170;
+
+    /// <summary>旋转属性</summary>
+    public const UInt32 Irot = 0x69726f74;
+
+    /// <summary>镜像属性</summary>
+    public const UInt32 Imir = 0x696d6972;
+
+    /// <summary>像素信息属性</summary>
+    public const UInt32 Pixi = 0x70697869;
+
+    /// <summary>EXIF 元数据项类型</summary>
+    public const UInt32 Exif = 0x45786966;
+
+    /// <summary>MIME 元数据项类型</summary>
+    public const UInt32 Mime = 0x6d696d65;
+
+    /// <summary>数据引用类型 dimg（网格子图）</summary>
+    public const UInt32 Dimg = 0x64696d67;
+
+    /// <summary>数据引用类型 auxl（辅助图像）</summary>
+    public const UInt32 Auxl = 0x6175786c;
+
+    /// <summary>数据引用类型 thmb（缩略图）</summary>
+    public const UInt32 Thmb = 0x74686d62;
 
     /// <summary>容器项</summary>
     internal sealed class Item
@@ -419,3 +461,4 @@ internal static class HeifContainerReader
     private static UInt32 ReadU32(ReadOnlySpan<Byte> data) =>
         ((UInt32)data[0] << 24) | ((UInt32)data[1] << 16) | ((UInt32)data[2] << 8) | data[3];
 }
+

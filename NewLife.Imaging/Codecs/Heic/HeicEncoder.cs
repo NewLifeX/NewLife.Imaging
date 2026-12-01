@@ -9,7 +9,7 @@ namespace NewLife.Imaging.Codecs;
 /// 主包内置的纯托管 HEVC 编码器，不依赖任何第三方编解码库或原生库。
 /// 当前实现为 HEVC 帧内编码：CTU/CU 四叉树、35 种亮度帧内预测、4 种色度预测、整数 DCT/DST、CABAC 残差编码，
 /// 支持 Main/Main 10、4:2:0/单色、Alpha、grid、缩略图、ICC/EXIF/XMP 与 ISO 21496-1 增益图。
-/// 未实现 4:4:4/4:2:2、SAO、去块滤波与 RDOQ；仅编码，解码由系统 libheif/WIC 路径承接。
+/// 未实现 4:4:4/4:2:2、SAO、去块滤波与 RDOQ；解码由同目录的纯托管 <see cref="HeicDecoder"/> 承接。
 /// </remarks>
 public sealed class HeicEncoder : ImageEncoder
 {

@@ -27,6 +27,14 @@ internal sealed class RgbaImage
         Pixels = pixels;
     }
 
+    /// <summary>直接创建 RGBA 图像</summary>
+    /// <param name="width">宽度</param>
+    /// <param name="height">高度</param>
+    /// <param name="depth">位深</param>
+    /// <param name="pixels">RGBA 样本，长度必须为 宽×高×4</param>
+    /// <returns>RGBA 图像</returns>
+    public static RgbaImage Create(Int32 width, Int32 height, Int32 depth, UInt16[] pixels) => new(width, height, depth, pixels);
+
     /// <summary>从图像帧转换</summary>
     /// <param name="frame">源帧</param>
     /// <param name="depth">目标位深 8 或 10</param>
@@ -205,6 +213,79 @@ internal sealed class RgbaImage
         }
 
         return new RgbaImage(width, height, Depth, pixels);
+    }
+
+    /// <summary>裁剪左上角区域</summary>
+    /// <param name="x">起始 X</param>
+    /// <param name="y">起始 Y</param>
+    /// <param name="width">目标宽度</param>
+    /// <param name="height">目标高度</param>
+    /// <returns>裁剪结果；区域与自身一致时返回自身</returns>
+    public RgbaImage Crop(Int32 x, Int32 y, Int32 width, Int32 height)
+    {
+        if (x == 0 && y == 0 && width == Width && height == Height) return this;
+        if (x < 0 || y < 0 || width <= 0 || height <= 0 || (Int64)x + width > Width || (Int64)y + height > Height)
+            throw new ArgumentOutOfRangeException(nameof(x), "The crop rectangle exceeds the image.");
+
+        var pixels = new UInt16[(Int64)width * height * 4];
+        for (var row = 0; row < height; row++)
+        {
+            var source = (((Int64)y + row) * Width + x) * 4;
+            Array.Copy(Pixels, source, pixels, (Int64)row * width * 4, (Int64)width * 4);
+        }
+
+        return new RgbaImage(width, height, Depth, pixels);
+    }
+
+    /// <summary>逆时针旋转 90 度的整数倍</summary>
+    /// <param name="quarterTurns">旋转份数，取值 0~3</param>
+    /// <returns>旋转结果；份数为 0 时返回自身</returns>
+    public RgbaImage Rotate(Int32 quarterTurns)
+    {
+        var turns = ((quarterTurns % 4) + 4) % 4;
+        if (turns == 0) return this;
+
+        var width = turns == 2 ? Width : Height;
+        var height = turns == 2 ? Height : Width;
+        var pixels = new UInt16[(Int64)width * height * 4];
+        for (var y = 0; y < Height; y++)
+        {
+            for (var x = 0; x < Width; x++)
+            {
+                var (tx, ty) = turns switch
+                {
+                    1 => (y, Width - 1 - x),
+                    2 => (Width - 1 - x, Height - 1 - y),
+                    _ => (Height - 1 - y, x),
+                };
+                var source = (((Int64)y * Width) + x) * 4;
+                var target = (((Int64)ty * width) + tx) * 4;
+                for (var c = 0; c < 4; c++) pixels[target + c] = Pixels[source + c];
+            }
+        }
+
+        return new RgbaImage(width, height, Depth, pixels);
+    }
+
+    /// <summary>按图 23008-12 的镜像轴翻转</summary>
+    /// <param name="verticalAxis">true 表示绕垂直轴翻转（左右），false 表示绕水平轴翻转（上下）</param>
+    /// <returns>翻转结果</returns>
+    public RgbaImage Mirror(Boolean verticalAxis)
+    {
+        var pixels = new UInt16[(Int64)Width * Height * 4];
+        for (var y = 0; y < Height; y++)
+        {
+            for (var x = 0; x < Width; x++)
+            {
+                var sx = verticalAxis ? Width - 1 - x : x;
+                var sy = verticalAxis ? y : Height - 1 - y;
+                var source = (((Int64)sy * Width) + sx) * 4;
+                var target = (((Int64)y * Width) + x) * 4;
+                for (var c = 0; c < 4; c++) pixels[target + c] = Pixels[source + c];
+            }
+        }
+
+        return new RgbaImage(Width, Height, Depth, pixels);
     }
 
     private static UInt16 ReadUInt16(ReadOnlySpan<Byte> data, Int32 offset) => (UInt16)(data[offset] | (data[offset + 1] << 8));
