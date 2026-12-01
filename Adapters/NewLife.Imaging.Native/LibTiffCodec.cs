@@ -278,15 +278,22 @@ internal static class LibTiffNative
                 tif = _open(pathPointer, modePointer);
                 if (tif == IntPtr.Zero) throw new InvalidOperationException("TIFFOpen for write failed");
 
-                if (_setFieldUInt(tif, TagImageWidth, (UInt32)source.Width) == 0 ||
-                    _setFieldUInt(tif, TagImageLength, (UInt32)source.Height) == 0 ||
-                    _setFieldUInt(tif, TagRowsPerStrip, (UInt32)source.Height) == 0 ||
-                    _setFieldInt(tif, TagBitsPerSample, 8) == 0 ||
-                    _setFieldInt(tif, TagSamplesPerPixel, samples) == 0 ||
-                    _setFieldInt(tif, TagPhotometric, (Int32)photometric) == 0 ||
-                    _setFieldInt(tif, TagPlanarConfig, (Int32)PlanarContig) == 0 ||
-                    _setFieldInt(tif, TagCompression, (Int32)compression) == 0)
-                    throw new InvalidDataException("TIFFSetField failed");
+                if (_setFieldUInt(tif, TagImageWidth, (UInt32)source.Width) == 0)
+                    throw new InvalidDataException($"TIFFSetField({TagName(TagImageWidth)}) failed");
+                if (_setFieldUInt(tif, TagImageLength, (UInt32)source.Height) == 0)
+                    throw new InvalidDataException($"TIFFSetField({TagName(TagImageLength)}) failed");
+                if (_setFieldUInt(tif, TagRowsPerStrip, (UInt32)source.Height) == 0)
+                    throw new InvalidDataException($"TIFFSetField({TagName(TagRowsPerStrip)}) failed");
+                if (_setFieldInt(tif, TagBitsPerSample, 8) == 0)
+                    throw new InvalidDataException($"TIFFSetField({TagName(TagBitsPerSample)}) failed");
+                if (_setFieldInt(tif, TagSamplesPerPixel, samples) == 0)
+                    throw new InvalidDataException($"TIFFSetField({TagName(TagSamplesPerPixel)}) failed");
+                if (_setFieldInt(tif, TagPhotometric, (Int32)photometric) == 0)
+                    throw new InvalidDataException($"TIFFSetField({TagName(TagPhotometric)}) failed");
+                if (_setFieldInt(tif, TagPlanarConfig, (Int32)PlanarContig) == 0)
+                    throw new InvalidDataException($"TIFFSetField({TagName(TagPlanarConfig)}) failed");
+                if (_setFieldInt(tif, TagCompression, (Int32)compression) == 0)
+                    throw new InvalidDataException($"TIFFSetField({TagName(TagCompression)}) failed");
 
                 var rowBytes = source.Width * samples;
                 var pixels = new Byte[rowBytes * source.Height];
@@ -315,6 +322,19 @@ internal static class LibTiffNative
                 try { File.Delete(path); } catch { }
             }
         }
+
+        private static String TagName(UInt32 tag) => tag switch
+        {
+            TagImageWidth => nameof(TagImageWidth),
+            TagImageLength => nameof(TagImageLength),
+            TagRowsPerStrip => nameof(TagRowsPerStrip),
+            TagBitsPerSample => nameof(TagBitsPerSample),
+            TagSamplesPerPixel => nameof(TagSamplesPerPixel),
+            TagPhotometric => nameof(TagPhotometric),
+            TagPlanarConfig => nameof(TagPlanarConfig),
+            TagCompression => nameof(TagCompression),
+            _ => tag.ToString(),
+        };
 
         private (Int32 Width, Int32 Height) ReadSize(String path)
         {
