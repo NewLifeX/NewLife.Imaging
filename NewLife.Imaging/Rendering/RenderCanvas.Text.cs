@@ -42,7 +42,7 @@ public sealed partial class RenderCanvas
     /// <summary>绘制单行文本，基线对齐到指定坐标，按字体集合逐字回退</summary>
     /// <param name="text">文本内容</param>
     /// <param name="x">起点 X 坐标（用户空间）</param>
-    /// <param name="y">基线 Y 坐标（用户空间）</param>
+    /// <param name="y">第一条基线的 Y 坐标（用户空间）</param>
     /// <param name="fonts">字体集合</param>
     /// <param name="paint">画笔</param>
     public void DrawText(String text, Single x, Single y, RenderFontCollection fonts, RenderPaint paint)
@@ -50,7 +50,8 @@ public sealed partial class RenderCanvas
         if (text == null) throw new ArgumentNullException(nameof(text));
 
         var layout = RenderTextLayout.Create(text, fonts);
-        DrawTextLayout(layout, x, y, paint);
+        var offset = layout.Lines.Count > 0 ? layout.Lines[0].Baseline : 0;
+        DrawTextLayout(layout, x, y - offset, paint);
     }
 
     /// <summary>绘制排版结果，起点对齐到排版左上角</summary>

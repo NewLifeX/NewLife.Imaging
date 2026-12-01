@@ -23,6 +23,9 @@ internal static class TestTrueTypeFont
             ("loca", BuildLoca()),
             ("glyf", BuildGlyf()),
             ("kern", BuildKern()),
+            ("post", BuildPost()),
+            ("name", BuildName()),
+            ("OS/2", BuildOS2()),
         };
 
         var offset = 12 + tables.Count * 16;
@@ -71,9 +74,9 @@ internal static class TestTrueTypeFont
         writer.WriteInt64(20, 0);
         writer.WriteInt64(28, 0);
         writer.WriteInt16(36, 0);
-        writer.WriteInt16(38, -300);
-        writer.WriteInt16(40, 600);
-        writer.WriteInt16(42, 800);
+        writer.WriteInt16(38, 0);
+        writer.WriteInt16(40, 450);
+        writer.WriteInt16(42, 700);
         writer.WriteUInt16(44, 0);
         writer.WriteUInt16(46, 8);
         writer.WriteInt16(48, 2);
@@ -103,6 +106,19 @@ internal static class TestTrueTypeFont
         var writer = new BigEndianWriter(data);
         writer.WriteUInt32(0, 0x00010000);
         writer.WriteUInt16(4, 5);
+        writer.WriteUInt16(6, 4);
+        writer.WriteUInt16(8, 1);
+        writer.WriteUInt16(10, 4);
+        writer.WriteUInt16(12, 1);
+        writer.WriteUInt16(14, 2);
+        writer.WriteUInt16(16, 0);
+        writer.WriteUInt16(18, 0);
+        writer.WriteUInt16(20, 0);
+        writer.WriteUInt16(22, 0);
+        writer.WriteUInt16(24, 0);
+        writer.WriteUInt16(26, 0);
+        writer.WriteUInt16(28, 1);
+        writer.WriteUInt16(30, 1);
 
         return data;
     }
@@ -177,14 +193,14 @@ internal static class TestTrueTypeFont
         // 字形 1：方形，四个曲线上的点
         var p = 0;
         writer.WriteInt16(p, 1);
-        writer.WriteInt16(p + 2, 100);
+        writer.WriteInt16(p + 2, 0);
         writer.WriteInt16(p + 4, 0);
-        writer.WriteInt16(p + 6, 500);
+        writer.WriteInt16(p + 6, 400);
         writer.WriteInt16(p + 8, 700);
         writer.WriteUInt16(p + 10, 3);
         writer.WriteUInt16(p + 12, 0);
         for (var i = 0; i < 4; i++) data[p + 14 + i] = 0x01;
-        Int32[] xs = [100, 0, 400, 0];
+        Int32[] xs = [0, 0, 400, 0];
         Int32[] ys = [0, 700, 0, -700];
         for (var i = 0; i < 4; i++)
         {
@@ -195,16 +211,16 @@ internal static class TestTrueTypeFont
         // 字形 2：三角形，中间点为控制点
         p = 34;
         writer.WriteInt16(p, 1);
-        writer.WriteInt16(p + 2, 100);
+        writer.WriteInt16(p + 2, 0);
         writer.WriteInt16(p + 4, 0);
-        writer.WriteInt16(p + 6, 500);
+        writer.WriteInt16(p + 6, 400);
         writer.WriteInt16(p + 8, 700);
         writer.WriteUInt16(p + 10, 2);
         writer.WriteUInt16(p + 12, 0);
         data[p + 14] = 0x01;
         data[p + 15] = 0x00;
         data[p + 16] = 0x01;
-        writer.WriteInt16(p + 17, 100);
+        writer.WriteInt16(p + 17, 0);
         writer.WriteInt16(p + 19, 200);
         writer.WriteInt16(p + 21, 200);
         writer.WriteInt16(p + 23, 0);
@@ -214,9 +230,9 @@ internal static class TestTrueTypeFont
         // 字形 3：复合字形，引用字形 1 并右移 50
         p = 64;
         writer.WriteInt16(p, -1);
-        writer.WriteInt16(p + 2, 150);
+        writer.WriteInt16(p + 2, 50);
         writer.WriteInt16(p + 4, 0);
-        writer.WriteInt16(p + 6, 550);
+        writer.WriteInt16(p + 6, 450);
         writer.WriteInt16(p + 8, 700);
         writer.WriteUInt16(p + 10, 0x0003);
         writer.WriteUInt16(p + 12, 1);
@@ -243,6 +259,85 @@ internal static class TestTrueTypeFont
         writer.WriteUInt16(18, 1);
         writer.WriteUInt16(20, 2);
         writer.WriteInt16(22, -100);
+
+        return data;
+    }
+
+    private static Byte[] BuildOS2()
+    {
+        var data = new Byte[96];
+        var writer = new BigEndianWriter(data);
+        writer.WriteUInt16(0, 4);
+        writer.WriteInt16(2, 600);
+        writer.WriteUInt16(4, 400);
+        writer.WriteUInt16(6, 5);
+        writer.WriteUInt16(8, 0);
+        writer.WriteInt16(10, 650);
+        writer.WriteInt16(12, 600);
+        writer.WriteInt16(14, 0);
+        writer.WriteInt16(16, 75);
+        writer.WriteInt16(18, 650);
+        writer.WriteInt16(20, 600);
+        writer.WriteInt16(22, 0);
+        writer.WriteInt16(24, 350);
+        writer.WriteInt16(26, 50);
+        writer.WriteInt16(28, 250);
+        writer.WriteInt16(30, 0);
+        writer.WriteUInt32(42, 1);
+        writer.WriteUInt32(46, 0);
+        writer.WriteUInt32(50, 0);
+        writer.WriteUInt32(54, 0);
+        data[58] = (Byte)'T';
+        data[59] = (Byte)'E';
+        data[60] = (Byte)'S';
+        data[61] = (Byte)'T';
+        writer.WriteUInt16(62, 0x40);
+        writer.WriteUInt16(64, 0x20);
+        writer.WriteUInt16(66, 0xFFFF);
+        writer.WriteInt16(68, 800);
+        writer.WriteInt16(70, -200);
+        writer.WriteInt16(72, 0);
+        writer.WriteUInt16(74, 800);
+        writer.WriteUInt16(76, 200);
+        writer.WriteUInt32(78, 1);
+        writer.WriteUInt32(82, 0);
+        writer.WriteInt16(86, 500);
+        writer.WriteInt16(88, 700);
+        writer.WriteUInt16(90, 0);
+        writer.WriteUInt16(92, 0x20);
+        writer.WriteUInt16(94, 2);
+
+        return data;
+    }
+
+    private static Byte[] BuildPost()
+    {
+        // post 表版本 3.0：不携带字形名
+        var data = new Byte[32];
+        var writer = new BigEndianWriter(data);
+        writer.WriteUInt32(0, 0x00030000);
+        writer.WriteInt16(8, -100);
+        writer.WriteInt16(10, 50);
+
+        return data;
+    }
+
+    private static Byte[] BuildName()
+    {
+        // name 表格式 0：一个 Windows Unicode 家族名记录 "TestFont"
+        const String family = "TestFont";
+        var data = new Byte[18 + family.Length * 2];
+        var writer = new BigEndianWriter(data);
+        writer.WriteUInt16(0, 0);
+        writer.WriteUInt16(2, 1);
+        writer.WriteUInt16(4, 18);
+        writer.WriteUInt16(6, 3);
+        writer.WriteUInt16(8, 1);
+        writer.WriteUInt16(10, 0x0409);
+        writer.WriteUInt16(12, 1);
+        writer.WriteUInt16(14, (UInt16)(family.Length * 2));
+        writer.WriteUInt16(16, 0);
+        for (var i = 0; i < family.Length; i++) writer.WriteUInt16(18 + i * 2, family[i]);
 
         return data;
     }

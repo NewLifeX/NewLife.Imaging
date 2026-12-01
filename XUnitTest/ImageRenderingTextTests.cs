@@ -144,6 +144,34 @@ public class ImageRenderingTextTests
     }
 
     [Fact]
+    [DisplayName("绘制文字把基线放在指定纵坐标")]
+    public void DrawTextAlignsBaseline()
+    {
+        var frame = CreateWhite(80, 80);
+        var canvas = new RenderCanvas(frame);
+
+        canvas.DrawText("A", 10, 40, CreateFont(32), new RenderPaint { Color = ImageColor.Red });
+
+        var source = new ImageCanvas(frame);
+        var top = Int32.MaxValue;
+        var bottom = Int32.MinValue;
+        for (var y = 0; y < 80; y++)
+        {
+            for (var x = 0; x < 80; x++)
+            {
+                if (source.GetPixel(x, y).G >= 250) continue;
+
+                if (y < top) top = y;
+                if (y > bottom) bottom = y;
+            }
+        }
+
+        // 字形高 700/1000 em，字号 32 即基线以上 22.4 像素
+        Assert.Equal(17, top);
+        Assert.Equal(39, bottom);
+    }
+
+    [Fact]
     [DisplayName("描边文字只画轮廓不填内部")]
     public void DrawTextStrokeDrawsOutline()
     {
@@ -158,7 +186,7 @@ public class ImageRenderingTextTests
         });
 
         var outlinePixels = CountRed(frame, 0, 0, 55, 80);
-        var center = new ImageCanvas(frame).GetPixel(22, 40);
+        var center = new ImageCanvas(frame).GetPixel(16, 29);
 
         Assert.True(outlinePixels > 20);
         Assert.True(center.R > 200 && center.G > 200 && center.B > 200);

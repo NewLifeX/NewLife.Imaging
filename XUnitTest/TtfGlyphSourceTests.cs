@@ -61,7 +61,7 @@ public class TtfGlyphSourceTests
         Assert.True(contours[0].Length >= 4);
 
         var bounds = path.GetBounds();
-        Assert.Equal(100, bounds.X, 1);
+        Assert.Equal(0, bounds.X, 1);
         Assert.Equal(0, bounds.Y, 1);
         Assert.Equal(400, bounds.Width, 1);
         Assert.Equal(700, bounds.Height, 1);
@@ -77,9 +77,9 @@ public class TtfGlyphSourceTests
         // MoveTo + QuadTo + LineTo + Close
         Assert.Equal(4, path.CommandCount);
 
-        // 控制点 (300,700) 与两端 (100,0)/(500,0) 构成的二次曲线顶点高度约为一半
+        // 控制点 (200,700) 与两端 (0,0)/(400,0) 构成的二次曲线顶点高度约为一半
         var bounds = path.GetBounds();
-        Assert.Equal(100, bounds.X, 1);
+        Assert.Equal(0, bounds.X, 1);
         Assert.Equal(400, bounds.Width, 1);
         Assert.Equal(350, bounds.Height, 2);
     }
@@ -92,7 +92,7 @@ public class TtfGlyphSourceTests
 
         Assert.True(font.TryGetPath(3, out var path));
         var bounds = path.GetBounds();
-        Assert.Equal(150, bounds.X, 1);
+        Assert.Equal(50, bounds.X, 1);
         Assert.Equal(400, bounds.Width, 1);
         Assert.Equal(700, bounds.Height, 1);
     }

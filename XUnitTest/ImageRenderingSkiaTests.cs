@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using NewLife.Imaging;
 using NewLife.Imaging.Drawing;
+using NewLife.Imaging.Fonts;
 using NewLife.Imaging.Rendering;
 using SkiaSharp;
 using Xunit;
@@ -70,6 +71,17 @@ public class ImageRenderingSkiaTests
     {
         var error = MeanAbsError(actual, expected);
         Assert.True(error <= maxMeanError, $"Mean absolute error {error:F2} exceeds {maxMeanError:F2}");
+    }
+
+    private static Int32 CountInk(Byte[] pixels)
+    {
+        var count = 0;
+        for (var i = 0; i < pixels.Length; i += 4)
+        {
+            if (pixels[i] < 128) count++;
+        }
+
+        return count;
     }
     #endregion
 
@@ -489,6 +501,360 @@ public class ImageRenderingSkiaTests
         AssertPixel(actual, 16, 48, 0, 0, 255, 2);
         AssertPixel(actual, 48, 48, 255, 255, 255, 2);
         AssertMeanError(actual, expected, 2);
+    }
+
+    [Fact]
+    [DisplayName("Save/Restore 变换与裁剪与 SkiaSharp 一致")]
+    public void SaveRestoreMatchesSkia()
+    {
+        var actual = RenderNewLife(canvas =>
+        {
+            canvas.Save();
+            canvas.Translate(10, 6);
+            canvas.RotateDegrees(15);
+            canvas.ClipRect(new ImageRectF(0, 0, 30, 20));
+            canvas.FillRect(0, 0, 30, 20, new RenderPaint { Color = ImageColor.FromRgb(20, 160, 80) });
+            canvas.Restore();
+
+            canvas.FillRect(44, 44, 12, 12, new RenderPaint { Color = ImageColor.Red });
+        });
+
+        var expected = RenderSkia(canvas =>
+        {
+            canvas.Save();
+            canvas.Translate(10, 6);
+            canvas.RotateDegrees(15);
+            canvas.ClipRect(SKRect.Create(0, 0, 30, 20));
+            using (var green = new SKPaint { Color = new SKColor(20, 160, 80), IsAntialias = true })
+                canvas.DrawRect(SKRect.Create(0, 0, 30, 20), green);
+            canvas.Restore();
+
+            using var red = new SKPaint { Color = SKColors.Red, IsAntialias = true };
+            canvas.DrawRect(SKRect.Create(44, 44, 12, 12), red);
+        });
+
+        AssertPixel(actual, 50, 50, 255, 0, 0, 2);
+        AssertMeanError(actual, expected, 8);
+    }
+
+    [Fact]
+    [DisplayName("文本绘制与 SkiaSharp 字形一致")]
+    public void TextMatchesSkia()
+    {
+        var fontBytes = TestTrueTypeFont.Build();
+        using var data = SKData.CreateCopy(fontBytes);
+        using var typeface = SKTypeface.FromData(data);
+        Assert.NotNull(typeface);
+
+        var renderFont = new RenderFont(TrueTypeFont.Load(fontBytes), 32);
+        var positions = new[] { 8f, 8 + 19.2f, 8 + 38.4f };
+        var actual = RenderNewLife(canvas =>
+        {
+            for (var i = 0; i < positions.Length; i++)
+                canvas.DrawText(((Char)('A' + i)).ToString(), positions[i], 40, renderFont, new RenderPaint { Color = ImageColor.Black });
+        });
+
+        var expected = RenderSkia(canvas =>
+        {
+            using var font = new SKFont(typeface, 32);
+            using var paint = new SKPaint { Color = SKColors.Black, IsAntialias = true };
+            for (var i = 0; i < positions.Length; i++)
+                canvas.DrawText(((Char)('A' + i)).ToString(), positions[i], 40, SKTextAlign.Left, font, paint);
+        });
+
+        Assert.True(CountInk(actual) > 100, $"NewLife 渲染结果缺少墨迹：{CountInk(actual)}");
+        Assert.True(CountInk(expected) > 100, $"SkiaSharp 渲染结果缺少墨迹：{CountInk(expected)}");
+        AssertMeanError(actual, expected, 20);
+    }
+
+    [Fact]
+    [DisplayName("方头线帽与 SkiaSharp 延伸一致")]
+    public void SquareCapMatchesSkia()
+    {
+        var actual = RenderNewLife(canvas =>
+            canvas.DrawLine(12, 32, 52, 32, new RenderPaint
+            {
+                Color = ImageColor.Black,
+                Style = RenderPaintStyle.Stroke,
+                StrokeWidth = 8,
+                StrokeCap = RenderLineCap.Square,
+            }));
+
+        var expected = RenderSkia(canvas =>
+        {
+            using var paint = new SKPaint
+            {
+                Color = SKColors.Black,
+                IsAntialias = true,
+                Style = SKPaintStyle.Stroke,
+                StrokeWidth = 8,
+                StrokeCap = SKStrokeCap.Square,
+            };
+            canvas.DrawLine(12, 32, 52, 32, paint);
+        });
+
+        AssertPixel(actual, 9, 32, 0, 0, 0, 12);
+        AssertPixel(actual, 6, 32, 255, 255, 255, 2);
+        AssertMeanError(actual, expected, 8);
+    }
+
+    [Fact]
+    [DisplayName("圆角拐角与 SkiaSharp 轮廓一致")]
+    public void RoundJoinCloseToSkia()
+    {
+        var actual = RenderNewLife(canvas =>
+        {
+            var path = new ImagePath();
+            path.MoveTo(16, 48);
+            path.LineTo(32, 16);
+            path.LineTo(48, 48);
+            canvas.DrawPath(path, new RenderPaint
+            {
+                Color = ImageColor.Black,
+                Style = RenderPaintStyle.Stroke,
+                StrokeWidth = 10,
+                StrokeJoin = RenderLineJoin.Round,
+            });
+        });
+
+        var expected = RenderSkia(canvas =>
+        {
+            using var path = new SKPath();
+            path.MoveTo(16, 48);
+            path.LineTo(32, 16);
+            path.LineTo(48, 48);
+            using var paint = new SKPaint
+            {
+                Color = SKColors.Black,
+                IsAntialias = true,
+                Style = SKPaintStyle.Stroke,
+                StrokeWidth = 10,
+                StrokeJoin = SKStrokeJoin.Round,
+            };
+            canvas.DrawPath(path, paint);
+        });
+
+        AssertPixel(actual, 25, 30, 0, 0, 0, 2);
+        AssertPixel(actual, 32, 13, 0, 0, 0, 30);
+        AssertMeanError(actual, expected, 10);
+    }
+
+    [Fact]
+    [DisplayName("斜切拐角与 SkiaSharp 轮廓一致")]
+    public void BevelJoinCloseToSkia()
+    {
+        var actual = RenderNewLife(canvas =>
+        {
+            var path = new ImagePath();
+            path.MoveTo(16, 48);
+            path.LineTo(32, 16);
+            path.LineTo(48, 48);
+            canvas.DrawPath(path, new RenderPaint
+            {
+                Color = ImageColor.Black,
+                Style = RenderPaintStyle.Stroke,
+                StrokeWidth = 10,
+                StrokeJoin = RenderLineJoin.Bevel,
+            });
+        });
+
+        var expected = RenderSkia(canvas =>
+        {
+            using var path = new SKPath();
+            path.MoveTo(16, 48);
+            path.LineTo(32, 16);
+            path.LineTo(48, 48);
+            using var paint = new SKPaint
+            {
+                Color = SKColors.Black,
+                IsAntialias = true,
+                Style = SKPaintStyle.Stroke,
+                StrokeWidth = 10,
+                StrokeJoin = SKStrokeJoin.Bevel,
+            };
+            canvas.DrawPath(path, paint);
+        });
+
+        AssertPixel(actual, 32, 10, 255, 255, 255, 30);
+        AssertMeanError(actual, expected, 10);
+    }
+
+    [Fact]
+    [DisplayName("填充加描边与 SkiaSharp 结果一致")]
+    public void FillAndStrokeMatchesSkia()
+    {
+        var actual = RenderNewLife(canvas =>
+            canvas.DrawRect(new ImageRectF(14, 14, 36, 36), new RenderPaint
+            {
+                Color = ImageColor.FromRgb(30, 90, 220),
+                Style = RenderPaintStyle.FillAndStroke,
+                StrokeWidth = 4,
+            }));
+
+        var expected = RenderSkia(canvas =>
+        {
+            using var paint = new SKPaint
+            {
+                Color = new SKColor(30, 90, 220),
+                IsAntialias = true,
+                Style = SKPaintStyle.StrokeAndFill,
+                StrokeWidth = 4,
+            };
+            canvas.DrawRect(SKRect.Create(14, 14, 36, 36), paint);
+        });
+
+        AssertPixel(actual, 32, 32, 30, 90, 220, 2);
+        AssertMeanError(actual, expected, 4);
+    }
+
+    [Fact]
+    [DisplayName("画笔不透明度与 SkiaSharp 一致")]
+    public void OpacityMatchesSkia()
+    {
+        var actual = RenderNewLife(canvas =>
+        {
+            canvas.Clear(ImageColor.Blue);
+            canvas.FillRect(16, 16, 32, 32, new RenderPaint { Color = ImageColor.Red, Opacity = 0.5f });
+        });
+
+        var expected = RenderSkia(canvas =>
+        {
+            canvas.Clear(SKColors.Blue);
+            using var paint = new SKPaint { Color = new SKColor(255, 0, 0, 128), IsAntialias = true };
+            canvas.DrawRect(SKRect.Create(16, 16, 32, 32), paint);
+        });
+
+        var (er, eg, eb) = GetPixel(expected, 32, 32);
+        AssertPixel(actual, 32, 32, er, eg, eb, 3);
+        AssertMeanError(actual, expected, 3);
+    }
+
+    [Fact]
+    [DisplayName("扫掠渐变与 SkiaSharp 采样点接近")]
+    public void SweepGradientCloseToSkia()
+    {
+        var actual = RenderNewLife(canvas =>
+            canvas.FillRect(0, 0, 64, 64, new RenderPaint
+            {
+                Shader = new SweepGradientShader(
+                    new ImagePointF(32, 32),
+                    0,
+                    360,
+                    [new(0, ImageColor.Red), new(1.0 / 3, ImageColor.Green), new(2.0 / 3, ImageColor.Blue), new(1, ImageColor.Red)]),
+            }));
+
+        var expected = RenderSkia(canvas =>
+        {
+            using var paint = new SKPaint
+            {
+                IsAntialias = true,
+                Shader = SKShader.CreateSweepGradient(
+                    new SKPoint(32, 32),
+                    [SKColors.Red, new SKColor(0, 255, 0), SKColors.Blue, SKColors.Red],
+                    [0f, 1f / 3, 2f / 3, 1f]),
+            };
+            canvas.DrawRect(SKRect.Create(0, 0, 64, 64), paint);
+        });
+
+        var (er, eg, eb) = GetPixel(expected, 56, 32);
+        AssertPixel(actual, 56, 32, er, eg, eb, 12);
+        AssertMeanError(actual, expected, 10);
+    }
+
+    [Theory]
+    [InlineData(RenderTileMode.Repeat, SKShaderTileMode.Repeat)]
+    [InlineData(RenderTileMode.Mirror, SKShaderTileMode.Mirror)]
+    [DisplayName("渐变平铺模式与 SkiaSharp 一致")]
+    public void GradientTilingCloseToSkia(RenderTileMode mode, SKShaderTileMode skiaMode)
+    {
+        var actual = RenderNewLife(canvas =>
+            canvas.FillRect(0, 0, 64, 64, new RenderPaint
+            {
+                Shader = new LinearGradientShader(
+                    new ImagePointF(0, 0),
+                    new ImagePointF(16, 0),
+                    [new(0, ImageColor.Red), new(1, ImageColor.Blue)],
+                    mode),
+            }));
+
+        var expected = RenderSkia(canvas =>
+        {
+            using var paint = new SKPaint
+            {
+                IsAntialias = true,
+                Shader = SKShader.CreateLinearGradient(
+                    new SKPoint(0, 0),
+                    new SKPoint(16, 0),
+                    [SKColors.Red, SKColors.Blue],
+                    [0f, 1f],
+                    skiaMode),
+            };
+            canvas.DrawRect(SKRect.Create(0, 0, 64, 64), paint);
+        });
+
+        var (er, eg, eb) = GetPixel(expected, 16, 32);
+        AssertPixel(actual, 16, 32, er, eg, eb, 12);
+        AssertMeanError(actual, expected, 10);
+    }
+
+    [Fact]
+    [DisplayName("双线性图片绘制与 SkiaSharp 接近")]
+    public void DrawImageBilinearCloseToSkia()
+    {
+        var source = ImageFrame.Create(2, 2, PixelFormat.Rgba32);
+        var sourceCanvas = new RenderCanvas(source);
+        sourceCanvas.FillRect(0, 0, 1, 1, new RenderPaint { Color = ImageColor.Red });
+        sourceCanvas.FillRect(1, 0, 1, 1, new RenderPaint { Color = ImageColor.Green });
+        sourceCanvas.FillRect(0, 1, 1, 1, new RenderPaint { Color = ImageColor.Blue });
+        sourceCanvas.FillRect(1, 1, 1, 1, new RenderPaint { Color = ImageColor.White });
+
+        var actual = RenderNewLife(canvas =>
+            canvas.DrawImage(source, new ImageRectF(0, 0, 64, 64), sampling: RenderSamplingMode.Bilinear));
+
+        var expected = RenderSkia(canvas =>
+        {
+            using var bitmap = new SKBitmap(new SKImageInfo(2, 2, SKColorType.Rgba8888, SKAlphaType.Unpremul));
+            var pixels = bitmap.GetPixelSpan();
+            pixels[0] = 255; pixels[3] = 255;
+            pixels[5] = 255; pixels[7] = 255;
+            pixels[10] = 255; pixels[11] = 255;
+            pixels[12] = 255; pixels[13] = 255; pixels[14] = 255; pixels[15] = 255;
+            using var image = SKImage.FromBitmap(bitmap);
+            canvas.DrawImage(image, SKRect.Create(0, 0, 64, 64), new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.None));
+        });
+
+        var (er, eg, eb) = GetPixel(expected, 32, 32);
+        AssertPixel(actual, 32, 32, er, eg, eb, 8);
+        AssertMeanError(actual, expected, 5);
+    }
+
+    [Fact]
+    [DisplayName("图片绘制不透明度与 SkiaSharp 一致")]
+    public void DrawImageOpacityMatchesSkia()
+    {
+        var source = ImageFrame.Create(2, 2, PixelFormat.Rgba32);
+        new RenderCanvas(source).Clear(ImageColor.Red);
+
+        var actual = RenderNewLife(canvas =>
+            canvas.DrawImage(source, new ImageRectF(0, 0, 64, 64), new RenderPaint { Opacity = 0.5f }, RenderSamplingMode.Nearest));
+
+        var expected = RenderSkia(canvas =>
+        {
+            using var bitmap = new SKBitmap(new SKImageInfo(2, 2, SKColorType.Rgba8888, SKAlphaType.Unpremul));
+            var pixels = bitmap.GetPixelSpan();
+            for (var i = 0; i < pixels.Length; i += 4)
+            {
+                pixels[i] = 255;
+                pixels[i + 3] = 255;
+            }
+            using var image = SKImage.FromBitmap(bitmap);
+            using var paint = new SKPaint { Color = new SKColor(255, 255, 255, 128) };
+            canvas.DrawImage(image, SKRect.Create(0, 0, 64, 64), new SKSamplingOptions(SKFilterMode.Nearest, SKMipmapMode.None), paint);
+        });
+
+        var (er, eg, eb) = GetPixel(expected, 32, 32);
+        AssertPixel(actual, 32, 32, er, eg, eb, 4);
+        AssertMeanError(actual, expected, 4);
     }
     #endregion
 }
