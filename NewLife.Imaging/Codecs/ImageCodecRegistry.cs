@@ -85,9 +85,18 @@ public sealed class ImageCodecRegistry
             Add(new ExrCodec());
             Add(new PsdCodec());
             Add(new Jbig2Codec());
+            Add(new Jpeg2000Codec());
 
-            // 主包内自研的纯托管 HEIC 编码器，不依赖任何第三方编解码包或原生库，所有目标框架统一注册
+            // 纯托管 JPEG XL：编码为模块化无损，解码在未覆盖的码流上自动回退系统 libjxl
+            Add(new JxlEncoder());
+            Add(new JxlDecoder());
+
+            // 主包内自研的纯托管 HEIC 编解码器，不依赖任何第三方编解码包或原生库，所有目标框架统一注册
+            Add(new HeicDecoder());
             Add(new HeicEncoder());
+
+            // 纯托管 AVIF 解码：覆盖 AV1 帧内（静态图）码流，不依赖第三方编解码库
+            Add(new AvifDecoder());
 
 #if NETCOREAPP3_0_OR_GREATER
             // 系统 libheif 是 HEIC/AVIF 唯一可用的纯系统路径，探测到就先注册，优先于 WIC（WIC 需要额外装图像扩展）
@@ -111,7 +120,7 @@ public sealed class ImageCodecRegistry
 #endif
 
 #if WINDOWS
-            // 系统图像管线与托管实现同优先级：托管先注册，同分时托管优先；HEIC/AVIF 等托管没有的格式由系统承接。
+            // 系统图像管线与托管实现同优先级：托管先注册，同分时托管优先；AVIF 等托管没有的格式由系统承接。
             // 基准数据确认系统实现更快的格式，再把对应实例的优先级上调。
             if (WindowsImagingCodec.IsSupported)
             {
