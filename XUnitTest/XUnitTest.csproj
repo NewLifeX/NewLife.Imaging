@@ -50,6 +50,10 @@
     <None Include="..\Tools\TestMatrix\Assets\libheif-*.*" Link="Assets\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <!-- JPEG XL 与 JPEG 2000 样本：由 cjxl / opj_compress 生成 -->
     <None Include="..\Tools\TestMatrix\Assets\libjxl-*.*" Link="Assets\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <!-- AVIF 帧结构样本：由 libavif（AOM）编码 -->
+    <None Include="..\Tools\TestMatrix\Assets\libavif-*.*" Link="Assets\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\Tools\TestMatrix\Assets\av1-pixel-hashes.txt" Link="Assets\av1-pixel-hashes.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\Tools\TestMatrix\Assets\avif-rgba-hashes.txt" Link="Assets\avif-rgba-hashes.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\Tools\TestMatrix\Assets\openjpeg-*.*" Link="Assets\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\Tools\TestMatrix\Assets\jbig2-*.*" Link="Assets\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <!-- macOS ImageIO 真机用例：PNG/JPEG 与 Alpha 样本 -->
