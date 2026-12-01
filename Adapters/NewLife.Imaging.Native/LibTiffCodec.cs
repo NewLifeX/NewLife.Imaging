@@ -279,21 +279,21 @@ internal static class LibTiffNative
                 if (tif == IntPtr.Zero) throw new InvalidOperationException("TIFFOpen for write failed");
 
                 if (_setFieldUInt(tif, TagImageWidth, (UInt32)source.Width) == 0)
-                    throw new InvalidDataException($"TIFFSetField({TagName(TagImageWidth)}) failed");
+                    throw new InvalidDataException($"TIFFSetField({TagName(TagImageWidth)}) failed, {Version}");
                 if (_setFieldUInt(tif, TagImageLength, (UInt32)source.Height) == 0)
-                    throw new InvalidDataException($"TIFFSetField({TagName(TagImageLength)}) failed");
+                    throw new InvalidDataException($"TIFFSetField({TagName(TagImageLength)}) failed, {Version}");
                 if (_setFieldUInt(tif, TagRowsPerStrip, (UInt32)source.Height) == 0)
-                    throw new InvalidDataException($"TIFFSetField({TagName(TagRowsPerStrip)}) failed");
+                    throw new InvalidDataException($"TIFFSetField({TagName(TagRowsPerStrip)}) failed, {Version}");
                 if (_setFieldInt(tif, TagBitsPerSample, 8) == 0)
-                    throw new InvalidDataException($"TIFFSetField({TagName(TagBitsPerSample)}) failed");
+                    throw new InvalidDataException($"TIFFSetField({TagName(TagBitsPerSample)}) failed, {Version}");
                 if (_setFieldInt(tif, TagSamplesPerPixel, samples) == 0)
-                    throw new InvalidDataException($"TIFFSetField({TagName(TagSamplesPerPixel)}) failed");
+                    throw new InvalidDataException($"TIFFSetField({TagName(TagSamplesPerPixel)}) failed, {Version}");
                 if (_setFieldInt(tif, TagPhotometric, (Int32)photometric) == 0)
-                    throw new InvalidDataException($"TIFFSetField({TagName(TagPhotometric)}) failed");
+                    throw new InvalidDataException($"TIFFSetField({TagName(TagPhotometric)}) failed, {Version}");
                 if (_setFieldInt(tif, TagPlanarConfig, (Int32)PlanarContig) == 0)
-                    throw new InvalidDataException($"TIFFSetField({TagName(TagPlanarConfig)}) failed");
+                    throw new InvalidDataException($"TIFFSetField({TagName(TagPlanarConfig)}) failed, {Version}");
                 if (_setFieldInt(tif, TagCompression, (Int32)compression) == 0)
-                    throw new InvalidDataException($"TIFFSetField({TagName(TagCompression)}) failed");
+                    throw new InvalidDataException($"TIFFSetField({TagName(TagCompression)}) failed, {Version}");
 
                 var rowBytes = source.Width * samples;
                 var pixels = new Byte[rowBytes * source.Height];
