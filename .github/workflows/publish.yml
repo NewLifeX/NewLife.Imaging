@@ -39,7 +39,18 @@ jobs:
           *) echo "::error::标签 $tag 与 csproj VersionPrefix $prefix 不一致"; exit 1 ;;
         esac
     - name: Get Version
-      run: echo "VERSION=$(date '+%Y.%m%d')" >> "$GITHUB_ENV"
+      # 版本号以标签为准（标签形如 v1.0.2026.1202，VersionPrefix 为 1.0，后缀取 2026.1202）；
+      # 手工触发没有标签时按北京时间取当天日期，避免 runner 的 UTC 日期比发布日早一天。
+      run: |
+        if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+          tag="${GITHUB_REF_NAME#v}"
+          prefix=$(sed -n 's:.*<VersionPrefix>\(.*\)</VersionPrefix>.*:\1:p' NewLife.Imaging/NewLife.Imaging.csproj | head -1)
+          VERSION="${tag#"$prefix".}"
+        else
+          VERSION=$(TZ=Asia/Shanghai date '+%Y.%m%d')
+        fi
+        echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+        echo "版本后缀 = $VERSION"
     - name: Restore
       run: dotnet restore NewLife.Imaging.slnx
     - name: Build
