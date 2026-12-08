@@ -42,6 +42,7 @@ public sealed partial class RenderCanvas
     private readonly IRenderTarget _target;
     private RenderState _state;
     private readonly List<RenderState> _stack = [];
+    private readonly RenderDirtyRegion _dirty = new();
 
     /// <summary>渲染目标</summary>
     public IRenderTarget Target => _target;
@@ -63,6 +64,13 @@ public sealed partial class RenderCanvas
 
     /// <summary>当前裁剪区域（设备空间整数矩形）</summary>
     public ImageRect ClipBounds => new(_state.ClipLeft, _state.ClipTop, _state.ClipRight - _state.ClipLeft, _state.ClipBottom - _state.ClipTop);
+
+    /// <summary>脏区，记录自上次 <see cref="ResetDirty"/> 起被绘制影响到的设备像素范围</summary>
+    /// <remarks>
+    /// 局部重绘时用一个只裁剪到脏区的画布重放同一批绘制调用，只需把脏区矩形内的像素写入目标；
+    /// 未发生绘制时脏区为空。
+    /// </remarks>
+    public RenderDirtyRegion DirtyRegion => _dirty;
     #endregion
 
     #region 构造
@@ -221,6 +229,7 @@ public sealed partial class RenderCanvas
         state.ClipRight = Width;
         state.ClipBottom = Height;
         state.Mask = null;
+        state.ClipsDirty = true;
         _state = state;
     }
 
@@ -231,15 +240,38 @@ public sealed partial class RenderCanvas
         state.ClipTop = Math.Max(state.ClipTop, Math.Max(0, top));
         state.ClipRight = Math.Min(state.ClipRight, Math.Min(Width, right));
         state.ClipBottom = Math.Min(state.ClipBottom, Math.Min(Height, bottom));
+        state.ClipsDirty = true;
         _state = state;
     }
+
+    #region 脏区
+    /// <summary>重置脏区为空，表示之前的绘制已提交到目标</summary>
+    public void ResetDirty() => _dirty.Clear();
+
+    /// <summary>登记一次绘制在设备空间占据的矩形，与当前裁剪区求交后并入脏区</summary>
+    /// <param name="left">左边界（含）</param>
+    /// <param name="top">上边界（含）</param>
+    /// <param name="right">右边界（不含）</param>
+    /// <param name="bottom">下边界（不含）</param>
+    public void AddDirty(Int32 left, Int32 top, Int32 right, Int32 bottom)
+    {
+        var state = _state;
+        _dirty.Union(left, top, right, bottom, state.ClipLeft, state.ClipTop, state.ClipRight, state.ClipBottom);
+    }
+
+    private void AddDirty(Int32 left, Int32 top, Int32 right, Int32 bottom, Int32 clipLeft, Int32 clipTop, Int32 clipRight, Int32 clipBottom) =>
+        _dirty.Union(left, top, right, bottom, clipLeft, clipTop, clipRight, clipBottom);
+    #endregion
     #endregion
 
     #region 清空
     /// <summary>用指定颜色覆盖整幅画布，忽略当前变换与裁剪</summary>
     /// <param name="color">填充颜色，32 位格式按原样写入 Alpha</param>
+    /// <remarks>整幅画布被改写，脏区扩展为整个画布。</remarks>
     public void Clear(ImageColor color)
     {
+        _dirty.Union(0, 0, Width, Height);
+
         var pixels = _target.GetPixelSpan();
         var format = _target.Format;
         var bpp = format.GetBytesPerPixel();
@@ -277,6 +309,7 @@ public sealed partial class RenderCanvas
         public Int32 ClipRight;
         public Int32 ClipBottom;
         public Byte[] Mask;
+        public Boolean ClipsDirty;
 
         public RenderState Clone() => new()
         {
@@ -286,6 +319,7 @@ public sealed partial class RenderCanvas
             ClipRight = ClipRight,
             ClipBottom = ClipBottom,
             Mask = Mask,
+            ClipsDirty = ClipsDirty,
         };
     }
     #endregion

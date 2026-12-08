@@ -1,5 +1,3 @@
-using System.Runtime.InteropServices;
-
 using NewLife.Imaging.Drawing;
 using NewLife.Imaging.Processing;
 
@@ -42,6 +40,7 @@ internal static class SpanBlender
         var isRgba = format == PixelFormat.Rgba32;
         var isBgra = format == PixelFormat.Bgra32;
         var canFastFill = shader == null && paint.BlendMode == RenderBlendMode.SourceOver && opacity >= 1 && solid.A == 255 && clipMask == null;
+        var canKernel = opacity >= 1 && solid.A == 255 && shader == null && paint.BlendMode == RenderBlendMode.SourceOver && clipMask == null && (isRgba || isBgra) && opacity >= 1 && solid.A == 255;
 
         for (var i = 0; i < count;)
         {
@@ -90,34 +89,19 @@ internal static class SpanBlender
                 if (alpha > 0)
                 {
                     var pixelOffset = rowOffset + (x + i) * bpp;
-                    if (paint.BlendMode == RenderBlendMode.SourceOver)
+                    if (canKernel && clipMask == null && coverage[offset + i] == 255)
                     {
-                        // 不透明覆盖直接写入，跳过格式分派与 Alpha 合成
-                        if (alpha == 255 && bpp == 4)
-                        {
-                            if (isRgba)
-                            {
-                                pixels[pixelOffset] = sr;
-                                pixels[pixelOffset + 1] = sg;
-                                pixels[pixelOffset + 2] = sb;
-                                pixels[pixelOffset + 3] = 255;
-                            }
-                            else if (isBgra)
-                            {
-                                pixels[pixelOffset] = sb;
-                                pixels[pixelOffset + 1] = sg;
-                                pixels[pixelOffset + 2] = sr;
-                                pixels[pixelOffset + 3] = 255;
-                            }
-                            else
-                            {
-                                ImagePixels.Blend(pixels, pixelOffset, format, sr, sg, sb, (Byte)alpha);
-                            }
-                        }
+                        // 常量颜色 + 常量 Alpha 的 SourceOver：逐像素独立，剩余区段整行向量合成
+                        Span<Byte> rowBytes = pixels;
+                        var blended = ImageBlendKernel.BlendConstant(rowBytes.Slice(pixelOffset), format, count - i, solid, alpha);
+                        if (blended)
+                            i = count;
                         else
-                        {
                             ImagePixels.Blend(pixels, pixelOffset, format, sr, sg, sb, (Byte)alpha);
-                        }
+                    }
+                    else if (paint.BlendMode == RenderBlendMode.SourceOver)
+                    {
+                        ImagePixels.Blend(pixels, pixelOffset, format, sr, sg, sb, (Byte)alpha);
                     }
                     else
                     {
@@ -151,63 +135,12 @@ internal static class SpanBlender
 
     private static Boolean FillRow(IRenderTarget target, Int32 y, Int32 x, Int32 count, ImageColor color)
     {
-        var pixels = target.GetPixelSpan();
-        var rowOffset = y * target.Stride;
+        if (count <= 0) return true;
 
-        switch (target.Format)
-        {
-            case PixelFormat.Rgba32:
-                {
-                    var packed = (UInt32)(color.R | color.G << 8 | color.B << 16 | color.A << 24);
-                    MemoryMarshal.Cast<Byte, UInt32>(pixels.Slice(rowOffset + x * 4, count * 4)).Fill(packed);
+        var bpp = target.Format.GetBytesPerPixel();
+        var offset = y * target.Stride + x * bpp;
 
-                    return true;
-                }
-
-            case PixelFormat.Bgra32:
-                {
-                    var packed = (UInt32)(color.B | color.G << 8 | color.R << 16 | color.A << 24);
-                    MemoryMarshal.Cast<Byte, UInt32>(pixels.Slice(rowOffset + x * 4, count * 4)).Fill(packed);
-
-                    return true;
-                }
-
-            case PixelFormat.Gray8:
-                {
-                    pixels.Slice(rowOffset + x, count).Fill(ImagePixels.ToGray(color.R, color.G, color.B));
-
-                    return true;
-                }
-
-            case PixelFormat.Rgb24:
-                {
-                    for (var i = 0; i < count; i++)
-                    {
-                        var offset = rowOffset + (x + i) * 3;
-                        pixels[offset] = color.R;
-                        pixels[offset + 1] = color.G;
-                        pixels[offset + 2] = color.B;
-                    }
-
-                    return true;
-                }
-
-            case PixelFormat.Bgr24:
-                {
-                    for (var i = 0; i < count; i++)
-                    {
-                        var offset = rowOffset + (x + i) * 3;
-                        pixels[offset] = color.B;
-                        pixels[offset + 1] = color.G;
-                        pixels[offset + 2] = color.R;
-                    }
-
-                    return true;
-                }
-
-            default:
-                return false;
-        }
+        return ImageBlendKernel.FillRow(target.GetPixelSpan().Slice(offset), target.Format, count, color);
     }
 
     private static Byte ToByte(Double value)

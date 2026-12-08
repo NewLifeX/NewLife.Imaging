@@ -68,6 +68,9 @@ public sealed partial class RenderCanvas
         var bottom = Math.Min(state.ClipBottom, (Int32)Math.Ceiling(maxY));
         if (left >= right || top >= bottom) return;
 
+        // 包围盒包含空白时脏区会被放大，但只会更保守，不会漏掉已改写像素
+        AddDirty(left, top, right, bottom);
+
         var ps = paint == null
             ? new RenderPaintState { Color = ImageColor.White, Opacity = 1, BlendMode = RenderBlendMode.SourceOver }
             : RenderPaintState.FromPaint(paint);

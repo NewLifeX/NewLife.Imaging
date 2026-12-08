@@ -115,6 +115,13 @@ Check("Rendering", () =>
 
     if (canvas.Target.Format != PixelFormat.Rgba32 || target.Width != 32) throw new InvalidOperationException("canvas");
 
+    // 脏区登记必须覆盖刚绘制的矩形，重置后为空
+    var dirty = canvas.DirtyRegion;
+    dirty.Union(dirty);
+    if (dirty.IsEmpty || dirty.Left > 2 || dirty.Top > 2 || dirty.Right < 10 || dirty.Bottom < 8) throw new InvalidOperationException("dirty");
+    canvas.ResetDirty();
+    if (!canvas.DirtyRegion.IsEmpty) throw new InvalidOperationException("resetDirty");
+
     using var stream = new MemoryStream();
     using (var writer = new GifRenderWriter(stream, 32, 24))
     {

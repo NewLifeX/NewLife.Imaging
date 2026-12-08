@@ -163,6 +163,7 @@ public sealed partial class RenderCanvas
         var right = state.ClipRight;
         var bottom = state.ClipBottom;
 
+        // 取轮廓包围盒：脏区登记需要它，空包围盒直接跳过
         var minX = Single.MaxValue;
         var minY = Single.MaxValue;
         var maxX = Single.MinValue;
@@ -185,10 +186,18 @@ public sealed partial class RenderCanvas
         bottom = Math.Min(bottom, (Int32)Math.Ceiling(maxY));
         if (left >= right || top >= bottom) return;
 
+        var noClip = !state.ClipsDirty && state.Mask == null;
+        if (!noClip) AddDirty(left, top, right, bottom);
+
         state.Matrix.TryInvert(out var inverse);
 
+        // 裁剪区未被修改且无蒙版时，栅格化范围等于绘制区域，逐 span 精确登记脏区
         PathRasterizer.Fill(contours, fillRule, left, top, right, bottom, paint.AntiAlias, (y, x, coverage, offset, count) =>
-            SpanBlender.BlendSpan(_target, y, x, coverage, offset, count, paint, inverse, state.Mask));
+        {
+            if (noClip) AddDirty(x, y, x + count, y + 1);
+
+            SpanBlender.BlendSpan(_target, y, x, coverage, offset, count, paint, inverse, state.Mask);
+        });
     }
 
     private void StrokeContours(ImagePointF[][] contours, Boolean[] closed, RenderPaintState paint)
@@ -240,6 +249,9 @@ public sealed partial class RenderCanvas
         var bottom = Math.Min(state.ClipBottom, (Int32)Math.Ceiling(y1));
         if (left >= right || top >= bottom) return;
 
+        var noClip = !state.ClipsDirty && state.Mask == null;
+        if (!noClip) AddDirty(left, top, right, bottom);
+
         // 整数对齐 + 不透明纯色 + SourceOver + 无路径裁剪：整行直接写，不建覆盖率
         var aligned = x0 == (Single)Math.Floor(x0) && x1 == (Single)Math.Floor(x1) &&
             y0 == (Single)Math.Floor(y0) && y1 == (Single)Math.Floor(y1);
@@ -247,6 +259,8 @@ public sealed partial class RenderCanvas
         {
             for (var y = top; y < bottom; y++)
                 SpanBlender.FillOpaqueRow(_target, y, left, right - left, paint.Color);
+
+            if (noClip) AddDirty(left, top, right, bottom);
 
             return;
         }
@@ -260,6 +274,7 @@ public sealed partial class RenderCanvas
             var vertical = Overlap(y, y + 1, y0, y1);
             if (vertical <= 0) continue;
 
+            var runStart = -1;
             for (var i = 0; i < width; i++)
             {
                 var horizontal = Overlap(left + i, left + i + 1, x0, x1);
@@ -273,7 +288,21 @@ public sealed partial class RenderCanvas
                     coverage[i] = 255;
                 else
                     coverage[i] = (Byte)(value * 255 + 0.5);
+
+                if (noClip)
+                {
+                    if (coverage[i] != 0)
+                    {
+                        if (runStart < 0) runStart = i;
+                    }
+                    else if (runStart >= 0)
+                    {
+                        AddDirty(left + runStart, y, left + i, y + 1);
+                        runStart = -1;
+                    }
+                }
             }
+            if (noClip && runStart >= 0) AddDirty(left + runStart, y, right, y + 1);
 
             SpanBlender.BlendSpan(_target, y, left, coverage, 0, width, paint, inverse, state.Mask);
         }
