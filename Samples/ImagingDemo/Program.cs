@@ -101,6 +101,18 @@ var tile = pyramid.GetTile(1, 1, 1);
 var region = pyramid.RenderRegion(512, 384, 256, 192, 128, 96);
 Console.WriteLine($"Tiles: levels={pyramid.LevelCount}, level1 tile={tile.Width}x{tile.Height}, region={region.Width}x{region.Height}");
 
+// ---- 批量封面：原图 → 统一封面 + 缩略图 + 索引 JSON ----
+var sources = new List<(String Name, Byte[] Data)>
+{
+    ("雪山.jpg", ImageCodecs.Encode(Gradient(800, 500), "png")),
+    ("海岸线.jpg", ImageCodecs.Encode(Frame(1200, 400, ImageColor.FromRgb(40, 160, 190)), "png")),
+    ("森林.jpg", ImageCodecs.Encode(Frame(500, 900, ImageColor.FromRgb(60, 140, 70)), "png")),
+};
+var batch = new BatchCoverBuilder(Path.Combine(output, "covers")) { Width = 480, Height = 300, ThumbnailWidth = 120 };
+var index = batch.Build(sources);
+File.WriteAllText(Path.Combine(output, "covers", "index.json"), index.ToJson());
+Console.WriteLine($"Batch: {index.Items.Count} covers + thumbnails -> covers/index.json");
+
 // ---- 矢量写出：路径 + 文字 + 内嵌图片 ----
 var scene = new VectorScene(320, 160);
 var path = new ImagePath();
