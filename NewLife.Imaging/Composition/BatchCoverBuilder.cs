@@ -56,6 +56,9 @@ public sealed class BatchCoverBuilder
     /// <summary>封面与缩略图的编码格式，默认 png</summary>
     public String Format { get; set; } = "png";
 
+    /// <summary>内容填充方式，默认铺满裁剪</summary>
+    public CoverFitMode FitMode { get; set; } = CoverFitMode.Fill;
+
     /// <summary>输出目录，由构建时传入</summary>
     public String OutputDirectory { get; }
     #endregion
@@ -131,7 +134,13 @@ public sealed class BatchCoverBuilder
         var fitted = Fit(source, Width, contentHeight);
 
         var doc = new CompositionDocument(Width, Height) { Background = Background };
-        doc.Add(new CompositionLayer { Name = "Photo", Image = fitted });
+        doc.Add(new CompositionLayer
+        {
+            Name = "Photo",
+            Image = fitted,
+            X = (Width - fitted.Width) / 2f,
+            Y = (contentHeight - fitted.Height) / 2f,
+        });
         if (TitleHeight > 0)
         {
             var bar = ImageFrame.Create(Width, TitleHeight, PixelFormat.Rgba32);
@@ -153,12 +162,22 @@ public sealed class BatchCoverBuilder
     #endregion
 
     #region 辅助
-    /// <summary>等比缩放到目标区域后居中裁剪，避免拉伸变形</summary>
-    private static ImageFrame Fit(ImageFrame source, Int32 width, Int32 height)
+    /// <summary>按填充方式把原图摆到目标区域，返回结果帧</summary>
+    private ImageFrame Fit(ImageFrame source, Int32 width, Int32 height)
     {
-        var scale = Math.Max(width / (Double)source.Width, height / (Double)source.Height);
-        var scaledWidth = Math.Max(width, (Int32)Math.Round(source.Width * scale));
-        var scaledHeight = Math.Max(height, (Int32)Math.Round(source.Height * scale));
+        if (FitMode == CoverFitMode.Contain)
+        {
+            // 等比适配后整体返回，由合成图层居中摆放，四周留出背景色
+            var scale = Math.Min(width / (Double)source.Width, height / (Double)source.Height);
+            var fitWidth = Math.Max(1, (Int32)Math.Round(source.Width * scale));
+            var fitHeight = Math.Max(1, (Int32)Math.Round(source.Height * scale));
+
+            return ImageProcessor.Resize(source, fitWidth, fitHeight, ImageResizeMode.Area);
+        }
+
+        var fillScale = Math.Max(width / (Double)source.Width, height / (Double)source.Height);
+        var scaledWidth = Math.Max(width, (Int32)Math.Round(source.Width * fillScale));
+        var scaledHeight = Math.Max(height, (Int32)Math.Round(source.Height * fillScale));
 
         var scaled = ImageProcessor.Resize(source, scaledWidth, scaledHeight, ImageResizeMode.Area);
         var x = (scaledWidth - width) / 2;
@@ -178,6 +197,16 @@ public sealed class BatchCoverBuilder
         return result.Length == 0 ? "image" : result;
     }
     #endregion
+}
+
+/// <summary>封面填充方式</summary>
+public enum CoverFitMode
+{
+    /// <summary>等比铺满后居中裁剪，不留白但会裁掉超出部分</summary>
+    Fill = 0,
+
+    /// <summary>等比适配后居中留白，完整显示原图</summary>
+    Contain = 1,
 }
 
 /// <summary>封面索引，记录批量生成结果</summary>

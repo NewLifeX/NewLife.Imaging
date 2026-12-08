@@ -113,6 +113,13 @@ var index = batch.Build(sources);
 File.WriteAllText(Path.Combine(output, "covers", "index.json"), index.ToJson());
 Console.WriteLine($"Batch: {index.Items.Count} covers + thumbnails -> covers/index.json");
 
+// ---- 长图切片：切成多段后拼回，验证逐像素一致 ----
+var slicer = new LongImageSlicer(120, Path.Combine(output, "slices"));
+var longImage = Gradient(200, 420);
+var sliceIndex = slicer.Build("long", longImage);
+var rejoined = LongImageSlicer.Join(sliceIndex.Slices.Select(x => ImageCodecs.Decode(File.ReadAllBytes(Path.Combine(output, "slices", x.File)))));
+Console.WriteLine($"Slice: {sliceIndex.Slices.Count} parts, rejoined same={rejoined.ToArray().AsSpan().SequenceEqual(longImage.ToArray())}");
+
 // ---- 矢量写出：路径 + 文字 + 内嵌图片 ----
 var scene = new VectorScene(320, 160);
 var path = new ImagePath();

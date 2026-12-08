@@ -30,3 +30,6 @@ bld/
 
 # 示例输出
 Samples/ImagingDemo/output/
+
+# 命令行冒烟输出
+.tmp/cli-smoke/

@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <IsPackable>false</IsPackable>
+    <AssemblyTitle>NewLife.Imaging.Tool</AssemblyTitle>
+    <Description>Command line tool for image batch processing: cover, collage, watermark, pipeline, animate, tile, vector, slice.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\NewLife.Imaging\NewLife.Imaging.csproj" />
+  </ItemGroup>
+</Project>
