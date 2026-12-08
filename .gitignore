@@ -27,3 +27,6 @@ bld/
 
 # 临时目录（会话产物、试验脚本），不入库
 /.tmp/
+
+# 示例输出
+Samples/ImagingDemo/output/

@@ -80,7 +80,10 @@ public sealed class CompositionLayer
 
         var left = Math.Max(clipLeft, (Int32)Math.Floor(minX));
         var top = Math.Max(clipTop, (Int32)Math.Floor(minY));
-        // 双线性采样会读到边缘外半个像素，包围盒向外各留 1 像素，确保脏区不漏掉抗锯齿像素
+
+        // 双线性采样会读到边缘外半个像素，左/上也外扩 1 像素，确保脏区不漏掉抗锯齿像素
+        if (left > clipLeft) left--;
+        if (top > clipTop) top--;
         var right = Math.Min(clipRight, (Int32)Math.Ceiling(maxX) + 1);
         var bottom = Math.Min(clipBottom, (Int32)Math.Ceiling(maxY) + 1);
         if (left >= right || top >= bottom) return new ImageRect(clipLeft, clipTop, 0, 0);

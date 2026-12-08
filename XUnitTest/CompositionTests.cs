@@ -113,6 +113,24 @@ public class CompositionTests
     }
 
     [Fact]
+    [DisplayName("大图层挪动后增量重绘与整幅一致且脏区收敛")]
+    public void IncrementalLargeLayerMatches()
+    {
+        var doc = new CompositionDocument(640, 400) { Background = ImageColor.FromRgb(24, 28, 36) };
+        var hero = doc.Add(new CompositionLayer { Name = "Hero", Image = Solid(560, 240, ImageColor.Red), X = 40, Y = 40 });
+        var frame = doc.Render();
+
+        hero.X = 60;
+        hero.Y = 60;
+        var dirty = doc.RenderIncremental(frame);
+        var full = doc.Render();
+
+        Assert.Equal(full.ToArray(), frame.ToArray());
+        Assert.InRange(dirty.X, 39, 41);
+        Assert.InRange(dirty.Width, 560, 583);
+    }
+
+    [Fact]
     [DisplayName("无改动时增量重绘返回空区域")]
     public void IncrementalWithoutChangesIsEmpty()
     {

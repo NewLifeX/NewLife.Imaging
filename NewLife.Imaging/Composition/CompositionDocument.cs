@@ -154,15 +154,20 @@ public sealed class CompositionDocument
         CaptureBounds();
         if (region.IsEmpty) return new ImageRect(0, 0, 0, 0);
 
-        var canvas = new RenderCanvas(frame);
         var layers = GetSortedLayers();
+
+        // 先画到整幅工作缓冲区，再只把脏区拷回目标帧：源与目标像素不重叠，双线性采样结果与整幅重绘一致
+        var buffer = ImageFrame.Create(Width, Height, Format);
+        var bufferCanvas = new RenderCanvas(buffer);
+        bufferCanvas.Clear(Background);
+        foreach (var layer in layers) layer.DrawTo(bufferCanvas);
+
+        var bpp = Format.GetBytesPerPixel();
         region.ForEach((left, top, right, bottom) =>
         {
-            canvas.Save();
-            canvas.ClipRect(new ImageRectF(left, top, right - left, bottom - top));
-            canvas.Clear(Background);
-            foreach (var layer in layers) layer.DrawTo(canvas);
-            canvas.Restore();
+            var count = (right - left) * bpp;
+            for (var y = top; y < bottom; y++)
+                buffer.GetRowSpan(y).Slice(left * bpp, count).CopyTo(frame.GetRowSpan(y).Slice(left * bpp, count));
         });
 
         CaptureBounds();
