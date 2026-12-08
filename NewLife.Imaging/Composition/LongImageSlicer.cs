@@ -4,7 +4,17 @@ using NewLife.Imaging.Rendering;
 
 namespace NewLife.Imaging.Composition;
 
-/// <summary>长图切片器，把超长图按固定高度切成多段，并输出可直接拼回的索引</summary>
+/// <summary>长图切片模式</summary>
+public enum SliceMode
+{
+    /// <summary>按固定高度等分</summary>
+    Fixed = 0,
+
+    /// <summary>按内容断点：在允许范围内寻找最像空白的横线切开，尽量不截断文字与图形</summary>
+    Smart = 1,
+}
+
+/// <summary>长图切片器，把超长图按固定高度或内容断点切成多段，并输出可直接拼回的索引</summary>
 /// <remarks>
 /// 每段等宽等高，最后一段不足时按剩余高度裁齐；段与段在纵向首尾相接，按索引顺序垂直拼接即可还原原图。
 /// 常用于公众号长图、扫描件与聊天记录截图的分段上传。
@@ -20,6 +30,12 @@ public sealed class LongImageSlicer
     #region 属性
     /// <summary>每段最大高度（像素）</summary>
     public Int32 SliceHeight { get; set; } = 1000;
+
+    /// <summary>切片模式，默认固定高度</summary>
+    public SliceMode Mode { get; set; } = SliceMode.Fixed;
+
+    /// <summary>智能模式下的搜索比例：从段高乘以该比例处开始向下找断点，默认 0.6</summary>
+    public Single BreakSearchStart { get; set; } = 0.6f;
 
     /// <summary>切片宽度，小于等于 0 时按原图宽度</summary>
     public Int32 Width { get; set; }
@@ -82,23 +98,26 @@ public sealed class LongImageSlicer
             SliceHeight = SliceHeight,
         };
 
-        var count = (image.Height + SliceHeight - 1) / SliceHeight;
-        for (var i = 0; i < count; i++)
+        var count = Mode == SliceMode.Smart ? CountSmart(image) : (image.Height + SliceHeight - 1) / SliceHeight;
+        var top = 0;
+        for (var i = 0; i < count && top < image.Height; i++)
         {
-            var top = i * SliceHeight;
-            var height = Math.Min(SliceHeight, image.Height - top);
+            var height = Mode == SliceMode.Smart
+                ? GetSmartHeight(image, top, i + 1 == count)
+                : Math.Min(SliceHeight, image.Height - top);
+            if (height <= 0) break;
+
             var slice = ImageProcessor.Crop(image, 0, top, image.Width, height);
             var file = $"{prefix}-{i + 1:D3}.{Format}";
             File.WriteAllBytes(Path.Combine(OutputDirectory, file), Codecs.ImageCodecs.Encode(slice, Format));
 
             index.Slices.Add(new SliceEntry { Index = i, File = file, Top = top, Height = height });
+            top += height;
         }
 
         return index;
     }
-
-    /// <summary>按索引把切片按纵向拼回一张图（内存中完成，不落盘）</summary>
-    /// <param name="slices">按顺序排列的切片</param>
+    /// <summary>按索引把切片按纵向拼回一张图（内存中完成，不落盘）</summary>    /// <param name="slices">按顺序排列的切片</param>
     /// <returns>拼回的整图</returns>
     public static ImageFrame Join(IEnumerable<ImageFrame> slices)
     {
@@ -121,8 +140,74 @@ public sealed class LongImageSlicer
         return target;
     }
 
-    private static String SafeName(String name)
+    /// <summary>按内容断点估算段数</summary>
+    private Int32 CountSmart(ImageFrame image)
     {
+        var count = 0;
+        var top = 0;
+        while (top < image.Height)
+        {
+            var height = GetSmartHeight(image, top, false);
+            if (height <= 0) break;
+
+            top += height;
+            count++;
+        }
+
+        return Math.Max(1, count);
+    }
+
+    /// <summary>在 [起点 + 段高×搜索比例, 起点 + 段高] 内找出最像空白的一行作为断点</summary>
+    /// <param name="image">原图</param>
+    /// <param name="top">当前段起点</param>
+    /// <param name="lastSegment">是否为最后一段，是则直接取到末尾</param>
+    /// <returns>本段高度</returns>
+    /// <remarks>
+    /// 空白度用“横向相邻像素差之和”衡量：整行越接近纯色，说明越可能落在段落间隙或图形边缘之外。
+    /// 找不到明显空白时退回固定段高，保证不会因为找不到断点而无限缩小。
+    /// </remarks>
+    private Int32 GetSmartHeight(ImageFrame image, Int32 top, Boolean lastSegment)
+    {
+        var remaining = image.Height - top;
+        if (lastSegment || remaining <= SliceHeight) return remaining;
+
+        var start = Math.Min(top + SliceHeight, top + Math.Max(1, (Int32)(SliceHeight * Math.Max(0, Math.Min(1, BreakSearchStart)))));
+        var end = Math.Min(image.Height - 1, top + SliceHeight);
+        if (start >= end) return Math.Min(SliceHeight, remaining);
+
+        var bestRow = end;
+        var bestScore = Double.MaxValue;
+        var pixels = image.GetPixelSpan();
+        var bpp = image.Format.GetBytesPerPixel();
+        var step = Math.Max(1, image.Width / 128);
+
+        // 空白行判据：与“左侧大部分像素”的差异之和。纯色行得分接近 0，正文行因为文字笔画而明显偏高
+        for (var y = start; y <= end; y++)
+        {
+            var row = y * image.Stride;
+            var score = 0.0;
+            for (var x = 0; x < image.Width; x += step)
+            {
+                Processing.ImagePixels.Read(pixels, row + x * bpp, image.Format, out var r1, out var g1, out var b1, out _);
+                Processing.ImagePixels.Read(pixels, row, image.Format, out var r2, out var g2, out var b2, out _);
+                score += Math.Abs(r1 - r2) + Math.Abs(g1 - g2) + Math.Abs(b1 - b2);
+            }
+
+            // 同分时取靠后一行，让每段尽量接近上限，减少段数
+            if (score <= bestScore)
+            {
+                bestScore = score;
+                bestRow = y;
+            }
+        }
+
+        var height = bestRow - top;
+        if (height <= 0) height = Math.Min(SliceHeight, remaining);
+
+        return height;
+    }
+
+    private static String SafeName(String name)    {
         var stem = Path.GetFileNameWithoutExtension(name ?? String.Empty);
         var chars = new List<Char>(stem.Length);
         foreach (var ch in stem) chars.Add(Char.IsLetterOrDigit(ch) || ch == '-' || ch == '_' ? ch : '_');

@@ -146,6 +146,9 @@ public static class Program
             TitleHeight = line.GetInt32("title-height", 0),
             Format = line.Get("format", "png"),
             FitMode = line.GetBoolean("contain") ? CoverFitMode.Contain : FitMode(line.Get("fit", "fill")),
+            CornerRadius = (Single)(Decimal.TryParse(line.Get("radius"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var radius) ? radius : 0),
+            BorderWidth = (Single)(Decimal.TryParse(line.Get("border"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var border) ? border : 0),
+            BorderColor = line.GetColor("border-color", Drawing.ImageColor.White),
         };
 
         var items = line.Arguments.Where(File.Exists).Select(x => (Path.GetFileName(x), File.ReadAllBytes(x)));
@@ -165,6 +168,7 @@ public static class Program
         {
             Width = line.GetInt32("width", 0),
             Format = line.Get("format", "png"),
+            Mode = String.Equals(line.Get("mode"), "smart", StringComparison.OrdinalIgnoreCase) ? SliceMode.Smart : SliceMode.Fixed,
         };
 
         foreach (var file in line.Arguments)
@@ -351,10 +355,10 @@ NewLife.Imaging.Tool - 图像批处理命令行
 
 命令:
   cover     [--out dir] [--width 640] [--height 400] [--thumb 160] [--title-height 56]
-            [--fit fill|contain] [--format png] <files...>
+            [--fit fill|contain] [--radius 16] [--border 3] [--border-color #FFFFFF] [--format png] <files...>
             批量生成封面、缩略图与 index.json
-  slice     [--out dir] [--height 1000] [--width 0] [--format png] <files...>
-            长图按高度切片，输出 <name>.json
+  slice     [--out dir] [--height 1000] [--width 0] [--mode fixed|smart] [--format png] <files...>
+            长图切片，smart 模式按内容空白行断开，输出 <name>.json
   collage   [--out file] [--width 1200] [--height 900] [--columns 3] [--padding 8]
             [--spacing 8] [--background #FFFFFF] <files...>
   watermark [--out file] [--text 文案 --font a.ttf --size 24 | --image mark.png]

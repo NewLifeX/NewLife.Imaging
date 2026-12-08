@@ -59,6 +59,15 @@ public sealed class BatchCoverBuilder
     /// <summary>内容填充方式，默认铺满裁剪</summary>
     public CoverFitMode FitMode { get; set; } = CoverFitMode.Fill;
 
+    /// <summary>封面圆角半径（像素），封面与缩略图都生效</summary>
+    public Single CornerRadius { get; set; }
+
+    /// <summary>封面外侧描边宽度（像素），0 表示不描边</summary>
+    public Single BorderWidth { get; set; }
+
+    /// <summary>描边颜色</summary>
+    public ImageColor BorderColor { get; set; } = ImageColor.White;
+
     /// <summary>输出目录，由构建时传入</summary>
     public String OutputDirectory { get; }
     #endregion
@@ -157,7 +166,109 @@ public sealed class BatchCoverBuilder
             canvas.DrawTextLayout(layout, 16, y, new RenderPaint { Color = TitleColor });
         }
 
-        return canvasFrame;
+        return ApplyRoundCorners(canvasFrame);
+    }
+
+    /// <summary>把封面裁成圆角并沿边缘描边，返回新帧</summary>
+    /// <param name="frame">封面</param>
+    /// <returns>处理后的帧；圆角与描边都为 0 时原样返回</returns>
+    /// <remarks>
+    /// 圆角内的像素按路径覆盖率抗锯齿；描边沿圆角内侧绘制，宽度取 <see cref="BorderWidth"/>。
+    /// </remarks>
+    public ImageFrame ApplyRoundCorners(ImageFrame frame)
+    {
+        if (frame == null) throw new ArgumentNullException(nameof(frame));
+        if (CornerRadius <= 0 && BorderWidth <= 0) return frame;
+
+        var result = frame.Clone();
+        var width = result.Width;
+        var height = result.Height;
+
+        if (BorderWidth > 0)
+        {
+            // 描边画在圆角范围内侧：外侧半径减去线宽一半，让线条完整落在可见区域内
+            var outerRadius = Math.Max(0, Math.Min(CornerRadius > 0 ? CornerRadius : BorderWidth, Math.Min(width, height) / 2f));
+            var half = BorderWidth / 2;
+            var border = CreateRoundRect(0.5f + half, 0.5f + half, width - 1f - BorderWidth, height - 1f - BorderWidth, Math.Max(0, outerRadius - half));
+            new RenderCanvas(result).DrawPath(border, new RenderPaint
+            {
+                Color = BorderColor,
+                Style = RenderPaintStyle.Stroke,
+                StrokeWidth = BorderWidth,
+            });
+        }
+
+        if (CornerRadius > 0) MaskOutside(result, CreateRoundRect(0.5f, 0.5f, width - 1f, height - 1f, Math.Min(CornerRadius, Math.Min(width, height) / 2f)));
+
+        return result;
+    }
+
+    private static ImagePath CreateRoundRect(Single x, Single y, Single width, Single height, Single radius)
+    {
+        var path = new ImagePath();
+        if (radius <= 0)
+        {
+            path.AddRectangle(x, y, width, height);
+
+            return path;
+        }
+
+        var right = x + width;
+        var bottom = y + height;
+        const Single k = 0.5523f;
+        var c = radius * k;
+
+        path.MoveTo(x + radius, y);
+        path.LineTo(right - radius, y);
+        path.CubicTo(right - radius + c, y, right, y + radius - c, right, y + radius);
+        path.LineTo(right, bottom - radius);
+        path.CubicTo(right, bottom - radius + c, right - radius + c, bottom, right - radius, bottom);
+        path.LineTo(x + radius, bottom);
+        path.CubicTo(x + radius - c, bottom, x, bottom - radius + c, x, bottom - radius);
+        path.LineTo(x, y + radius);
+        path.CubicTo(x, y + radius - c, x + radius - c, y, x + radius, y);
+        path.Close();
+
+        return path;
+    }
+
+    private static void MaskOutside(ImageFrame frame, ImagePath path)
+    {
+        // 用一次性遮罩记录圆角内覆盖率，遮罩外像素直接清为透明
+        var width = frame.Width;
+        var height = frame.Height;
+        var maskFrame = ImageFrame.Create(width, height, PixelFormat.Gray8);
+        var maskCanvas = new RenderCanvas(maskFrame);
+        maskCanvas.Clear(ImageColor.Black);
+        maskCanvas.FillPath(path, new RenderPaint { Color = ImageColor.White });
+
+        var pixels = frame.GetPixelSpan();
+        var mask = maskFrame.GetPixelSpan();
+        var bpp = frame.Format.GetBytesPerPixel();
+        var hasAlpha = bpp == 4;
+        for (var y = 0; y < height; y++)
+        {
+            var row = y * frame.Stride;
+            var maskRow = y * maskFrame.Stride;
+            for (var x = 0; x < width; x++)
+            {
+                var coverage = mask[maskRow + x];
+                if (coverage == 255) continue;
+
+                var offset = row + x * bpp;
+                if (coverage == 0)
+                {
+                    if (hasAlpha)
+                        for (var i = 0; i < bpp; i++) pixels[offset + i] = 0;
+                    else
+                        for (var i = 0; i < bpp; i++) pixels[offset + i] = 255;
+
+                    continue;
+                }
+
+                if (hasAlpha) pixels[offset + 3] = (Byte)(pixels[offset + 3] * coverage / 255);
+            }
+        }
     }
     #endregion
 

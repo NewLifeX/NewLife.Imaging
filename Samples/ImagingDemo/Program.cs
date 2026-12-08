@@ -108,13 +108,21 @@ var sources = new List<(String Name, Byte[] Data)>
     ("海岸线.jpg", ImageCodecs.Encode(Frame(1200, 400, ImageColor.FromRgb(40, 160, 190)), "png")),
     ("森林.jpg", ImageCodecs.Encode(Frame(500, 900, ImageColor.FromRgb(60, 140, 70)), "png")),
 };
-var batch = new BatchCoverBuilder(Path.Combine(output, "covers")) { Width = 480, Height = 300, ThumbnailWidth = 120 };
+var batch = new BatchCoverBuilder(Path.Combine(output, "covers"))
+{
+    Width = 480,
+    Height = 300,
+    ThumbnailWidth = 120,
+    CornerRadius = 16,
+    BorderWidth = 3,
+    BorderColor = ImageColor.FromRgb(38, 132, 255),
+};
 var index = batch.Build(sources);
 File.WriteAllText(Path.Combine(output, "covers", "index.json"), index.ToJson());
 Console.WriteLine($"Batch: {index.Items.Count} covers + thumbnails -> covers/index.json");
 
 // ---- 长图切片：切成多段后拼回，验证逐像素一致 ----
-var slicer = new LongImageSlicer(120, Path.Combine(output, "slices"));
+var slicer = new LongImageSlicer(120, Path.Combine(output, "slices")) { Mode = SliceMode.Smart };
 var longImage = Gradient(200, 420);
 var sliceIndex = slicer.Build("long", longImage);
 var rejoined = LongImageSlicer.Join(sliceIndex.Slices.Select(x => ImageCodecs.Decode(File.ReadAllBytes(Path.Combine(output, "slices", x.File)))));
