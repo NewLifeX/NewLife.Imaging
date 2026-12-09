@@ -68,7 +68,7 @@ public class MacImageIOCodecTests
     {
         if (!OperatingSystem.IsMacOS()) return;
 
-        Assert.True(MacImageIOCodec.IsAvailable);
+        Assert.True(MacImageIOCodec.IsAvailable, Diagnostic());
 
         var codec = new MacImageIOCodec();
         var cases = new List<(String File, String Format)>
@@ -84,7 +84,7 @@ public class MacImageIOCodecTests
         foreach (var (file, format) in cases)
         {
             var data = ReadFile(file);
-            Assert.True(codec.TryReadInfo(data, out var info), file);
+            Assert.True(codec.TryReadInfo(data, out var info), $"{file} {Diagnostic()}");
             Assert.Equal(format, info.Format);
             Assert.True(info.Width > 0, file);
             Assert.True(info.Height > 0, file);
@@ -95,7 +95,7 @@ public class MacImageIOCodecTests
             Assert.Equal(info.Height, frame.Height);
             Assert.Equal(frame.Stride * frame.Height, frame.Data.Length);
 
-            Assert.True(HasColorVariation(frame), $"{file} decoded to a uniform image");
+            Assert.True(HasColorVariation(frame), $"{file} decoded to a uniform image: {Diagnostic()}");
 
             var managed = DecodeManaged(data, format);
             if (managed == null) continue;
@@ -105,6 +105,19 @@ public class MacImageIOCodecTests
             Assert.Equal(expected.Height, frame.Height);
             var tolerance = format is "HEIC" or "AVIF" ? 32 : 8;
             Assert.InRange(MeanAbsDiff(expected, frame), 0, tolerance);
+        }
+    }
+
+    private static String Diagnostic()
+    {
+        try
+        {
+            var probe = new MacImageIOCodec().Decode(ReadFile("imagesharp-photo.png"));
+            return $"probe={probe.Width}x{probe.Height} fmt={probe.Format} len={probe.Data.Length} first={(probe.Data.Length > 8 ? BitConverter.ToString(probe.Data, 0, 8) : "-")} variation={HasColorVariation(probe)}";
+        }
+        catch (Exception ex)
+        {
+            return $"probe-throw={ex.GetType().Name}: {ex.Message}";
         }
     }
 
