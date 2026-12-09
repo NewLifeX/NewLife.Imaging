@@ -30,17 +30,27 @@ jobs:
         dotnet-version: |
           8.x
           10.x
-    - name: AOT Analyzer Check（net8.0/net10.0 要求 0 告警）
+    - name: AOT Analyzer Check（net8.0/net10.0/Windows 要求 0 告警）
       run: |
         dotnet build NewLife.Imaging/NewLife.Imaging.csproj -f net8.0 -c Release -warnaserror:IL2026,IL2046,IL2057,IL2060,IL2067,IL2070,IL2071,IL2072,IL2075,IL2091,IL2093,IL2095,IL2111,IL3000,IL3002,IL3050
+        dotnet build NewLife.Imaging/NewLife.Imaging.csproj -f net8.0-windows10.0.19041.0 -c Release -warnaserror:IL2026,IL2046,IL2057,IL2060,IL2067,IL2070,IL2071,IL2072,IL2075,IL2091,IL2093,IL2095,IL2111,IL3000,IL3002,IL3050
         dotnet build Adapters/NewLife.Imaging.Native/NewLife.Imaging.Native.csproj -f net8.0 -c Release -warnaserror:IL2026,IL2046,IL2057,IL2060,IL2067,IL2070,IL2071,IL2072,IL2075,IL2091,IL2093,IL2095,IL2111,IL3000,IL3002,IL3050
         dotnet build Adapters/NewLife.Imaging.Native/NewLife.Imaging.Native.csproj -f net10.0 -c Release -warnaserror:IL2026,IL2046,IL2057,IL2060,IL2067,IL2070,IL2071,IL2072,IL2075,IL2091,IL2093,IL2095,IL2111,IL3000,IL3002,IL3050
+        dotnet build Adapters/NewLife.Imaging.SkiaSharp/NewLife.Imaging.SkiaSharp.csproj -f net10.0 -c Release -warnaserror:IL2026,IL2046,IL2057,IL2060,IL2067,IL2070,IL2071,IL2072,IL2075,IL2091,IL2093,IL2095,IL2111,IL3000,IL3002,IL3050
 
-  # NativeAOT 发布与运行冒烟：linux-x64
+  # NativeAOT 发布与运行冒烟：linux-x64 覆盖纯托管线，win-x64 覆盖 WIC/SoftwareBitmap 线
   aot:
-    name: aot (linux-x64)
-    runs-on: ubuntu-latest
+    name: aot (${{ matrix.rid }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rid: linux-x64
+            os: ubuntu-latest
+          - rid: win-x64
+            os: windows-latest
 
     steps:
     - uses: actions/checkout@v7
@@ -50,19 +60,36 @@ jobs:
         dotnet-version: |
           10.x
     - name: Install NativeAOT Prerequisites (Linux)
+      if: runner.os == 'Linux'
       run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev libturbojpeg0 libpng16-16 libwebp7 libtiff6
     - name: JIT 基线冒烟
-      # 同一冒烟工程以 JIT 运行，为 AOT 结果提供对照
-      run: dotnet run -c Release --project AotSmoke/AotSmoke.csproj
-    - name: NativeAOT 发布（linux-x64，要求 0 条 IL 告警）
+      # 同一冒烟工程以 JIT 运行，为 AOT 结果提供对照；Windows 额外运行 Windows 目标框架
+      shell: bash
+      run: |
+        dotnet run -c Release --project AotSmoke/AotSmoke.csproj
+        if [ "${{ runner.os }}" = "Windows" ]; then
+          dotnet run -c Release -f net10.0-windows10.0.19041.0 --project AotSmoke/AotSmoke.csproj
+        fi
+    - name: NativeAOT 发布（要求 0 条 IL 告警）
       shell: bash
       run: |
         set -o pipefail
-        dotnet publish AotSmoke/AotSmoke.csproj -c Release -r linux-x64 -o AotSmoke/bin/aot-out 2>&1 | tee publish.log
+        dotnet publish AotSmoke/AotSmoke.csproj -c Release -r ${{ matrix.rid }} -o AotSmoke/bin/aot-out 2>&1 | tee publish.log
         if grep -E "warning IL[0-9]+" publish.log; then
           echo "::error::ILC 发布存在告警，必须清零"
           exit 1
         fi
-    - name: NativeAOT 运行冒烟（linux-x64）
+        if [ "${{ runner.os }}" = "Windows" ]; then
+          dotnet publish AotSmoke/AotSmoke.csproj -c Release -f net10.0-windows10.0.19041.0 -r ${{ matrix.rid }} -o AotSmoke/bin/aot-out-windows 2>&1 | tee publish-windows.log
+          if grep -E "warning IL[0-9]+" publish-windows.log; then
+            echo "::error::Windows 目标框架 ILC 发布存在告警，必须清零"
+            exit 1
+          fi
+        fi
+    - name: NativeAOT 运行冒烟
       shell: bash
-      run: ./AotSmoke/bin/aot-out/AotSmoke
+      run: |
+        ./AotSmoke/bin/aot-out/AotSmoke
+        if [ "${{ runner.os }}" = "Windows" ]; then
+          ./AotSmoke/bin/aot-out-windows/AotSmoke.exe
+        fi

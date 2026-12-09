@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFrameworks>net10.0;net10.0-windows10.0.19041.0</TargetFrameworks>
     <OutputType>Exe</OutputType>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>disable</Nullable>
@@ -8,6 +8,8 @@
     <RootNamespace>AotSmoke</RootNamespace>
     <IsPackable>false</IsPackable>
     <PublishAot>true</PublishAot>
+    <!-- Windows 目标框架走 WIC/SoftwareBitmap，需要系统投影；其它平台该分支不参与编译 -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <!-- 不变全球化：避免 NativeAOT/QEMU 环境下 ICU 依赖，保证最简部署路径可用 -->
     <InvariantGlobalization>true</InvariantGlobalization>
     <InvariantTimezone>true</InvariantTimezone>

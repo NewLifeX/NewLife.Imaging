@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Runtime.Versioning;
@@ -10,8 +11,12 @@ namespace NewLife.Imaging.Interop;
 /// <remarks>
 /// 只做像素搬运，不改变像素语义：<see cref="ImageFrame"/> 侧统一经 Bgra32 中转，可与任意 8 位格式互转。
 /// System.Drawing.Common 仅支持 Windows，非 Windows 运行时由该库自身抛出 <see cref="PlatformNotSupportedException"/>。
+/// <para>System.Drawing.Common 自 .NET 7 起不支持 NativeAOT 与裁剪，引用本类必须关闭 AOT/裁剪；</para>
+/// <para>需要 AOT 的场景请改用 <c>NewLife.Imaging.SkiaSharp</c> 桥接包。</para>
 /// </remarks>
 [SupportedOSPlatform("windows")]
+[RequiresDynamicCode("System.Drawing.Common 在 NativeAOT 下不可用")]
+[RequiresUnreferencedCode("System.Drawing.Common 在裁剪后不可用")]
 public static class SystemDrawingInterop
 {
     #region 转换

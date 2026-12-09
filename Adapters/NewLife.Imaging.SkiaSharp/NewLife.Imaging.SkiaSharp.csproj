@@ -19,6 +19,11 @@
     <AssemblyOriginatorKeyFile>..\..\Doc\newlife.snk</AssemblyOriginatorKeyFile>
   </PropertyGroup>
 
+  <!-- net8+ 启用 AOT/裁剪分析器，保证 SkiaSharp 桥接包可安全裁剪（实测 0 条 IL 告警） -->
+  <PropertyGroup Condition="$([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net8.0'))">
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+
   <PropertyGroup>
     <PackageId>NewLife.Imaging.SkiaSharp</PackageId>
     <PackageDescription>SkiaSharp bitmap interop for NewLife.Imaging: convert SKBitmap/SKImage to ImageFrame and back. 与 SkiaSharp 互转的独立桥接包。</PackageDescription>

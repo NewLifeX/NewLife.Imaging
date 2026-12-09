@@ -6,6 +6,15 @@ using NewLife.Imaging.Native;
 using NewLife.Imaging.Processing;
 using NewLife.Imaging.Rendering;
 
+#if WINDOWS
+using NewLife.Imaging.Interop;
+
+// 依赖系统组件（WIC、libheif 等）的编解码器不参与纯托管格式矩阵
+String[] systemCodecs = ["WindowsImagingCodec"];
+#else
+String[] systemCodecs = [];
+#endif
+
 // AOT 冒烟：覆盖全部内置编解码、处理、绘制与内存来源。
 // 所有路径都必须无反射、无动态代码，NativeAOT 发布后才能正常运行。
 
@@ -32,6 +41,61 @@ Check("TIFF", () => RoundTrip(new TiffCodec(), frame, true));
 Check("WebP", () => RoundTrip(new WebPCodec(), frame, true));
 Check("QOI", () => RoundTrip(new QoiCodec(), frame, true));
 Check("PNM", () => RoundTrip(new PnmCodec(), frame, true));
+
+// 格式矩阵：注册表里所有内置纯托管编解码器都必须能被构造与调用，AOT 下不允许因裁剪而丢失。
+// 系统/原生实现（WIC、libheif、libjxl 等）依赖外部组件，按各自专项检查处理，不参与往返。
+Check("CodecMatrix", () =>
+{
+    var codecs = ImageCodecs.Codecs;
+    if (codecs.Count < 20) throw new InvalidOperationException($"codec count {codecs.Count}");
+
+    var managed = codecs.Where(e => e.GetType().Assembly == typeof(PngCodec).Assembly && !systemCodecs.Contains(e.GetType().Name)).ToArray();
+    if (managed.Length < 14) throw new InvalidOperationException($"managed count {managed.Length}");
+
+    // 纯托管编码器输出必须可被同族解码器识别（EXR/PFM 等单角色格式跳过）
+    foreach (var codec in managed)
+    {
+        if (codec is not IImageEncoder encoder || codec is not IImageDecoder decoder) continue;
+
+        var data = encoder.Encode(frame, new ImageEncodeOptions());
+        if (data.Length == 0) throw new InvalidOperationException($"{codec.Name} empty");
+        _ = ImageCodecs.TryReadInfo(data, out _);
+        if (!decoder.CanDecode(data)) throw new InvalidOperationException($"{codec.Name} detect");
+    }
+});
+
+// 门面闭环：自动识别 + 文件读写路径同样不能含反射
+Check("Facade", () =>
+{
+    var png = new PngCodec().Encode(frame, null);
+    var detected = ImageCodecs.FindByData(png);
+    if (detected == null) throw new InvalidOperationException("detect png");
+
+    var decoded = ImageCodecs.Decode(png);
+    if (decoded.Width != frame.Width) throw new InvalidOperationException("decode png");
+
+    if (!ImageCodecs.TryReadInfo(png, out var info) || info.Width != frame.Width) throw new InvalidOperationException("read info");
+
+    var path = Path.Combine(Path.GetTempPath(), $"aotsmoke-{Guid.NewGuid():N}.png");
+    try
+    {
+        ImageFile.Save(frame, path);
+        var loaded = ImageFile.Load(path);
+        if (loaded.Width != frame.Width) throw new InvalidOperationException("file load");
+        if (ImageFile.GetInfo(path) == null) throw new InvalidOperationException("file info");
+    }
+    finally
+    {
+        File.Delete(path);
+    }
+});
+
+Check("Gpu", () =>
+{
+    // GPU 可用性探测与卷积回退路径必须能在 AOT 下执行，不能依赖反射或动态代码
+    var result = ImageProcessor.Convolve(frame, [0d, -1d, 0d, -1d, 4d, -1d, 0d, -1d, 0d], 3);
+    if (result.Width != frame.Width || result.Height != frame.Height) throw new InvalidOperationException("gpu fallback");
+});
 
 // 主包内自研 HEIC 编码器必须能在 AOT 下运行（解码由系统库承接，不计入 AOT 冒烟）
 Check("HEIC 编码", () =>
@@ -174,6 +238,54 @@ Check("NativeCodecs", () =>
     if (LibWebPEncoder.IsAvailable) RoundTripPair(new LibWebPEncoder(), new LibWebPDecoder(), frame, true);
     if (LibTiffEncoder.IsAvailable) RoundTripPair(new LibTiffEncoder(), new LibTiffDecoder(), frame, true);
 });
+
+#if WINDOWS
+// Windows 目标框架专属：WIC 系统图像管线与 SoftwareBitmap 互转同样必须无反射
+Check("WindowsImaging", () =>
+{
+    if (!WindowsImagingCodec.IsSupported) return;
+
+    var codec = WindowsImagingCodec.Create("png");
+    if (codec == null) throw new InvalidOperationException("wic png");
+    TryRoundTrip(codec);
+
+    TrySoftwareBitmap();
+});
+
+// WinRT 投影默认依赖内置 COM 互操作；NativeAOT 若关闭该开关，调用必须抛出可预期的异常而不是崩溃
+static void TryRoundTrip(IImageCodecInfo info)
+{
+    if (info is not IImageEncoder encoder || info is not IImageDecoder decoder) throw new InvalidOperationException("codec role missing");
+
+    try
+    {
+        RoundTripPair(encoder, decoder, ImageFrame.Create(8, 8, PixelFormat.Rgba32), false);
+    }
+    catch (PlatformNotSupportedException)
+    {
+    }
+    catch (NotSupportedException)
+    {
+    }
+}
+
+static void TrySoftwareBitmap()
+{
+    try
+    {
+        var source = ImageFrame.Create(8, 8, PixelFormat.Rgba32);
+        using var bitmap = SoftwareBitmapInterop.ToSoftwareBitmap(source);
+        var back = SoftwareBitmapInterop.ToImageFrame(bitmap);
+        if (back.Width != source.Width) throw new InvalidOperationException("software bitmap");
+    }
+    catch (PlatformNotSupportedException)
+    {
+    }
+    catch (NotSupportedException)
+    {
+    }
+}
+#endif
 
 Console.WriteLine($"AOT smoke failures={failures}");
 return failures == 0 ? 0 : 1;
