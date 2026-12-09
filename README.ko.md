@@ -52,7 +52,7 @@ canvas.FillRect(16, 16, 220, 96, new NewLife.Imaging.Rendering.RenderPaint { Col
 
 ## 기능
 
-픽셀 모델, 코덱 계약, 픽셀 처리, 그리기 기본 요소와 순수 관리형 코덱을 제공합니다. JPEG, PNG, GIF, BMP, TIFF, WebP, ICO, QOI, PNM은 메인 패키지에서 인코딩과 디코딩을 수행합니다. JPEG는 CMYK, TIFF는 Deflate/LZW/PackBits·8/16/32비트·다중 페이지, WebP는 VP8L/VP8과 애니메이션을 지원합니다. GIF, ICO, TIFF, WebP, APNG는 다중 프레임 읽기/쓰기를 지원합니다. 메타데이터는 EXIF/XMP/IPTC/ICC 원시 블록, 공통 태그 모델, 방향, DPI, PNG 텍스트 청크, JPEG 주석을 다룹니다. OpenCL 및 nvJPEG 선택적 가속은 런타임에 감지되며 사용할 수 없으면 관리형 경로로 대체됩니다. TGA 및 Radiance HDR 코덱, OpenEXR 디코딩, PSD/PSB 평면 읽기/쓰기도 메인 패키지에 포함됩니다. HEIC/AVIF, JPEG 2000, JPEG XL 디코딩은 런타임에 감지된 시스템 라이브러리로 수행합니다.
+픽셀 모델, 코덱 계약, 픽셀 처리, 그리기 기본 요소, 상태 기반 2D 렌더링 엔진과 순수 관리형 코덱을 제공합니다. JPEG, PNG, GIF, BMP, ICO, QOI, PNM, TIFF(baseline, Deflate/LZW/PackBits, 8/16/32비트 부동 소수점, CMYK)가 메인 패키지에서 인코딩과 디코딩을 수행합니다. WebP는 VP8L 무손실 인코딩/디코딩, 알파를 포함한 VP8 손실 키프레임 인코딩/디코딩, VP8/VP8L 애니메이션을 지원하고, JPEG는 CMYK 인코딩/디코딩을 지원합니다. GIF, ICO, TIFF, WebP, APNG는 다중 프레임 읽기/쓰기를 지원합니다. 메타데이터는 EXIF/XMP/IPTC/ICC 원시 블록, EXIF/IPTC/XMP 공통 태그 모델, 방향, DPI, PNG 텍스트 청크, JPEG 주석을 다룹니다. OpenCL 및 nvJPEG 선택적 가속은 런타임에 감지되며 사용할 수 없으면 관리형 경로로 대체됩니다. TGA 및 Radiance HDR 코덱, OpenEXR 디코딩, PSD/PSB 평면 읽기/쓰기도 메인 패키지에 포함됩니다. HEIC 인코딩/디코딩은 타사 코덱 패키지 없이 리포지토리 내 순수 관리형 HEVC 인트라 코덱(Main/Main 10, 4:2:0 및 모노크롬, 그리드, 알파, 디블로킹, SAO, WPP)입니다. JBIG2 디코딩은 독립 구현으로 메인 패키지에 포함되어 있습니다. JPEG 2000은 메인 패키지에서 순수 관리형으로 인코딩/디코딩합니다(JP2/J2K, 5/3 무손실 및 9/7 손실, 8/16비트). JPEG XL 인코딩과 모듈형 무손실 디코딩은 메인 패키지의 순수 관리형 구현(단일 프레임, 그레이스케일/RGB/알파, 8/16비트, LZ77, 가중 예측기, 팔레트, RCT, Squeeze, 다중 그룹, libjxl과 픽셀 단위 대조 검증)이며, VarDCT와 애니메이션은 시스템 libjxl로 대체됩니다. AVIF 디코딩은 AV1 인트라 정지 이미지의 순수 관리형 구현으로 시스템 라이브러리(WIC/ImageIO/libheif)를 대체 수단으로 사용하며, AVIF 인코딩은 런타임에 감지된 시스템 libheif를 사용하고 순수 관리형 AVIF 인코딩은 보류 중입니다. PNG는 `IImageStreamingEncoder`를 통한 실제 행 단위 스트리밍 인코딩도 지원합니다.
 
 ## 성능
 
@@ -67,7 +67,9 @@ canvas.FillRect(16, 16, 220, 96, new NewLife.Imaging.Rendering.RenderPaint { Col
 | 픽셀 형식 | 8비트 Gray/RGB/BGR/RGBA/BGRA, 16비트 Gray/RGB/RGBA, 부동 소수점 Gray/RGB/RGBA, CMYK32와 명시적 바이트 레이아웃 |
 | 코덱 계약 | `IImageDecoder` / `IImageEncoder`과 스레드 안전한 `ImageCodecs` 레지스트리로 확장자 및 매직 바이트 조회 |
 | JPEG, PNG, GIF, BMP, ICO, QOI, PNM | 순수 관리형 인코딩 및 디코딩 |
-| WebP, TIFF | 순수 관리형 인코딩/디코딩: VP8L 무손실, VP8 손실 인코딩/디코딩 및 애니메이션, TIFF는 Deflate/LZW/PackBits·8/16/32비트·다중 페이지 |
+| WebP, TIFF | 순수 관리형 인코딩/디코딩: VP8L 무손실, 알파를 포함한 VP8 손실 키프레임, 애니메이션, TIFF는 Deflate/LZW/PackBits·8/16/32비트·다중 프레임 |
+| PSD/PSB | 순수 관리형 평면 인코딩/디코딩: 8비트 RGB/그레이스케일/CMYK/인덱스 컬러 병합 이미지(비압축 또는 RLE)를 읽고 평면 RGB/그레이스케일 PSD를 쓰기; 레이어와 마스크는 파싱하지 않음 |
+| TGA, HDR, EXR | TGA 및 Radiance HDR 인코딩/디코딩; OpenEXR 스캔라인 디코딩(half/float 채널, NONE/RLE/ZIP) |
 | 선택적 nvJPEG | CUDA 12.x가 있으면 nvJPEG로 디코딩하고 없으면 관리형 디코더로 대체 |
 | 형식 판별 | `FindByData`로 모든 지원 형식의 매직 바이트 판별 |
 
@@ -147,9 +149,12 @@ canvas.FillRect(16, 16, 220, 96, new NewLife.Imaging.Rendering.RenderPaint { Col
 | 기능 | 제공 가치 |
 | --- | --- |
 | System.Drawing | Windows 전용 레거시 코드를 위한 `Bitmap` ↔ `ImageFrame` 브리지 |
-| WinUI 3 | `SoftwareBitmap` 기반 UI 비트맵 브리지 |
+| WinUI 3 | `SoftwareBitmap` 기반 UI 비트맵 브리지; WPF와 Avalonia 브리지는 범위 밖 |
+| HEIC, AVIF, JPEG 2000 | HEIC 인코딩/디코딩은 리포지토리 내 HEVC 인트라 코덱(8/10비트, 알파, 그리드, 썸네일, ICC/EXIF/XMP, ISO 게인 맵)입니다. AVIF 디코딩은 AV1 인트라 정지 이미지의 순수 관리형 구현으로 시스템 libheif를 대체 수단으로 사용하며, AVIF 인코딩은 시스템 libheif를 사용합니다. JPEG 2000은 메인 패키지의 순수 관리형 인코딩/디코딩(JP2/J2K, 5/3 및 9/7, 8/16비트)에 시스템 OpenJPEG를 대체 수단으로 사용합니다. JBIG2 디코딩은 메인 패키지에 포함되어 있습니다 |
+| AVIF, JPEG XL | AVIF 디코딩은 AV1 인트라 정지 이미지의 순수 관리형 구현으로 시스템 libheif/WIC를 대체 수단으로 사용하고 인코딩은 시스템 libheif를 사용합니다. JPEG XL 인코딩/디코딩은 기본적으로 순수 관리형(단일 프레임 모듈형 무손실)이며 VarDCT와 애니메이션은 시스템 libjxl로 대체됩니다. 애니메이션 인코딩은 미구현 |
 | SkiaSharp | 기존 Skia 스택을 위한 `SKBitmap`, `SKImage` 브리지 |
-| 내장 코덱 | JPEG, PNG, GIF, BMP, TIFF, WebP, ICO, QOI, PNM이 메인 패키지에 포함되며 타사 코덱 종속성이 없습니다 |
+| 네이티브 코덱 | `NewLife.Imaging.Native`가 시스템 libjpeg-turbo/libpng/libwebp/libwebpdemux/libtiff를 `NativeCodecs.RegisterNative()`로 등록하며 애니메이션 WebP 디코딩을 포함합니다. RID 바이너리는 동봉하지 않으며 시스템에 설치해야 합니다 |
+| 내장 코덱 | JPEG, PNG, GIF, BMP, TIFF, WebP, PSD/PSB, TGA, HDR, EXR, ICO, QOI, PNM, HEIC, JPEG 2000, JPEG XL의 인코딩/디코딩과 AVIF, JBIG2의 디코딩이 메인 패키지에 포함되며 네이티브 코덱 종속성이 없습니다 |
 | VideoFrame | NewLife.Video 리포지토리에서 구현된 비디오 프레임 어댑터 |
 | Office, Cube, Vision | 문서, 관리 사이트, 비전 파이프라인이 공유하는 픽셀 모델 |
 
