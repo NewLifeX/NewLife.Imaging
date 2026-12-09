@@ -66,7 +66,7 @@ jobs:
       # 同一冒烟工程以 JIT 运行，为 AOT 结果提供对照；Windows 额外运行 Windows 目标框架
       shell: bash
       run: |
-        dotnet run -c Release --project AotSmoke/AotSmoke.csproj
+        dotnet run -c Release -f net10.0 --project AotSmoke/AotSmoke.csproj
         if [ "${{ runner.os }}" = "Windows" ]; then
           dotnet run -c Release -f net10.0-windows10.0.19041.0 --project AotSmoke/AotSmoke.csproj
         fi
@@ -74,7 +74,7 @@ jobs:
       shell: bash
       run: |
         set -o pipefail
-        dotnet publish AotSmoke/AotSmoke.csproj -c Release -r ${{ matrix.rid }} -o AotSmoke/bin/aot-out 2>&1 | tee publish.log
+        dotnet publish AotSmoke/AotSmoke.csproj -c Release -f net10.0 -r ${{ matrix.rid }} -o AotSmoke/bin/aot-out 2>&1 | tee publish.log
         if grep -E "warning IL[0-9]+" publish.log; then
           echo "::error::ILC 发布存在告警，必须清零"
           exit 1
