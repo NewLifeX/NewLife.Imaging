@@ -128,6 +128,7 @@ canvas.FillRect(16, 16, 220, 96, new NewLife.Imaging.Rendering.RenderPaint { Col
 | 混合模式 | Porter-Duff 13 种、可分离 11 种、不可分离 4 种，遵循 W3C 合成规范 |
 | 图片绘制 | 仿射矩阵或目标矩形绘制，最近邻/双线性采样 |
 | 文本 | `RenderFont`/`RenderFontCollection` 按码点回退、步进宽度与 kern 字距、换行对齐排版、填充或描边文字 |
+| 字体 | `FontProvider` 扫描字体目录，按书写系统与字形覆盖度挑选字体并返回 `RenderFont` |
 | 动画 | `GifRenderWriter` 复用纯托管 GIF 编码器逐帧写出动画 |
 
 </details>

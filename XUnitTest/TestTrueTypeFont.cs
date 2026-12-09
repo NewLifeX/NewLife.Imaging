@@ -11,7 +11,14 @@ internal static class TestTrueTypeFont
     public const Int16 Ascender = 800;
     public const Int16 Descender = -200;
 
-    public static Byte[] Build()
+    /// <summary>构造测试字体字节（族名 TestFont）</summary>
+    /// <returns>TrueType 字体文件内容</returns>
+    public static Byte[] Build() => Build("TestFont");
+
+    /// <summary>构造指定族名的测试字体字节</summary>
+    /// <param name="familyName">写入 name 表的族名</param>
+    /// <returns>TrueType 字体文件内容</returns>
+    public static Byte[] Build(String familyName)
     {
         var tables = new List<(String Tag, Byte[] Data)>
         {
@@ -24,7 +31,7 @@ internal static class TestTrueTypeFont
             ("glyf", BuildGlyf()),
             ("kern", BuildKern()),
             ("post", BuildPost()),
-            ("name", BuildName()),
+            ("name", BuildName(familyName)),
             ("OS/2", BuildOS2()),
         };
 
@@ -322,10 +329,9 @@ internal static class TestTrueTypeFont
         return data;
     }
 
-    private static Byte[] BuildName()
+    private static Byte[] BuildName(String family)
     {
-        // name 表格式 0：一个 Windows Unicode 家族名记录 "TestFont"
-        const String family = "TestFont";
+        // name 表格式 0：一个 Windows Unicode 家族名记录
         var data = new Byte[18 + family.Length * 2];
         var writer = new BigEndianWriter(data);
         writer.WriteUInt16(0, 0);

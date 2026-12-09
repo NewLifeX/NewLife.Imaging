@@ -219,6 +219,24 @@ Check("Fonts", () =>
     }
 });
 
+// 字体提供器在 AOT 下必须可加载：目录扫描、族名匹配与位图字形绘制都不能依赖反射
+Check("FontProvider", () =>
+{
+    var provider = new FontProvider([Path.GetTempPath()], false);
+    if (provider.HasFonts) throw new InvalidOperationException("unexpected fonts in temp");
+
+    if (provider.FindFont("Arial") != null && !provider.IncludeSystemFonts)
+        throw new InvalidOperationException("system fonts leaked");
+
+    // 系统字体目录可用时，按字形覆盖度挑选并绘制；不可用时返回 null，同样必须可执行
+    var system = FontProvider.CreateDefault();
+    var font = system.GetFont(null, 18, "Hello");
+    if (font == null) return;
+
+    if (font.GetGlyphIndex('H') <= 0) throw new InvalidOperationException("glyph index");
+    if (font.GetAdvance(font.GetGlyphIndex('H')) <= 0) throw new InvalidOperationException("advance");
+});
+
 Check("LibHeif", () =>
 {
     // 未安装 libheif 时返回 false，安装后返回 true；两种结果都必须可执行

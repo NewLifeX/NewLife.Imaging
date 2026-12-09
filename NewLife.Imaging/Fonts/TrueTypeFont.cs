@@ -186,6 +186,11 @@ public sealed class TrueTypeFont
 
         var count = ReadUInt16(table.Offset + 2);
         var stringOffset = ReadUInt16(table.Offset + 4);
+
+        // 族名优先取 Typographic Family（name ID 16），其默认字体不带 Bold/Italic 后缀；
+        // 没有时再退回 Font Family（name ID 1）
+        var family1 = String.Empty;
+        var family16 = String.Empty;
         for (var i = 0; i < count; i++)
         {
             var p = table.Offset + 6 + i * 12;
@@ -193,18 +198,25 @@ public sealed class TrueTypeFont
 
             var platformId = ReadUInt16(p);
             var nameId = ReadUInt16(p + 6);
+            if (nameId != 1 && nameId != 16) continue;
+
             var length = ReadUInt16(p + 8);
             var offset = ReadUInt16(p + 10);
-            if (nameId != 4) continue;
-
             var start = table.Offset + stringOffset + offset;
             if (start + length > _data.Length) continue;
 
-            FamilyName = platformId is 0 or 3
+            var name = platformId is 0 or 3
                 ? System.Text.Encoding.BigEndianUnicode.GetString(_data, start, length)
                 : System.Text.Encoding.ASCII.GetString(_data, start, length);
-            break;
+
+            if (nameId == 1)
+            {
+                if (family1.Length == 0) family1 = name;
+            }
+            else if (family16.Length == 0) family16 = name;
         }
+
+        FamilyName = family16.Length > 0 ? family16 : family1;
     }
 
     private void ParseCmap()

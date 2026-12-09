@@ -128,6 +128,7 @@ A stateful CPU raster canvas on top of the pixel model: paints, transform and cl
 | Blend modes | 13 Porter-Duff, 11 separable and 4 non-separable modes following W3C compositing |
 | Images | Affine or destination-rect draws with nearest/bilinear sampling |
 | Text | `RenderFont`/`RenderFontCollection` codepoint fallback, advance + kern metrics, wrap/alignment layout, fill or stroke text |
+| Fonts | `FontProvider` scans font directories, picks a face by script and glyph coverage, and returns `RenderFont` instances |
 | Animation | `GifRenderWriter` reuses the managed GIF encoder for frame-by-frame animations |
 
 </details>
