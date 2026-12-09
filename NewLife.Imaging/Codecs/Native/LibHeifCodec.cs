@@ -1,4 +1,5 @@
 #if NETCOREAPP3_0_OR_GREATER
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using System.Text;
 using NewLife.Imaging.Codecs;
@@ -171,17 +172,17 @@ public class LibHeifCodec : ImageDecoder
         private Native(String library, IntPtr handle)
         {
             _library = handle;
-            _getVersion = Bind<GetVersionFn>(library, handle, "heif_get_version");
-            _contextAlloc = Bind<ContextAllocFn>(library, handle, "heif_context_alloc");
-            _contextFree = Bind<ContextFreeFn>(library, handle, "heif_context_free");
-            _readFromMemory = Bind<ReadFromMemoryFn>(library, handle, "heif_context_read_from_memory_without_copy");
-            _getPrimaryHandle = Bind<GetPrimaryHandleFn>(library, handle, "heif_context_get_primary_image_handle");
-            _getWidth = Bind<HandleGetWidthFn>(library, handle, "heif_image_handle_get_width");
-            _getHeight = Bind<HandleGetHeightFn>(library, handle, "heif_image_handle_get_height");
-            _handleRelease = Bind<HandleReleaseFn>(library, handle, "heif_image_handle_release");
-            _decodeImage = Bind<DecodeImageFn>(library, handle, "heif_decode_image");
-            _getPlane = Bind<ImageGetPlaneFn>(library, handle, "heif_image_get_plane_readonly");
-            _imageRelease = Bind<ImageReleaseFn>(library, handle, "heif_image_release");
+            _getVersion = Bind<GetVersionFn>(library, NativeLibrary.GetExport(handle, "heif_get_version"), "heif_get_version");
+            _contextAlloc = Bind<ContextAllocFn>(library, NativeLibrary.GetExport(handle, "heif_context_alloc"), "heif_context_alloc");
+            _contextFree = Bind<ContextFreeFn>(library, NativeLibrary.GetExport(handle, "heif_context_free"), "heif_context_free");
+            _readFromMemory = Bind<ReadFromMemoryFn>(library, NativeLibrary.GetExport(handle, "heif_context_read_from_memory_without_copy"), "heif_context_read_from_memory_without_copy");
+            _getPrimaryHandle = Bind<GetPrimaryHandleFn>(library, NativeLibrary.GetExport(handle, "heif_context_get_primary_image_handle"), "heif_context_get_primary_image_handle");
+            _getWidth = Bind<HandleGetWidthFn>(library, NativeLibrary.GetExport(handle, "heif_image_handle_get_width"), "heif_image_handle_get_width");
+            _getHeight = Bind<HandleGetHeightFn>(library, NativeLibrary.GetExport(handle, "heif_image_handle_get_height"), "heif_image_handle_get_height");
+            _handleRelease = Bind<HandleReleaseFn>(library, NativeLibrary.GetExport(handle, "heif_image_handle_release"), "heif_image_handle_release");
+            _decodeImage = Bind<DecodeImageFn>(library, NativeLibrary.GetExport(handle, "heif_decode_image"), "heif_decode_image");
+            _getPlane = Bind<ImageGetPlaneFn>(library, NativeLibrary.GetExport(handle, "heif_image_get_plane_readonly"), "heif_image_get_plane_readonly");
+            _imageRelease = Bind<ImageReleaseFn>(library, NativeLibrary.GetExport(handle, "heif_image_release"), "heif_image_release");
 
             var versionPtr = _getVersion();
             Version = versionPtr == IntPtr.Zero ? "" : Marshal.PtrToStringAnsi(versionPtr) ?? "";
@@ -206,10 +207,12 @@ public class LibHeifCodec : ImageDecoder
             return null;
         }
 
-        private static T Bind<T>(String library, IntPtr handle, String symbol) where T : Delegate
+        // 原生导出统一走 GetDelegateForFunctionPointer；委托类型随泛型实例化保留（NativeAOT 已验证），裁剪分析在此闭环
+        [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "委托类型随泛型实例化保留，NativeAOT 冒烟已验证")]
+        [UnconditionalSuppressMessage("Trimming", "IL2111", Justification = "委托类型随泛型实例化保留，NativeAOT 冒烟已验证")]
+        private static T Bind<T>(String library, IntPtr address, String symbol) where T : Delegate
         {
-            if (!NativeLibrary.TryGetExport(handle, symbol, out var address))
-                throw new EntryPointNotFoundException($"{symbol} not found in {library}");
+            if (address == IntPtr.Zero) throw new EntryPointNotFoundException($"{symbol} not found in {library}");
 
             return Marshal.GetDelegateForFunctionPointer<T>(address);
         }

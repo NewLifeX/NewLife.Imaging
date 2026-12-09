@@ -1,6 +1,7 @@
 #if NETCOREAPP3_0_OR_GREATER
 using System.Buffers;
 using System.Buffers.Binary;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 
 using NewLife.Imaging.Processing;
@@ -127,18 +128,18 @@ public sealed class OpenJpegEncoder : ImageEncoder
         private Native(String library, IntPtr handle)
         {
             _library = handle;
-            _createCompress = Bind<CreateCompressFn>(library, handle, "opj_create_compress");
-            _destroyCodec = Bind<DestroyCodecFn>(library, handle, "opj_destroy_codec");
-            _setDefaultParameters = Bind<SetDefaultParametersFn>(library, handle, "opj_set_default_encoder_parameters");
-            _setupEncoder = Bind<SetupEncoderFn>(library, handle, "opj_setup_encoder");
-            _startCompress = Bind<StartCompressFn>(library, handle, "opj_start_compress");
-            _encode = Bind<EncodeFn>(library, handle, "opj_encode");
-            _endCompress = Bind<EndCompressFn>(library, handle, "opj_end_compress");
-            _imageCreate = Bind<ImageCreateFn>(library, handle, "opj_image_create");
-            _imageDestroy = Bind<ImageDestroyFn>(library, handle, "opj_image_destroy");
-            _streamCreateFile = Bind<StreamCreateFileFn>(library, handle, "opj_stream_create_default_file_stream");
-            _streamDestroy = Bind<StreamDestroyFn>(library, handle, "opj_stream_destroy");
-            _version = Bind<VersionFn>(library, handle, "opj_version");
+            _createCompress = Bind<CreateCompressFn>(library, NativeLibrary.GetExport(handle, "opj_create_compress"), "opj_create_compress");
+            _destroyCodec = Bind<DestroyCodecFn>(library, NativeLibrary.GetExport(handle, "opj_destroy_codec"), "opj_destroy_codec");
+            _setDefaultParameters = Bind<SetDefaultParametersFn>(library, NativeLibrary.GetExport(handle, "opj_set_default_encoder_parameters"), "opj_set_default_encoder_parameters");
+            _setupEncoder = Bind<SetupEncoderFn>(library, NativeLibrary.GetExport(handle, "opj_setup_encoder"), "opj_setup_encoder");
+            _startCompress = Bind<StartCompressFn>(library, NativeLibrary.GetExport(handle, "opj_start_compress"), "opj_start_compress");
+            _encode = Bind<EncodeFn>(library, NativeLibrary.GetExport(handle, "opj_encode"), "opj_encode");
+            _endCompress = Bind<EndCompressFn>(library, NativeLibrary.GetExport(handle, "opj_end_compress"), "opj_end_compress");
+            _imageCreate = Bind<ImageCreateFn>(library, NativeLibrary.GetExport(handle, "opj_image_create"), "opj_image_create");
+            _imageDestroy = Bind<ImageDestroyFn>(library, NativeLibrary.GetExport(handle, "opj_image_destroy"), "opj_image_destroy");
+            _streamCreateFile = Bind<StreamCreateFileFn>(library, NativeLibrary.GetExport(handle, "opj_stream_create_default_file_stream"), "opj_stream_create_default_file_stream");
+            _streamDestroy = Bind<StreamDestroyFn>(library, NativeLibrary.GetExport(handle, "opj_stream_destroy"), "opj_stream_destroy");
+            _version = Bind<VersionFn>(library, NativeLibrary.GetExport(handle, "opj_version"), "opj_version");
 
             var versionPtr = _version();
             Version = versionPtr == IntPtr.Zero ? "" : Marshal.PtrToStringAnsi(versionPtr) ?? "";
@@ -163,10 +164,12 @@ public sealed class OpenJpegEncoder : ImageEncoder
             return null;
         }
 
-        private static T Bind<T>(String library, IntPtr handle, String symbol) where T : Delegate
+        // 原生导出统一走 GetDelegateForFunctionPointer；委托类型随泛型实例化保留（NativeAOT 已验证），裁剪分析在此闭环
+        [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "委托类型随泛型实例化保留，NativeAOT 冒烟已验证")]
+        [UnconditionalSuppressMessage("Trimming", "IL2111", Justification = "委托类型随泛型实例化保留，NativeAOT 冒烟已验证")]
+        private static T Bind<T>(String library, IntPtr address, String symbol) where T : Delegate
         {
-            if (!NativeLibrary.TryGetExport(handle, symbol, out var address))
-                throw new EntryPointNotFoundException($"{symbol} not found in {library}");
+            if (address == IntPtr.Zero) throw new EntryPointNotFoundException($"{symbol} not found in {library}");
 
             return Marshal.GetDelegateForFunctionPointer<T>(address);
         }

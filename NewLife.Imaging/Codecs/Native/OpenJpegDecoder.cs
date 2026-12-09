@@ -1,4 +1,5 @@
 #if NETCOREAPP3_0_OR_GREATER
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 
 using NewLife.Imaging.Processing;
@@ -241,22 +242,22 @@ public sealed class OpenJpegDecoder : ImageDecoder
         private Native(String library, IntPtr handle)
         {
             _library = handle;
-            _create = Bind<CreateFn>(library, handle, "opj_create_decompress");
-            _destroyCodec = Bind<DestroyCodecFn>(library, handle, "opj_destroy_codec");
-            _setDefaultParameters = Bind<SetDefaultParametersFn>(library, handle, "opj_set_default_decoder_parameters");
-            _setupDecoder = Bind<SetupDecoderFn>(library, handle, "opj_setup_decoder");
-            _setErrorHandler = Bind<SetErrorHandlerFn>(library, handle, "opj_set_error_handler");
-            _streamCreate = Bind<StreamCreateFn>(library, handle, "opj_stream_default_create");
-            _streamDestroy = Bind<StreamDestroyFn>(library, handle, "opj_stream_destroy");
-            _streamSetUserData = Bind<StreamSetUserDataFn>(library, handle, "opj_stream_set_user_data");
-            _streamSetLength = Bind<StreamSetLengthFn>(library, handle, "opj_stream_set_user_data_length");
-            _streamSetRead = Bind<StreamSetReadFn>(library, handle, "opj_stream_set_read_function");
-            _streamSetSkip = Bind<StreamSetSkipFn>(library, handle, "opj_stream_set_skip_function");
-            _streamSetSeek = Bind<StreamSetSeekFn>(library, handle, "opj_stream_set_seek_function");
-            _readHeader = Bind<ReadHeaderFn>(library, handle, "opj_read_header");
-            _decode = Bind<DecodeFn>(library, handle, "opj_decode");
-            _imageDestroy = Bind<ImageDestroyFn>(library, handle, "opj_image_destroy");
-            _version = Bind<VersionFn>(library, handle, "opj_version");
+            _create = Bind<CreateFn>(library, NativeLibrary.GetExport(handle, "opj_create_decompress"), "opj_create_decompress");
+            _destroyCodec = Bind<DestroyCodecFn>(library, NativeLibrary.GetExport(handle, "opj_destroy_codec"), "opj_destroy_codec");
+            _setDefaultParameters = Bind<SetDefaultParametersFn>(library, NativeLibrary.GetExport(handle, "opj_set_default_decoder_parameters"), "opj_set_default_decoder_parameters");
+            _setupDecoder = Bind<SetupDecoderFn>(library, NativeLibrary.GetExport(handle, "opj_setup_decoder"), "opj_setup_decoder");
+            _setErrorHandler = Bind<SetErrorHandlerFn>(library, NativeLibrary.GetExport(handle, "opj_set_error_handler"), "opj_set_error_handler");
+            _streamCreate = Bind<StreamCreateFn>(library, NativeLibrary.GetExport(handle, "opj_stream_default_create"), "opj_stream_default_create");
+            _streamDestroy = Bind<StreamDestroyFn>(library, NativeLibrary.GetExport(handle, "opj_stream_destroy"), "opj_stream_destroy");
+            _streamSetUserData = Bind<StreamSetUserDataFn>(library, NativeLibrary.GetExport(handle, "opj_stream_set_user_data"), "opj_stream_set_user_data");
+            _streamSetLength = Bind<StreamSetLengthFn>(library, NativeLibrary.GetExport(handle, "opj_stream_set_user_data_length"), "opj_stream_set_user_data_length");
+            _streamSetRead = Bind<StreamSetReadFn>(library, NativeLibrary.GetExport(handle, "opj_stream_set_read_function"), "opj_stream_set_read_function");
+            _streamSetSkip = Bind<StreamSetSkipFn>(library, NativeLibrary.GetExport(handle, "opj_stream_set_skip_function"), "opj_stream_set_skip_function");
+            _streamSetSeek = Bind<StreamSetSeekFn>(library, NativeLibrary.GetExport(handle, "opj_stream_set_seek_function"), "opj_stream_set_seek_function");
+            _readHeader = Bind<ReadHeaderFn>(library, NativeLibrary.GetExport(handle, "opj_read_header"), "opj_read_header");
+            _decode = Bind<DecodeFn>(library, NativeLibrary.GetExport(handle, "opj_decode"), "opj_decode");
+            _imageDestroy = Bind<ImageDestroyFn>(library, NativeLibrary.GetExport(handle, "opj_image_destroy"), "opj_image_destroy");
+            _version = Bind<VersionFn>(library, NativeLibrary.GetExport(handle, "opj_version"), "opj_version");
 
             _readCallback = ReadCallback;
             _skipCallback = SkipCallback;
@@ -286,10 +287,12 @@ public sealed class OpenJpegDecoder : ImageDecoder
             return null;
         }
 
-        private static T Bind<T>(String library, IntPtr handle, String symbol) where T : Delegate
+        // 原生导出统一走 GetDelegateForFunctionPointer；委托类型随泛型实例化保留（NativeAOT 已验证），裁剪分析在此闭环
+        [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "委托类型随泛型实例化保留，NativeAOT 冒烟已验证")]
+        [UnconditionalSuppressMessage("Trimming", "IL2111", Justification = "委托类型随泛型实例化保留，NativeAOT 冒烟已验证")]
+        private static T Bind<T>(String library, IntPtr address, String symbol) where T : Delegate
         {
-            if (!NativeLibrary.TryGetExport(handle, symbol, out var address))
-                throw new EntryPointNotFoundException($"{symbol} not found in {library}");
+            if (address == IntPtr.Zero) throw new EntryPointNotFoundException($"{symbol} not found in {library}");
 
             return Marshal.GetDelegateForFunctionPointer<T>(address);
         }

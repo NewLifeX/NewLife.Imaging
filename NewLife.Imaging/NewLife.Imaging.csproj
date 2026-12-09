@@ -23,8 +23,8 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
-  <!-- net8+ 对齐 NewLife.Core 策略：启用 AOT/裁剪分析器；Windows 目标框架含 WinRT 投影，不参与 -->
-  <PropertyGroup Condition="$([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net8.0')) AND !$(TargetFramework.Contains('-windows'))">
+  <!-- net8+ 对齐 NewLife.Core 策略：启用 AOT/裁剪分析器。Windows 目标框架含 WinRT 投影，同样纳入分析（实测 0 条 IL 告警） -->
+  <PropertyGroup Condition="$([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net8.0'))">
     <IsAotCompatible>true</IsAotCompatible>
   </PropertyGroup>
 

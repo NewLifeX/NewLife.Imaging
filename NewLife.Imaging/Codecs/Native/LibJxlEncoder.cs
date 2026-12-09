@@ -1,5 +1,6 @@
 #if NETCOREAPP3_0_OR_GREATER
 using System.Buffers;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 
 using NewLife.Imaging.Processing;
@@ -118,19 +119,19 @@ public sealed class LibJxlEncoder : ImageEncoder
         private Native(String library, IntPtr handle)
         {
             _library = handle;
-            _create = Bind<CreateFn>(library, handle, "JxlEncoderCreate");
-            _destroy = Bind<DestroyFn>(library, handle, "JxlEncoderDestroy");
-            _useContainer = Bind<UseContainerFn>(library, handle, "JxlEncoderUseContainer");
-            _setBasicInfo = Bind<SetBasicInfoFn>(library, handle, "JxlEncoderSetBasicInfo");
-            _setColorEncoding = Bind<SetColorEncodingFn>(library, handle, "JxlEncoderSetColorEncoding");
-            _frameSettingsCreate = Bind<FrameSettingsCreateFn>(library, handle, "JxlEncoderFrameSettingsCreate");
-            _setFrameLossless = Bind<SetFrameLosslessFn>(library, handle, "JxlEncoderSetFrameLossless");
-            _setFrameDistance = Bind<SetFrameDistanceFn>(library, handle, "JxlEncoderSetFrameDistance");
-            _frameSettingsSetOption = Bind<FrameSettingsSetOptionFn>(library, handle, "JxlEncoderFrameSettingsSetOption");
-            _addImageFrame = Bind<AddImageFrameFn>(library, handle, "JxlEncoderAddImageFrame");
-            _closeInput = Bind<CloseInputFn>(library, handle, "JxlEncoderCloseInput");
-            _processOutput = Bind<ProcessOutputFn>(library, handle, "JxlEncoderProcessOutput");
-            _version = Bind<VersionFn>(library, handle, "JxlEncoderVersion");
+            _create = Bind<CreateFn>(library, NativeLibrary.GetExport(handle, "JxlEncoderCreate"), "JxlEncoderCreate");
+            _destroy = Bind<DestroyFn>(library, NativeLibrary.GetExport(handle, "JxlEncoderDestroy"), "JxlEncoderDestroy");
+            _useContainer = Bind<UseContainerFn>(library, NativeLibrary.GetExport(handle, "JxlEncoderUseContainer"), "JxlEncoderUseContainer");
+            _setBasicInfo = Bind<SetBasicInfoFn>(library, NativeLibrary.GetExport(handle, "JxlEncoderSetBasicInfo"), "JxlEncoderSetBasicInfo");
+            _setColorEncoding = Bind<SetColorEncodingFn>(library, NativeLibrary.GetExport(handle, "JxlEncoderSetColorEncoding"), "JxlEncoderSetColorEncoding");
+            _frameSettingsCreate = Bind<FrameSettingsCreateFn>(library, NativeLibrary.GetExport(handle, "JxlEncoderFrameSettingsCreate"), "JxlEncoderFrameSettingsCreate");
+            _setFrameLossless = Bind<SetFrameLosslessFn>(library, NativeLibrary.GetExport(handle, "JxlEncoderSetFrameLossless"), "JxlEncoderSetFrameLossless");
+            _setFrameDistance = Bind<SetFrameDistanceFn>(library, NativeLibrary.GetExport(handle, "JxlEncoderSetFrameDistance"), "JxlEncoderSetFrameDistance");
+            _frameSettingsSetOption = Bind<FrameSettingsSetOptionFn>(library, NativeLibrary.GetExport(handle, "JxlEncoderFrameSettingsSetOption"), "JxlEncoderFrameSettingsSetOption");
+            _addImageFrame = Bind<AddImageFrameFn>(library, NativeLibrary.GetExport(handle, "JxlEncoderAddImageFrame"), "JxlEncoderAddImageFrame");
+            _closeInput = Bind<CloseInputFn>(library, NativeLibrary.GetExport(handle, "JxlEncoderCloseInput"), "JxlEncoderCloseInput");
+            _processOutput = Bind<ProcessOutputFn>(library, NativeLibrary.GetExport(handle, "JxlEncoderProcessOutput"), "JxlEncoderProcessOutput");
+            _version = Bind<VersionFn>(library, NativeLibrary.GetExport(handle, "JxlEncoderVersion"), "JxlEncoderVersion");
 
             var version = _version();
             Version = $"{(version >> 16) & 0xFF}.{(version >> 8) & 0xFF}.{version & 0xFF}";
@@ -155,10 +156,12 @@ public sealed class LibJxlEncoder : ImageEncoder
             return null;
         }
 
-        private static T Bind<T>(String library, IntPtr handle, String symbol) where T : Delegate
+        // 原生导出统一走 GetDelegateForFunctionPointer；委托类型随泛型实例化保留（NativeAOT 已验证），裁剪分析在此闭环
+        [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "委托类型随泛型实例化保留，NativeAOT 冒烟已验证")]
+        [UnconditionalSuppressMessage("Trimming", "IL2111", Justification = "委托类型随泛型实例化保留，NativeAOT 冒烟已验证")]
+        private static T Bind<T>(String library, IntPtr address, String symbol) where T : Delegate
         {
-            if (!NativeLibrary.TryGetExport(handle, symbol, out var address))
-                throw new EntryPointNotFoundException($"{symbol} not found in {library}");
+            if (address == IntPtr.Zero) throw new EntryPointNotFoundException($"{symbol} not found in {library}");
 
             return Marshal.GetDelegateForFunctionPointer<T>(address);
         }

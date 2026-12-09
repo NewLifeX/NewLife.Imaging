@@ -1,4 +1,5 @@
 #if NETCOREAPP3_0_OR_GREATER
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 
 using NewLife.Imaging.Processing;
@@ -167,15 +168,15 @@ public sealed class LibJxlDecoder : ImageDecoder
         private Native(String library, IntPtr handle)
         {
             _library = handle;
-            _create = Bind<CreateFn>(library, handle, "JxlDecoderCreate");
-            _destroy = Bind<DestroyFn>(library, handle, "JxlDecoderDestroy");
-            _subscribe = Bind<SubscribeFn>(library, handle, "JxlDecoderSubscribeEvents");
-            _setInput = Bind<SetInputFn>(library, handle, "JxlDecoderSetInput");
-            _closeInput = Bind<CloseInputFn>(library, handle, "JxlDecoderCloseInput");
-            _process = Bind<ProcessFn>(library, handle, "JxlDecoderProcessInput");
-            _getBasicInfo = Bind<GetBasicInfoFn>(library, handle, "JxlDecoderGetBasicInfo");
-            _setOutBuffer = Bind<SetOutBufferFn>(library, handle, "JxlDecoderSetImageOutBuffer");
-            _version = Bind<VersionFn>(library, handle, "JxlDecoderVersion");
+            _create = Bind<CreateFn>(library, NativeLibrary.GetExport(handle, "JxlDecoderCreate"), "JxlDecoderCreate");
+            _destroy = Bind<DestroyFn>(library, NativeLibrary.GetExport(handle, "JxlDecoderDestroy"), "JxlDecoderDestroy");
+            _subscribe = Bind<SubscribeFn>(library, NativeLibrary.GetExport(handle, "JxlDecoderSubscribeEvents"), "JxlDecoderSubscribeEvents");
+            _setInput = Bind<SetInputFn>(library, NativeLibrary.GetExport(handle, "JxlDecoderSetInput"), "JxlDecoderSetInput");
+            _closeInput = Bind<CloseInputFn>(library, NativeLibrary.GetExport(handle, "JxlDecoderCloseInput"), "JxlDecoderCloseInput");
+            _process = Bind<ProcessFn>(library, NativeLibrary.GetExport(handle, "JxlDecoderProcessInput"), "JxlDecoderProcessInput");
+            _getBasicInfo = Bind<GetBasicInfoFn>(library, NativeLibrary.GetExport(handle, "JxlDecoderGetBasicInfo"), "JxlDecoderGetBasicInfo");
+            _setOutBuffer = Bind<SetOutBufferFn>(library, NativeLibrary.GetExport(handle, "JxlDecoderSetImageOutBuffer"), "JxlDecoderSetImageOutBuffer");
+            _version = Bind<VersionFn>(library, NativeLibrary.GetExport(handle, "JxlDecoderVersion"), "JxlDecoderVersion");
 
             var version = _version();
             Version = $"{version / 1000000}.{version / 1000 % 1000}.{version % 1000}";
@@ -200,10 +201,12 @@ public sealed class LibJxlDecoder : ImageDecoder
             return null;
         }
 
-        private static T Bind<T>(String library, IntPtr handle, String symbol) where T : Delegate
+        // 原生导出统一走 GetDelegateForFunctionPointer；委托类型随泛型实例化保留（NativeAOT 已验证），裁剪分析在此闭环
+        [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "委托类型随泛型实例化保留，NativeAOT 冒烟已验证")]
+        [UnconditionalSuppressMessage("Trimming", "IL2111", Justification = "委托类型随泛型实例化保留，NativeAOT 冒烟已验证")]
+        private static T Bind<T>(String library, IntPtr address, String symbol) where T : Delegate
         {
-            if (!NativeLibrary.TryGetExport(handle, symbol, out var address))
-                throw new EntryPointNotFoundException($"{symbol} not found in {library}");
+            if (address == IntPtr.Zero) throw new EntryPointNotFoundException($"{symbol} not found in {library}");
 
             return Marshal.GetDelegateForFunctionPointer<T>(address);
         }

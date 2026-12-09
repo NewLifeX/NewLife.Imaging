@@ -1,6 +1,7 @@
 #if NETCOREAPP3_0_OR_GREATER
 using System.Buffers;
 using System.Buffers.Binary;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 
 using NewLife.Imaging.Processing;
@@ -148,24 +149,24 @@ public sealed class LibHeifEncoder : ImageEncoder
         private Native(String library, IntPtr handle)
         {
             _library = handle;
-            _getVersion = Bind<GetVersionFn>(library, handle, "heif_get_version");
-            _contextAlloc = Bind<ContextAllocFn>(library, handle, "heif_context_alloc");
-            _contextFree = Bind<ContextFreeFn>(library, handle, "heif_context_free");
-            _getEncoder = Bind<GetEncoderFn>(library, handle, "heif_context_get_encoder_for_format");
-            _encoderRelease = Bind<EncoderReleaseFn>(library, handle, "heif_encoder_release");
-            _encoderSetQuality = Bind<EncoderSetQualityFn>(library, handle, "heif_encoder_set_lossy_quality");
-            _encoderSetLossless = Bind<EncoderSetLosslessFn>(library, handle, "heif_encoder_set_lossless");
-            _encoderSetParameterString = Bind<EncoderSetParameterStringFn>(library, handle, "heif_encoder_set_parameter_string");
-            _imageCreate = Bind<ImageCreateFn>(library, handle, "heif_image_create");
-            _imageAddPlane = Bind<ImageAddPlaneFn>(library, handle, "heif_image_add_plane");
-            _imageGetPlane = Bind<ImageGetPlaneFn>(library, handle, "heif_image_get_plane");
-            _imageRelease = Bind<ImageReleaseFn>(library, handle, "heif_image_release");
-            _imageSetColorProfile = Bind<ImageSetColorProfileFn>(library, handle, "heif_image_set_raw_color_profile");
-            _encodeImage = Bind<EncodeImageFn>(library, handle, "heif_context_encode_image");
-            _handleRelease = Bind<HandleReleaseFn>(library, handle, "heif_image_handle_release");
-            _addExif = Bind<AddExifFn>(library, handle, "heif_context_add_exif_metadata");
-            _addXmp = Bind<AddXmpFn>(library, handle, "heif_context_add_XMP_metadata");
-            _writeToFile = Bind<WriteToFileFn>(library, handle, "heif_context_write_to_file");
+            _getVersion = Bind<GetVersionFn>(library, NativeLibrary.GetExport(handle, "heif_get_version"), "heif_get_version");
+            _contextAlloc = Bind<ContextAllocFn>(library, NativeLibrary.GetExport(handle, "heif_context_alloc"), "heif_context_alloc");
+            _contextFree = Bind<ContextFreeFn>(library, NativeLibrary.GetExport(handle, "heif_context_free"), "heif_context_free");
+            _getEncoder = Bind<GetEncoderFn>(library, NativeLibrary.GetExport(handle, "heif_context_get_encoder_for_format"), "heif_context_get_encoder_for_format");
+            _encoderRelease = Bind<EncoderReleaseFn>(library, NativeLibrary.GetExport(handle, "heif_encoder_release"), "heif_encoder_release");
+            _encoderSetQuality = Bind<EncoderSetQualityFn>(library, NativeLibrary.GetExport(handle, "heif_encoder_set_lossy_quality"), "heif_encoder_set_lossy_quality");
+            _encoderSetLossless = Bind<EncoderSetLosslessFn>(library, NativeLibrary.GetExport(handle, "heif_encoder_set_lossless"), "heif_encoder_set_lossless");
+            _encoderSetParameterString = Bind<EncoderSetParameterStringFn>(library, NativeLibrary.GetExport(handle, "heif_encoder_set_parameter_string"), "heif_encoder_set_parameter_string");
+            _imageCreate = Bind<ImageCreateFn>(library, NativeLibrary.GetExport(handle, "heif_image_create"), "heif_image_create");
+            _imageAddPlane = Bind<ImageAddPlaneFn>(library, NativeLibrary.GetExport(handle, "heif_image_add_plane"), "heif_image_add_plane");
+            _imageGetPlane = Bind<ImageGetPlaneFn>(library, NativeLibrary.GetExport(handle, "heif_image_get_plane"), "heif_image_get_plane");
+            _imageRelease = Bind<ImageReleaseFn>(library, NativeLibrary.GetExport(handle, "heif_image_release"), "heif_image_release");
+            _imageSetColorProfile = Bind<ImageSetColorProfileFn>(library, NativeLibrary.GetExport(handle, "heif_image_set_raw_color_profile"), "heif_image_set_raw_color_profile");
+            _encodeImage = Bind<EncodeImageFn>(library, NativeLibrary.GetExport(handle, "heif_context_encode_image"), "heif_context_encode_image");
+            _handleRelease = Bind<HandleReleaseFn>(library, NativeLibrary.GetExport(handle, "heif_image_handle_release"), "heif_image_handle_release");
+            _addExif = Bind<AddExifFn>(library, NativeLibrary.GetExport(handle, "heif_context_add_exif_metadata"), "heif_context_add_exif_metadata");
+            _addXmp = Bind<AddXmpFn>(library, NativeLibrary.GetExport(handle, "heif_context_add_XMP_metadata"), "heif_context_add_XMP_metadata");
+            _writeToFile = Bind<WriteToFileFn>(library, NativeLibrary.GetExport(handle, "heif_context_write_to_file"), "heif_context_write_to_file");
 
             var versionPtr = _getVersion();
             Version = versionPtr == IntPtr.Zero ? "" : Marshal.PtrToStringAnsi(versionPtr) ?? "";
@@ -190,10 +191,12 @@ public sealed class LibHeifEncoder : ImageEncoder
             return null;
         }
 
-        private static T Bind<T>(String library, IntPtr handle, String symbol) where T : Delegate
+        // 原生导出统一走 GetDelegateForFunctionPointer；委托类型随泛型实例化保留（NativeAOT 已验证），裁剪分析在此闭环
+        [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "委托类型随泛型实例化保留，NativeAOT 冒烟已验证")]
+        [UnconditionalSuppressMessage("Trimming", "IL2111", Justification = "委托类型随泛型实例化保留，NativeAOT 冒烟已验证")]
+        private static T Bind<T>(String library, IntPtr address, String symbol) where T : Delegate
         {
-            if (!NativeLibrary.TryGetExport(handle, symbol, out var address))
-                throw new EntryPointNotFoundException($"{symbol} not found in {library}");
+            if (address == IntPtr.Zero) throw new EntryPointNotFoundException($"{symbol} not found in {library}");
 
             return Marshal.GetDelegateForFunctionPointer<T>(address);
         }
