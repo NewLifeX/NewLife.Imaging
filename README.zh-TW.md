@@ -52,7 +52,7 @@ canvas.FillRect(16, 16, 220, 96, new NewLife.Imaging.Rendering.RenderPaint { Col
 
 ## 功能特色
 
-已實作像素模型、編解碼契約、像素處理、繪製基本元件與純受控編解碼器。JPEG、PNG、GIF、BMP、ICO、QOI、PNM、TIFF 與 WebP 在主套件內完成編碼與解碼；JPEG 支援 CMYK，TIFF 支援 Deflate/LZW/PackBits、8/16/32 位元與多頁，WebP 支援 VP8L/VP8 與動畫。GIF、ICO、TIFF、WebP 與 APNG 支援多影格讀寫。中繼資料涵蓋 EXIF/XMP/IPTC/ICC 原始區塊、常用標籤模型、方向、DPI、PNG 文字區塊與 JPEG 註解。OpenCL 與 nvJPEG 選用加速會在執行時偵測，無法使用時回退受控路徑。TGA 與 Radiance HDR 編解碼、OpenEXR 解碼與 PSD/PSB 扁平讀寫也在主套件內；HEIC 編碼為主套件內自研 HEVC 幀內編碼器，不依賴任何第三方編解碼套件；HEIC/AVIF、JPEG 2000 與 JPEG XL 解碼及 AVIF/JPEG XL 編碼走執行時偵測的系統程式庫（WIC/ImageIO/libheif/OpenJPEG/libjxl）。
+已實作像素模型、編解碼契約、像素處理、繪製基本元件、具狀態 2D 繪圖引擎與純受控編解碼器。JPEG、PNG、GIF、BMP、ICO、QOI、PNM 與 TIFF（baseline、Deflate/LZW/PackBits、8/16/32 位元浮點、CMYK）在主套件內完成編碼與解碼；JPEG 支援 CMYK，GIF、ICO、TIFF、WebP 與 APNG 支援多影格讀寫。中繼資料涵蓋 EXIF/XMP/IPTC/ICC 原始區塊、EXIF/IPTC/XMP 常用標籤模型、方向、DPI、PNG 文字區塊與 JPEG 註解。OpenCL 與 nvJPEG 選用加速會在執行時偵測，無法使用時回退受控路徑。TGA 與 Radiance HDR 編解碼、OpenEXR 解碼與 PSD/PSB 扁平讀寫也在主套件內。HEIC 編解碼為主套件內自研的純受控 HEVC 幀內編解碼器（Main/Main 10、4:2:0 與單色、grid、Alpha、去區塊濾波、SAO、WPP），不依賴任何第三方編解碼套件；JBIG2 解碼已併入主套件（獨立實作）；JPEG 2000 由主套件純受控編解碼（JP2/J2K、5/3 無損與 9/7 有損、8/16 位元）；JPEG XL 編碼與模組化無損解碼由主套件純受控實作（單影格、灰階/RGB/Alpha、8/16 位元、LZ77、加權預測器、調色盤、RCT、Squeeze、多組，已與 libjxl 逐像素對拍），VarDCT 與動畫回退系統 libjxl；AVIF 解碼為主套件純受控的 AV1 幀內靜態圖解碼，系統程式庫（WIC/ImageIO/libheif）兜底，AVIF 編碼走執行時偵測的系統 libheif，純受控 AVIF 編碼暫緩。PNG 另支援 `IImageStreamingEncoder` 的逐行真串流編碼。
 
 ## 效能
 
@@ -147,9 +147,12 @@ canvas.FillRect(16, 16, 220, 96, new NewLife.Imaging.Rendering.RenderPaint { Col
 | 能力 | 帶來的價值 |
 | --- | --- |
 | System.Drawing | 面向 Windows 舊程式的 `Bitmap` 與 `ImageFrame` 互轉 |
-| WinUI 3 | 經 `SoftwareBitmap` 的 UI 點陣圖互轉 |
+| WinUI 3 | 經 `SoftwareBitmap` 的 UI 點陣圖互轉；WPF 與 Avalonia 的橋接不在範圍內 |
+| HEIC、AVIF、JPEG 2000 | HEIC 編解碼為主套件內自研 HEVC 幀內編解碼器（8/10 位元、Alpha、grid、縮圖、ICC/EXIF/XMP、ISO 增益圖）；AVIF 解碼為主套件純受控的 AV1 幀內靜態圖解碼，系統 libheif 兜底；AVIF 編碼走系統 libheif；JPEG 2000 由主套件純受控編解碼（JP2/J2K、5/3 與 9/7、8/16 位元），並由系統 OpenJPEG 線兜底；JBIG2 解碼已併入主套件 |
+| AVIF、JPEG XL | AVIF 解碼為主套件純受控的 AV1 幀內靜態圖解碼，系統 libheif/WIC 兜底，編碼走系統 libheif；JPEG XL 編解碼預設走純受控（單影格模組化無損），VarDCT 與動畫回退系統 libjxl；動畫編碼未實作 |
 | SkiaSharp | 面向既有 Skia 技術棧的 `SKBitmap`、`SKImage` 互轉 |
-| 內建編解碼器 | JPEG、PNG、GIF、BMP、TIFF、WebP、ICO、QOI、PNM 均在主套件內，無第三方編解碼相依性 |
+| 原生編解碼 | `NewLife.Imaging.Native` 包裝系統 libjpeg-turbo/libpng/libwebp/libwebpdemux/libtiff，呼叫 `NativeCodecs.RegisterNative()` 註冊，含動畫 WebP 解碼；不隨套件附 RID 二進位，需系統安裝 |
+| 內建編解碼器 | JPEG、PNG、GIF、BMP、TIFF、WebP、PSD/PSB、TGA、HDR、EXR、ICO、QOI、PNM、HEIC、JPEG 2000 與 JPEG XL 編解碼，以及 AVIF 與 JBIG2 解碼均在主套件內，無原生編解碼相依性 |
 | VideoFrame | 視訊影格配接實作於 NewLife.Video 儲存庫 |
 | Office、Cube、Vision | 文件、管理後台與視覺管線共用的像素模型 |
 

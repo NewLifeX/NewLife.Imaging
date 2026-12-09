@@ -52,7 +52,7 @@ canvas.FillRect(16, 16, 220, 96, new NewLife.Imaging.Rendering.RenderPaint { Col
 
 ## 機能
 
-ピクセルモデル、コーデック契約、ピクセル処理、描画プリミティブ、純マネージド コーデックを提供します。JPEG、PNG、GIF、BMP、TIFF、WebP、ICO、QOI、PNM はメイン パッケージでエンコードとデコードを行います。JPEG は CMYK、TIFF は Deflate/LZW/PackBits・8/16/32 ビット・複数ページ、WebP は VP8L/VP8 とアニメーションに対応します。GIF、ICO、TIFF、WebP、APNG は複数フレームの読み書きに対応します。メタデータは EXIF/XMP/IPTC/ICC の生ブロック、共通タグモデル、向き、DPI、PNG テキスト チャンク、JPEG コメントを対象とします。OpenCL と nvJPEG のオプション加速は実行時に検出され、利用できない場合はマネージド経路に戻ります。TGA と Radiance HDR コーデック、OpenEXR デコード、PSD/PSB のフラット読み書きもメイン パッケージに含まれます。HEIC/AVIF、JPEG 2000、JPEG XL のデコードは実行時に検出したシステム ライブラリで行います。
+ピクセルモデル、コーデック契約、ピクセル処理、描画プリミティブ、ステートフルな 2D レンダリングエンジン、純マネージド コーデックを提供します。JPEG、PNG、GIF、BMP、ICO、QOI、PNM と TIFF（baseline、Deflate/LZW/PackBits、8/16/32 ビット浮動小数点、CMYK）はメイン パッケージでエンコードとデコードを行います。WebP は VP8L 可逆のエンコード/デコード、VP8 非可逆のキーフレーム エンコード/デコードとアルファ、VP8/VP8L アニメーションに対応し、JPEG は CMYK のエンコード/デコードに対応します。GIF、ICO、TIFF、WebP、APNG は複数フレームの読み書きに対応します。メタデータは EXIF/XMP/IPTC/ICC の生ブロック、EXIF/IPTC/XMP の共通タグモデル、向き、DPI、PNG テキスト チャンク、JPEG コメントを対象とします。OpenCL と nvJPEG のオプション加速は実行時に検出され、利用できない場合はマネージド経路に戻ります。TGA と Radiance HDR コーデック、OpenEXR デコード、PSD/PSB のフラット読み書きもメイン パッケージに含まれます。HEIC のエンコード/デコードは、サードパーティ コーデック パッケージを使わないリポジトリ内の純マネージド HEVC イントラ コーデック（Main/Main 10、4:2:0 とモノクロ、グリッド、アルファ、デブロッキング、SAO、WPP）です。JBIG2 デコードは独立実装としてメイン パッケージに組み込まれています。JPEG 2000 はメイン パッケージで純マネージドのエンコード/デコード（JP2/J2K、5/3 可逆と 9/7 非可逆、8/16 ビット）です。JPEG XL のエンコードとモジュラー可逆デコードはメイン パッケージの純マネージド実装（単一フレーム、グレースケール/RGB/アルファ、8/16 ビット、LZ77、重み付き予測、パレット、RCT、Squeeze、マルチグループ、libjxl とのピクセル完全一致を検証済み）で、VarDCT とアニメーションはシステム libjxl にフォールバックします。AVIF デコードは AV1 イントラ静止画の純マネージド実装で、システム ライブラリ（WIC/ImageIO/libheif）をフォールバックとし、AVIF エンコードは実行時に検出したシステム libheif を使い、純マネージド AVIF エンコードは未対応です。PNG は `IImageStreamingEncoder` による真の行ストリーミング エンコードにも対応します。
 
 ## パフォーマンス
 
@@ -67,7 +67,9 @@ canvas.FillRect(16, 16, 220, 96, new NewLife.Imaging.Rendering.RenderPaint { Col
 | ピクセル形式 | 8 ビット Gray/RGB/BGR/RGBA/BGRA、16 ビット Gray/RGB/RGBA、浮動小数点 Gray/RGB/RGBA、CMYK32 と明示的なバイト配置 |
 | コーデック契約 | `IImageDecoder` / `IImageEncoder` とスレッドセーフな `ImageCodecs` レジストリ。拡張子とマジックバイトで検索 |
 | JPEG、PNG、GIF、BMP、ICO、QOI、PNM | 純マネージド エンコードとデコード |
-| WebP、TIFF | 純マネージドのエンコードとデコード：VP8L 可逆、VP8 非可逆のエンコード/デコードとアニメーション、TIFF は Deflate/LZW/PackBits・8/16/32 ビット・複数ページ |
+| WebP、TIFF | 純マネージドのエンコードとデコード：VP8L 可逆、VP8 非可逆のエンコード/デコードとアルファ、アニメーション；TIFF は Deflate/LZW/PackBits・8/16/32 ビット・複数フレーム |
+| PSD/PSB | 純マネージドのフラット エンコード/デコード：8 ビット RGB/グレースケール/CMYK/インデックス カラーの結合イメージ（非圧縮または RLE）を読み取り、フラットな RGB/グレースケール PSD を書き出し；レイヤーとマスクは解析しない |
+| TGA、HDR、EXR | TGA と Radiance HDR のエンコード/デコード；OpenEXR スキャンライン デコード（half/float チャネル、NONE/RLE/ZIP） |
 | オプション nvJPEG | CUDA 12.x がある場合 nvJPEG でデコードし、なければマネージド デコーダーにフォールバック |
 | 形式判別 | `FindByData` によるすべての対応形式のマジックバイト判別 |
 
@@ -102,10 +104,13 @@ canvas.FillRect(16, 16, 220, 96, new NewLife.Imaging.Rendering.RenderPaint { Col
 | 基本図形 | フレームに直接描く直線、矩形、円、楕円、多角形 |
 | アンチエイリアス | 線と多角形のエッジをカバレッジで混合 |
 | ビットマップ文字 | 組み込み 8x8 ASCII ビットマップ フォント。拡大縮小（例：8x16 出力）と前景/背景色に対応 |
+| 字形ソース | 差し替え可能な `IGlyphSource` カバレッジ字形、組み込みの数学記号と 347 個の常用漢字ビットマップ字形、純マネージド TrueType（TTF）ラスタライズも提供 |
+| テキスト効果 | 文字ごとの回転、せん断、波形歪み。キャプチャ画像やウォーターマークに利用可能 |
 | 画像合成 | ブリット、拡大描画、アルファブレンド、不透明上書き |
 | キャプチャ画像 | ランダム文字に妨害線とノイズ点を重ね、管理画面のログインに利用可能 |
 | クリッピングとマスク | 矩形クリップ領域とシングルチャネルマスク |
 | グラデーション | 複数の色停止点を持つ線形・放射状グラデーション |
+| ベクター塗り | MoveTo/LineTo/2 次・3 次ベジェ パス、非ゼロ/偶数奇数規則のアンチエイリアス塗り、アフィン変換 |
 
 </details>
 
@@ -147,9 +152,12 @@ canvas.FillRect(16, 16, 220, 96, new NewLife.Imaging.Rendering.RenderPaint { Col
 | 機能 | 得られる価値 |
 | --- | --- |
 | System.Drawing | Windows 専用の既存コード向け `Bitmap` と `ImageFrame` の相互変換 |
-| WinUI 3 | `SoftwareBitmap` 経由の UI ビットマップ相互変換 |
+| WinUI 3 | `SoftwareBitmap` 経由の UI ビットマップ相互変換；WPF と Avalonia のブリッジは対象外 |
+| HEIC、AVIF、JPEG 2000 | HEIC エンコード/デコードはリポジトリ内の HEVC イントラ コーデック（8/10 ビット、アルファ、グリッド、サムネイル、ICC/EXIF/XMP、ISO ゲイン マップ）。AVIF デコードは AV1 イントラ静止画の純マネージド実装で、システム libheif をフォールバック、AVIF エンコードはシステム libheif。JPEG 2000 はメイン パッケージの純マネージド エンコード/デコード（JP2/J2K、5/3 と 9/7、8/16 ビット）で、システム OpenJPEG をフォールバック。JBIG2 デコードはメイン パッケージに組み込み済み |
+| AVIF、JPEG XL | AVIF デコードは AV1 イントラ静止画の純マネージド実装で、システム libheif/WIC をフォールバック、エンコードはシステム libheif。JPEG XL のエンコード/デコードは既定で純マネージド（単一フレームのモジュラー可逆）で、VarDCT とアニメーションはシステム libjxl にフォールバック；アニメーション エンコードは未実装 |
 | SkiaSharp | 既存の Skia スタック向け `SKBitmap`、`SKImage` 相互変換 |
-| 組み込みコーデック | JPEG、PNG、GIF、BMP、TIFF、WebP、ICO、QOI、PNM はメイン パッケージに含まれ、サードパーティのコーデック依存はありません |
+| ネイティブ コーデック | `NewLife.Imaging.Native` がシステムの libjpeg-turbo/libpng/libwebp/libwebpdemux/libtiff をラップし、`NativeCodecs.RegisterNative()` で登録。アニメーション WebP デコードを含む；RID バイナリは同梱せず、システムへのインストールが必要 |
+| 組み込みコーデック | JPEG、PNG、GIF、BMP、TIFF、WebP、PSD/PSB、TGA、HDR、EXR、ICO、QOI、PNM、HEIC、JPEG 2000、JPEG XL のエンコード/デコードと、AVIF・JBIG2 のデコードがメイン パッケージに含まれ、ネイティブ コーデック依存はありません |
 | VideoFrame | NewLife.Video リポジトリで実装するビデオフレームアダプター |
 | Office、Cube、Vision | ドキュメント、管理画面、ビジョンパイプラインで共有するピクセルモデル |
 

@@ -52,7 +52,7 @@ Ziele: `net45`, `netstandard2.0`, `netstandard2.1`, `net8.0`, `net8.0-windows10.
 
 ## Funktionen
 
-Die Bibliothek enthält das Pixelmodell, den Codec-Vertrag, die Pixelverarbeitung, Zeichenprimitive und reine Managed-Codecs. JPEG, PNG, GIF, BMP, TIFF, WebP, ICO, QOI und PNM kodieren und dekodieren im Hauptpaket; JPEG unterstützt CMYK, TIFF Deflate/LZW/PackBits, 8/16/32-Bit-Float und mehrere Seiten, WebP VP8L/VP8 samt Animation. GIF, ICO, TIFF, WebP und APNG unterstützen mehrere Frames. Metadaten umfassen rohe EXIF/XMP/IPTC/ICC-Blöcke, gängige Tag-Modelle, Ausrichtung, DPI, PNG-Textblöcke und JPEG-Kommentare. Optionale OpenCL- und nvJPEG-Beschleunigung wird zur Laufzeit erkannt und fällt auf die Managed-Pfade zurück. TGA- und Radiance-HDR-Codecs, OpenEXR-Decodierung sowie flaches PSD/PSB-Lesen/-Schreiben sind ebenfalls im Hauptpaket enthalten; HEIC/AVIF, JPEG 2000 und JPEG XL werden über zur Laufzeit erkannte Systembibliotheken dekodiert.
+Die Bibliothek enthält das Pixelmodell, den Codec-Vertrag, die Pixelverarbeitung, Zeichenprimitive, eine zustandsbehaftete 2D-Rendering-Engine und reine Managed-Codecs. JPEG, PNG, GIF, BMP, ICO, QOI, PNM und TIFF (Baseline, Deflate/LZW/PackBits, 8/16/32-Bit-Float, CMYK) kodieren und dekodieren im Hauptpaket; WebP bietet verlustfreies VP8L-Kodieren/-Dekodieren, verlustbehaftetes VP8-Keyframe-Kodieren/-Dekodieren mit Alpha sowie VP8/VP8L-Animation; JPEG unterstützt CMYK-Kodieren/-Dekodieren. GIF, ICO, TIFF, WebP und APNG unterstützen mehrere Frames zum Lesen und Schreiben. Metadaten umfassen rohe EXIF/XMP/IPTC/ICC-Blöcke, EXIF/IPTC/XMP-Tag-Modelle, Ausrichtung, DPI, PNG-Textblöcke und JPEG-Kommentare. Optionale OpenCL- und nvJPEG-Beschleunigung wird zur Laufzeit erkannt und fällt auf die Managed-Pfade zurück. TGA- und Radiance-HDR-Codecs, OpenEXR-Decodierung sowie flaches PSD/PSB-Lesen/-Schreiben sind ebenfalls im Hauptpaket enthalten. HEIC-Kodieren/-Dekodieren ist ein reiner Managed-HEVC-Intra-Codec im Repository (Main/Main 10, 4:2:0 und Monochrom, Grids, Alpha, Deblocking, SAO, WPP) ohne Drittanbieter-Codec-Paket; JBIG2-Decodierung ist als eigenständige Implementierung im Hauptpaket enthalten; JPEG 2000 kodiert/dekodiert rein verwaltet im Hauptpaket (JP2/J2K, 5/3 verlustfrei und 9/7 verlustbehaftet, 8/16-Bit); JPEG-XL-Kodierung und modulare verlustfreie Dekodierung sind rein verwaltet im Hauptpaket (Einzelframe, Graustufen/RGB/Alpha, 8/16-Bit, LZ77, gewichteter Prädiktor, Palette, RCT, Squeeze, Mehrgruppen, pixelgenau gegen libjxl verifiziert), VarDCT und Animation fallen auf System-libjxl zurück; AVIF-Decodierung ist rein verwaltet für AV1-Intra-Standbilder mit Systembibliotheken (WIC/ImageIO/libheif) als Rückfall, AVIF-Kodierung nutzt System-libheif, reine Managed-AVIF-Kodierung ist aufgeschoben. PNG unterstützt außerdem echtes zeilenweises Streaming-Kodieren über `IImageStreamingEncoder`.
 
 ## Leistung
 
@@ -67,7 +67,9 @@ Der Benchmark vergleicht `NewLife` auf dem Standardpfad mit den Wettbewerbern. A
 | Pixelformate | 8-Bit Gray/RGB/BGR/RGBA/BGRA, 16-Bit Gray/RGB/RGBA, Float Gray/RGB/RGBA und CMYK32 mit explizitem Byte-Layout |
 | Codec-Vertrag | `IImageDecoder` / `IImageEncoder` und eine threadsichere `ImageCodecs`-Registrierung für Erweiterungs- und Magic-Byte-Suche |
 | JPEG, PNG, GIF, BMP, ICO, QOI, PNM | Reine Managed-Kodierung und -Dekodierung |
-| WebP, TIFF | Vollständige Managed-Kodierung/-Dekodierung: VP8L verlustfrei, VP8 verlustbehaftet (Kodierung/Dekodierung) mit Animation; TIFF mit Deflate/LZW/PackBits, 8/16/32-Bit und mehreren Seiten |
+| WebP, TIFF | Reine Managed-Kodierung/-Dekodierung: VP8L verlustfrei, VP8 verlustbehaftetes Keyframe-Kodieren/-Dekodieren mit Alpha, Animation; TIFF mit Deflate/LZW/PackBits, 8/16/32-Bit und mehreren Frames |
+| PSD/PSB | Reines verwaltetes flaches Kodieren/Dekodieren: 8-Bit-RGB-/Graustufen-/CMYK-/Indiziert-Bilder (unkomprimiert oder RLE) lesen, flaches RGB-/Graustufen-PSD schreiben; Ebenen und Masken werden nicht geparst |
+| TGA, HDR, EXR | TGA- und Radiance-HDR-Kodieren/-Dekodieren; OpenEXR-Scanline-Dekodierung (Half-/Float-Kanäle, NONE/RLE/ZIP) |
 | Optionales nvJPEG | nvJPEG-Dekodierung bei CUDA 12.x; sonst Rückfall auf den Managed-Decoder |
 | Formaterkennung | Magic-Byte-Erkennung über `FindByData` für alle unterstützten Formate |
 
@@ -147,9 +149,12 @@ Eine zustandsbehaftete CPU-Rasterfläche auf dem Pixelmodell: Paint-Objekte, Sta
 | Funktion | Nutzen |
 | --- | --- |
 | System.Drawing | Brücke von `Bitmap` zu `ImageFrame` für Windows-only-Altcode |
-| WinUI 3 | UI-Bitmap-Brücke über `SoftwareBitmap` |
+| WinUI 3 | UI-Bitmap-Brücke über `SoftwareBitmap`; WPF- und Avalonia-Brücken liegen außerhalb des Umfangs |
+| HEIC, AVIF, JPEG 2000 | HEIC-Kodieren/-Dekodieren ist der HEVC-Intra-Codec im Repository (8/10-Bit, Alpha, Grids, Miniaturansichten, ICC/EXIF/XMP, ISO-Gain-Maps); AVIF-Decodierung ist rein verwaltet für AV1-Intra-Standbilder mit System-libheif als Rückfall; AVIF-Kodierung nutzt System-libheif; JPEG 2000 kodiert/dekodiert rein verwaltet im Hauptpaket mit System-OpenJPEG als Rückfall; JBIG2-Decodierung ist im Hauptpaket enthalten |
+| AVIF, JPEG XL | AVIF-Decodierung ist rein verwaltet für AV1-Intra-Standbilder mit System-libheif/WIC als Rückfall; AVIF-Kodierung nutzt System-libheif. JPEG-XL-Kodieren/-Dekodieren ist standardmäßig rein verwaltet (modulares Einzelframe-Verlustfrei), VarDCT und Animation fallen auf System-libjxl zurück; Animationskodierung ist nicht implementiert |
 | SkiaSharp | Brücken für `SKBitmap` und `SKImage` für bestehende Skia-Stacks |
-| Integrierte Codecs | JPEG, PNG, GIF, BMP, TIFF, WebP, ICO, QOI und PNM sind im Hauptpaket enthalten; keine Codec-Abhängigkeit von Drittanbietern |
+| Native Codecs | `NewLife.Imaging.Native` umschließt System-libjpeg-turbo/libpng/libwebp/libwebpdemux/libtiff über `NativeCodecs.RegisterNative()`, inklusive Animations-WebP-Decodierung; native Binärdateien werden nicht mitgeliefert und müssen im System installiert sein |
+| Integrierte Codecs | JPEG, PNG, GIF, BMP, TIFF, WebP, PSD/PSB, TGA, HDR, EXR, ICO, QOI, PNM, HEIC, JPEG 2000 und JPEG XL kodieren/dekodieren sowie AVIF und JBIG2 dekodieren im Hauptpaket; keine native Codec-Abhängigkeit |
 | VideoFrame | Video-Frame-Adapter im Repository NewLife.Video |
 | Office, Cube, Vision | Gemeinsames Pixelmodell für Dokumente, Admin-Oberflächen und Vision-Pipelines |
 
