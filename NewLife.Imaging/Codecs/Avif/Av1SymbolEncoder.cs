@@ -35,6 +35,28 @@ internal sealed class Av1SymbolEncoder
     #endregion
 
     #region 符号编码
+    /// <summary>一次编码整个符号序列（每个符号使用各自指定的 CDF 段）</summary>
+    /// <param name="items">符号及其 CDF 段（表、起始偏移、宽度）</param>
+    /// <returns>有效字节数</returns>
+    /// <remarks>用于把 tile 里不同语法元素的符号串成一条算术编码流。</remarks>
+    public Int32 WriteSymbols(IReadOnlyList<(UInt16[] Cdf, Int32 Offset, Int32 Width, Int32 Symbol)> items)
+    {
+        if (items == null) throw new ArgumentNullException(nameof(items));
+        if (items.Count == 0) return 0;
+
+        foreach (var item in items)
+        {
+            if (item.Cdf == null) throw new ArgumentNullException(nameof(items));
+            if (item.Width < 3) throw new ArgumentException("CDF 至少需要 3 项（含计数位）。", nameof(items));
+            if (item.Offset < 0 || item.Offset + item.Width > item.Cdf.Length) throw new ArgumentOutOfRangeException(nameof(items));
+            if (item.Symbol < 0 || item.Symbol >= item.Width - 1) throw new ArgumentOutOfRangeException(nameof(items));
+        }
+
+        Encode(items);
+
+        return _length;
+    }
+
     /// <summary>一次编码整个符号序列（CDF 按同一张表自适应）</summary>
     /// <param name="cdf">累积分布表，长度 N+1：前 N 项递增，末项为自适应计数</param>
     /// <param name="symbols">待编码符号序列</param>
@@ -75,14 +97,22 @@ internal sealed class Av1SymbolEncoder
 
     private void Encode(UInt16[] cdf, Int32 n, IReadOnlyList<Int32> symbols)
     {
-        var steps = Plan(cdf, n, symbols);
+        var items = new (UInt16[], Int32, Int32, Int32)[symbols.Count];
+        for (var i = 0; i < symbols.Count; i++) items[i] = (cdf, 0, n + 1, symbols[i]);
+
+        Encode(items);
+    }
+
+    private void Encode(IReadOnlyList<(UInt16[] Cdf, Int32 Offset, Int32 Width, Int32 Symbol)> items)
+    {
+        var steps = Plan(items);
 
         // 首符号：搜索一个能支撑整条序列的 value
         var first = steps[0];
         var initial = -1;
         for (var candidate = first.Lower; candidate < first.Upper; candidate++)
         {
-            if (Feasible(candidate, steps, symbols, 0)) { initial = candidate; break; }
+            if (Feasible(candidate, steps, 0)) { initial = candidate; break; }
         }
 
         if (initial < 0) throw new InvalidOperationException("AV1 首个符号在当前 CDF 下不可编码。");
@@ -95,7 +125,6 @@ internal sealed class Av1SymbolEncoder
         for (var index = 0; index < steps.Length - 1; index++)
         {
             var step = steps[index];
-            var next = steps[index + 1];
             var nv = value - step.Lower;
             var bits = step.Bits;
             var limit = 1 << bits;
@@ -105,7 +134,7 @@ internal sealed class Av1SymbolEncoder
             for (var p = 0; p < limit; p++)
             {
                 candidate = p ^ (((nv + 1) << bits) - 1);
-                if (Feasible(candidate, steps, symbols, index + 1)) { padded = p; break; }
+                if (Feasible(candidate, steps, index + 1)) { padded = p; break; }
             }
 
             for (var i = bits - 1; i >= 0; i--) WriteBit((padded >> i) & 1);
@@ -117,17 +146,26 @@ internal sealed class Av1SymbolEncoder
     }
 
     /// <summary>正向规划每一步的区间与归一化位数</summary>
-    private Step[] Plan(UInt16[] cdf, Int32 n, IReadOnlyList<Int32> symbols)
+    private Step[] Plan(IReadOnlyList<(UInt16[] Cdf, Int32 Offset, Int32 Width, Int32 Symbol)> items)
     {
-        var copy = (UInt16[])cdf.Clone();
-        var steps = new Step[symbols.Count];
+        // 每个 CDF 段各自自适应，按表+偏移缓存克隆体
+        var copies = new Dictionary<(UInt16[], Int32), UInt16[]>();
+        var steps = new Step[items.Count];
         var range = Full;
 
-        for (var i = 0; i < symbols.Count; i++)
+        for (var i = 0; i < items.Count; i++)
         {
-            var symbol = symbols[i];
-            var lower = UpperBound(range, copy, n, symbol);
-            var upper = symbol > 0 ? UpperBound(range, copy, n, symbol - 1) : range;
+            var item = items[i];
+            var key = (item.Cdf, item.Offset);
+            if (!copies.TryGetValue(key, out var copy))
+            {
+                copy = (UInt16[])item.Cdf.Clone();
+                copies[key] = copy;
+            }
+
+            var n = item.Width - 1;
+            var lower = UpperBound(range, copy, item.Offset, n, item.Symbol);
+            var upper = item.Symbol > 0 ? UpperBound(range, copy, item.Offset, n, item.Symbol - 1) : range;
             var width = upper - lower;
             var bits = Window - FloorLog2(width);
 
@@ -135,14 +173,14 @@ internal sealed class Av1SymbolEncoder
             range = width << bits;
 
             // 与解码器一致：禁用自适应时保持 CDF 不变
-            if (!DisableCdfUpdate) Adapt(copy, n, symbol);
+            if (!DisableCdfUpdate) Adapt(copy, item.Offset, n, item.Symbol);
         }
 
         return steps;
     }
 
     /// <summary>判断候选 value 能否支撑从 index 开始的后续符号</summary>
-    private static Boolean Feasible(Int32 value, Step[] steps, IReadOnlyList<Int32> symbols, Int32 index)
+    private static Boolean Feasible(Int32 value, Step[] steps, Int32 index)
     {
         if (index >= steps.Length) return true;
 
@@ -155,19 +193,19 @@ internal sealed class Av1SymbolEncoder
         for (var p = 0; p < limit; p++)
         {
             var candidate = p ^ (((nv + 1) << step.Bits) - 1);
-            if (Feasible(candidate, steps, symbols, index + 1)) return true;
+            if (Feasible(candidate, steps, index + 1)) return true;
         }
 
         return false;
     }
 
     /// <summary>求解码器第 index 个符号的上界（cum 值）</summary>
-    private static Int32 UpperBound(Int32 range, UInt16[] cdf, Int32 n, Int32 index)
+    private static Int32 UpperBound(Int32 range, UInt16[] cdf, Int32 offset, Int32 n, Int32 index)
     {
         var cur = range;
         for (var i = 0; i <= index; i++)
         {
-            var f = Full - cdf[i];
+            var f = Full - cdf[offset + i];
             cur = ((range >> 8) * (f >> ProbShift)) >> (7 - ProbShift);
             cur += MinProb * (n - i - 1);
         }
@@ -175,19 +213,19 @@ internal sealed class Av1SymbolEncoder
         return cur;
     }
 
-    private static void Adapt(UInt16[] cdf, Int32 n, Int32 symbol)
+    private static void Adapt(UInt16[] cdf, Int32 offset, Int32 n, Int32 symbol)
     {
-        var rate = 3 + (cdf[n] > 15 ? 1 : 0) + (cdf[n] > 31 ? 1 : 0) + Math.Min(FloorLog2(n), 2);
+        var rate = 3 + (cdf[offset + n] > 15 ? 1 : 0) + (cdf[offset + n] > 31 ? 1 : 0) + Math.Min(FloorLog2(n), 2);
         var tmp = 0;
         for (var i = 0; i < n - 1; i++)
         {
             if (i == symbol) tmp = Full;
-            if (tmp < cdf[i])
-                cdf[i] -= (UInt16)((cdf[i] - tmp) >> rate);
+            if (tmp < cdf[offset + i])
+                cdf[offset + i] -= (UInt16)((cdf[offset + i] - tmp) >> rate);
             else
-                cdf[i] += (UInt16)((tmp - cdf[i]) >> rate);
+                cdf[offset + i] += (UInt16)((tmp - cdf[offset + i]) >> rate);
         }
-        if (cdf[n] < 32) cdf[n]++;
+        if (cdf[offset + n] < 32) cdf[offset + n]++;
     }
 
     private static Int32 FloorLog2(Int32 value)
