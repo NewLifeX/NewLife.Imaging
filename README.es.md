@@ -17,7 +17,7 @@
 
 > Esta traducción puede estar desactualizada; consulte el [README en inglés](README.md).
 
-Biblioteca .NET totalmente administrada para imágenes y renderizado 2D: códecs JPEG, PNG, GIF, BMP, ICO, QOI, PNM, TGA, HDR, EXR y PSD, procesamiento de píxeles, primitivas de dibujo, renderizado 2D con estado y relleno vectorial mínimo, metadatos, sin dependencias nativas de forma predeterminada.
+Biblioteca .NET totalmente administrada para imágenes y renderizado 2D: códecs JPEG, PNG, GIF, BMP, ICO, QOI, PNM, TGA, HDR, EXR y PSD, procesamiento de píxeles, primitivas de dibujo, renderizado 2D con estado y relleno vectorial mínimo, metadatos, sin dependencias nativas de forma predeterminada. La pila de renderizado (rasterizador, primitivas de dibujo, composición de texto, composición y regiones sucias) se expone como un núcleo reutilizable; el marco de interfaz que construye un árbol de elementos, diseño y controles sobre él vive en el repositorio separado [NewLife.UI](https://github.com/NewLifeX/NewLife.UI).
 
 Fuente: https://github.com/NewLifeX/NewLife.Imaging  
 NuGet: `NewLife.Imaging`
@@ -234,6 +234,7 @@ NewLife es un ecosistema por capas de proyectos de código abierto con versionad
 | [Análisis competitivo](Doc/竞品分析.md) | Comparación con las principales bibliotecas de imágenes .NET |
 | [Guía de escenarios](Doc/常用场景指南.md) | Recetas ejecutables para redimensionar, convertir, comprimir, miniaturas, metadatos y texto |
 | [Registro de cambios](Doc/ChangeLog.md) | Historial de versiones |
+| [Tutorial de graficos e interfaz](https://github.com/NewLifeX/NewLife.UI/blob/master/Doc/图形与UI教程.md) | Canalizacion grafica en diez etapas y como el nucleo de imagen alimenta el marco de interfaz |
 | [Ejemplos](Samples/ImagingDemo) | Ejemplo de consola ejecutable |
 
 ## Contribuir

@@ -17,7 +17,7 @@
 
 > 本翻譯可能落後，以 [English README](README.md) 為準。
 
-純受控 .NET 影像與 2D 繪圖庫：JPEG、PNG、GIF、BMP、ICO、QOI、PNM、TGA、HDR、EXR、PSD 編解碼，像素處理、繪製基本元件、具狀態 2D 繪圖與最小向量填滿、中繼資料，預設零原生相依性。
+純受控 .NET 影像與 2D 繪圖庫：JPEG、PNG、GIF、BMP、ICO、QOI、PNM、TGA、HDR、EXR、PSD 編解碼，像素處理、繪製基本元件、具狀態 2D 繪圖與最小向量填滿、中繼資料，預設零原生相依性。繪圖堆疊（光柵化器、繪製基本元件、文字排版、合成與髒區域）以可重用的繪圖核心形式提供；在其上建立項目樹、版面配置與控制項的介面框架，位於獨立倉庫 [NewLife.UI](https://github.com/NewLifeX/NewLife.UI)。
 
 原始碼：https://github.com/NewLifeX/NewLife.Imaging  
 NuGet：`NewLife.Imaging`
@@ -232,6 +232,7 @@ NewLife 生態系按相依分層，各專案獨立版本、獨立發行。下面
 | [相容性測試](Doc/功能与兼容性测试.md) | 七台真機矩陣、認證、競品對拍與選用加速偵測 |
 | [效能測試](Doc/性能测试.md) | 基準方法與逐輪最佳化記錄 |
 | [更新記錄](Doc/ChangeLog.md) | 版本發佈歷史 |
+| [圖形與UI教學](https://github.com/NewLifeX/NewLife.UI/blob/master/Doc/图形与UI教程.md) | 十階段圖形管線、各平台內建圖形庫，以及影像核心如何支撐介面框架 |
 | [範例](Samples/ImagingDemo) | 可執行的主控台範例 |
 
 ## 參與貢獻

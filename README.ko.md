@@ -17,7 +17,7 @@
 
 > 이 번역은 [영어 버전](README.md)보다 늦을 수 있습니다.
 
-순수 관리형 .NET 이미징 및 2D 렌더링 라이브러리입니다. JPEG, PNG, GIF, BMP, ICO, QOI, PNM, TGA, HDR, EXR, PSD 코덱, 픽셀 처리, 그리기 기본 요소, 상태 기반 2D 렌더링과 최소 벡터 채우기, 메타데이터를 제공하며 기본적으로 네이티브 의존성이 없습니다.
+순수 관리형 .NET 이미징 및 2D 렌더링 라이브러리입니다. JPEG, PNG, GIF, BMP, ICO, QOI, PNM, TGA, HDR, EXR, PSD 코덱, 픽셀 처리, 그리기 기본 요소, 상태 기반 2D 렌더링과 최소 벡터 채우기, 메타데이터를 제공하며 기본적으로 네이티브 의존성이 없습니다. 렌더링 스택(래스터라이저, 그리기 기본 요소, 텍스트 레이아웃, 합성 및 더티 영역)은 재사용 가능한 커널로 제공되며, 그 위에 요소 트리, 레이아웃 및 컨트롤을 구축하는 UI 프레임워크는 별도의 [NewLife.UI](https://github.com/NewLifeX/NewLife.UI) 리포지토리에 있습니다.
 
 소스: https://github.com/NewLifeX/NewLife.Imaging  
 NuGet: `NewLife.Imaging`
@@ -234,6 +234,7 @@ NewLife는 독립적으로 버전이 관리되는 오픈소스 프로젝트의 �
 | [경쟁 분석](Doc/竞品分析.md) | 주요 .NET 이미지 라이브러리와 비교 |
 | [시나리오 가이드](Doc/常用场景指南.md) | 크기 조정, 변환, 압축, 썸네일, 메타데이터, 텍스트 레시피 |
 | [변경 기록](Doc/ChangeLog.md) | 버전 기록 |
+| [그래픽스 및 UI 튜토리얼](https://github.com/NewLifeX/NewLife.UI/blob/master/Doc/图形与UI教程.md) | 10단계 그래픽 파이프라인과 이미징 커널이 UI 프레임워크를 지원하는 방식 |
 | [예제](Samples/ImagingDemo) | 실행 가능한 콘솔 예제 |
 
 ## 기여

@@ -17,7 +17,7 @@
 
 > Diese Übersetzung kann hinter der [englischen Version](README.md) zurückliegen.
 
-Eine reine Managed-.NET-Bibliothek für Bildverarbeitung und 2D-Rendering: JPEG-, PNG-, GIF-, BMP-, ICO-, QOI-, PNM-, TGA-, HDR-, EXR- und PSD-Codecs, Pixelverarbeitung, Zeichenprimitive, zustandsbehaftetes 2D-Rendering und minimale Vektorfüllung, Metadaten, standardmäßig ohne native Abhängigkeiten.
+Eine reine Managed-.NET-Bibliothek für Bildverarbeitung und 2D-Rendering: JPEG-, PNG-, GIF-, BMP-, ICO-, QOI-, PNM-, TGA-, HDR-, EXR- und PSD-Codecs, Pixelverarbeitung, Zeichenprimitive, zustandsbehaftetes 2D-Rendering und minimale Vektorfüllung, Metadaten, standardmäßig ohne native Abhängigkeiten. Der Rendering-Stack (Rasterizer, Zeichenprimitive, Textlayout, Komposition und Dirty Regions) wird als wiederverwendbarer Kernel bereitgestellt; das UI-Framework, das darauf einen Elementbaum, Layout und Steuerelemente aufbaut, lebt im separaten Repository [NewLife.UI](https://github.com/NewLifeX/NewLife.UI).
 
 Quelle: https://github.com/NewLifeX/NewLife.Imaging  
 NuGet: `NewLife.Imaging`
@@ -234,6 +234,7 @@ NewLife ist ein geschichtetes Ökosystem unabhängig versionierter Open-Source-P
 | [Wettbewerbsanalyse](Doc/竞品分析.md) | Vergleich mit gängigen .NET-Bildbibliotheken |
 | [Szenarioleitfaden](Doc/常用场景指南.md) | Ausführbare Rezepte für Skalieren, Konvertieren, Komprimieren, Miniaturen, Metadaten und Text |
 | [Änderungsprotokoll](Doc/ChangeLog.md) | Versionshistorie |
+| [Grafik- und UI-Tutorial](https://github.com/NewLifeX/NewLife.UI/blob/master/Doc/图形与UI教程.md) | Zehnstufige Grafikpipeline und wie der Bildkern das UI-Framework versorgt |
 | [Beispiele](Samples/ImagingDemo) | Ausführbares Konsolenbeispiel |
 
 ## Mitwirken

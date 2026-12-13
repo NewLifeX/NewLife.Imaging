@@ -19,7 +19,7 @@
 
 > English | **[简体中文](https://github.com/NewLifeX/NewLife.Imaging/blob/master/README.zh-CN.md)**
 
-A pure managed .NET imaging and 2D rendering library: JPEG, PNG, GIF, BMP, TIFF, WebP, ICO, QOI, PNM, TGA, HDR, EXR and PSD codecs, pixel processing, raster drawing, stateful 2D rendering and minimal vector fill, plus metadata, with zero native dependencies by default.
+A pure managed .NET imaging and 2D rendering library: JPEG, PNG, GIF, BMP, TIFF, WebP, ICO, QOI, PNM, TGA, HDR, EXR and PSD codecs, pixel processing, raster drawing, stateful 2D rendering and minimal vector fill, plus metadata, with zero native dependencies by default. The rendering stack (rasterizer, drawing primitives, text layout, composition and dirty regions) is exposed as a reusable kernel; the UI framework that builds an element tree, layout and controls on top of it lives in the separate [NewLife.UI](https://github.com/NewLifeX/NewLife.UI) repository.
 
 Source: https://github.com/NewLifeX/NewLife.Imaging  
 NuGet: `NewLife.Imaging`
@@ -241,6 +241,7 @@ NewLife is a layered ecosystem of independently versioned open-source projects. 
 | [Usage Guide](https://github.com/NewLifeX/NewLife.Imaging/blob/master/Doc/使用规范.md) | Integration rules for upper-layer libraries (Office / Cube / Vision) |
 | [Scenario Guide](https://github.com/NewLifeX/NewLife.Imaging/blob/master/Doc/常用场景指南.md) | Runnable recipes for resize, convert, compress, thumbnails, metadata, text, and chart/poster/animation rendering |
 | [Change Log](https://github.com/NewLifeX/NewLife.Imaging/blob/master/Doc/ChangeLog.md) | Release history |
+| [Graphics & UI Tutorial](https://github.com/NewLifeX/NewLife.UI/blob/master/Doc/图形与UI教程.md) | Ten-stage graphics pipeline, per-platform built-in graphics libraries and how the imaging kernel feeds the UI framework |
 | [Samples](https://github.com/NewLifeX/NewLife.Imaging/blob/master/Samples/ImagingDemo) | Runnable console sample |
 
 ## Contributing

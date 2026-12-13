@@ -17,7 +17,7 @@
 
 > Cette traduction peut être en retard sur la [version anglaise](README.md).
 
-Bibliothèque .NET entièrement managée pour l'image et le rendu 2D : codecs JPEG, PNG, GIF, BMP, ICO, QOI, PNM, TGA, HDR, EXR et PSD, traitement des pixels, primitives de dessin, rendu 2D à états et remplissage vectoriel minimal, métadonnées, sans dépendance native par défaut.
+Bibliothèque .NET entièrement managée pour l'image et le rendu 2D : codecs JPEG, PNG, GIF, BMP, ICO, QOI, PNM, TGA, HDR, EXR et PSD, traitement des pixels, primitives de dessin, rendu 2D à états et remplissage vectoriel minimal, métadonnées, sans dépendance native par défaut. La pile de rendu (rastériseur, primitives de dessin, mise en page du texte, composition et régions sales) est exposée sous forme de noyau réutilisable ; le framework d'interface qui construit un arbre d'éléments, une mise en page et des contrôles par-dessus vit dans le dépôt séparé [NewLife.UI](https://github.com/NewLifeX/NewLife.UI).
 
 Source : https://github.com/NewLifeX/NewLife.Imaging  
 NuGet : `NewLife.Imaging`
@@ -234,6 +234,7 @@ NewLife est un écosystème en couches de projets open source versionnés indép
 | [Analyse concurrentielle](Doc/竞品分析.md) | Comparaison avec les principales bibliothèques d'images .NET |
 | [Guide des scénarios](Doc/常用场景指南.md) | Recettes exécutables pour redimensionner, convertir, compresser, miniatures, métadonnées et texte |
 | [Journal des modifications](Doc/ChangeLog.md) | Historique des versions |
+| [Tutoriel graphiques et UI](https://github.com/NewLifeX/NewLife.UI/blob/master/Doc/图形与UI教程.md) | Pipeline graphique en dix étapes et comment le noyau d'imagerie alimente le framework d'interface |
 | [Exemples](Samples/ImagingDemo) | Exemple console exécutable |
 
 ## Contribuer
