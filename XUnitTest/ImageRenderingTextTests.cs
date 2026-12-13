@@ -92,6 +92,73 @@ public class ImageRenderingTextTests
     }
 
     [Fact]
+    [DisplayName("换行结果与逐字全量测量一致")]
+    public void LayoutWrapMatchesFullMeasure()
+    {
+        var font = CreateFont(size: 10);
+        var fonts = new RenderFontCollection(font);
+        var text = "Hello world NewLife Imaging";
+
+        foreach (var width in new[] { 12f, 20f, 35f, 60f, 1000f })
+        {
+            var layout = RenderTextLayout.Create(text, fonts, width);
+            foreach (var line in layout.Lines)
+            {
+                var expected = 0f;
+                RenderFont previous = null;
+                var previousGlyph = -1;
+                foreach (var glyph in line.Glyphs)
+                {
+                    if (previous == glyph.Font) expected += glyph.Font.GetKerning(previousGlyph, glyph.GlyphIndex);
+                    expected += glyph.Font.GetCachedAdvance(glyph.GlyphIndex);
+
+                    previous = glyph.Font;
+                    previousGlyph = glyph.GlyphIndex;
+                }
+
+                Assert.Equal(expected, line.Width, 3);
+            }
+        }
+    }
+
+    [Fact]
+    [DisplayName("超宽单字成行后剩余字符仍从行首开始")]
+    public void LayoutBreaksLongWordAndRestartsAtLineStart()
+    {
+        var font = CreateFont(size: 10);
+        var layout = RenderTextLayout.Create("AAAA BBBB", new RenderFontCollection(font), 45);
+
+        Assert.True(layout.Lines.Count >= 2);
+        foreach (var line in layout.Lines)
+        {
+            Assert.True(line.Width <= 45.001f);
+            Assert.Equal(0, line.Glyphs[0].X, 3);
+        }
+    }
+
+    [Fact]
+    [DisplayName("长文本排版耗时随长度线性增长")]
+    public void LayoutTimeGrowsLinearly()
+    {
+        var font = CreateFont(size: 2);
+        var fonts = new RenderFontCollection(font);
+        var layout = RenderTextLayout.Create(new String('A', 32), fonts, 40);
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        for (var i = 0; i < 400; i++) RenderTextLayout.Create(new String('A', 32), fonts, 40);
+        var small = watch.Elapsed.TotalMilliseconds;
+
+        watch.Restart();
+        for (var i = 0; i < 400; i++) RenderTextLayout.Create(new String('A', 512), fonts, 40);
+        var large = watch.Elapsed.TotalMilliseconds;
+
+        // 长度 16 倍，改前每加一个字就重测整行呈平方增长，改后应接近线性
+        Assert.True(large < small * 60, $"32 字 {small:F1} ms，512 字 {large:F1} ms，疑似仍为平方复杂度");
+        Assert.True(layout.Lines.Count > 1);
+        Assert.All(layout.Lines, line => Assert.True(line.Width <= 40.001f));
+    }
+
+    [Fact]
     [DisplayName("居中与右对齐移动行首")]
     public void LayoutAlignmentOffsetsLines()
     {
@@ -142,6 +209,10 @@ public class ImageRenderingTextTests
         Assert.True(glyphPixels > 50);
         Assert.Equal(0, CountRed(frame, 60, 0, 80, 80));
     }
+
+
+
+
 
     [Fact]
     [DisplayName("绘制文字把基线放在指定纵坐标")]

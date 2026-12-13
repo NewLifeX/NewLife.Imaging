@@ -152,30 +152,35 @@ public sealed class RenderTextLayout
         var startCount = lines.Count;
         var pending = new List<TextRun>();
         var lastSpace = -1;
+        // 行宽增量维护：每加入一个字只前进一步，不再对整行重新测量（FX-2）
+        var width = 0f;
+        var wrap = maxWidth < Single.MaxValue;
 
         foreach (var run in Enumerate(paragraph, fonts))
         {
+            if (pending.Count > 0) width += Advance(pending[pending.Count - 1], run);
             pending.Add(run);
+            width += run.Font.GetCachedAdvance(run.GlyphIndex);
             if (run.IsSpace) lastSpace = pending.Count - 1;
 
-            while (maxWidth < Single.MaxValue && pending.Count > 1 && Measure(pending) > maxWidth)
+            while (wrap && pending.Count > 1 && width > maxWidth)
             {
                 var breakIndex = lastSpace >= 0 ? lastSpace : pending.Count - 1;
                 if (breakIndex <= 0) breakIndex = 1;
 
-                var lineRuns = pending.GetRange(0, breakIndex);
-                lines.Add(CreateLine(lineRuns));
+                lines.Add(CreateLine(pending, 0, breakIndex));
 
                 var remove = lastSpace >= 0 ? breakIndex + 1 : breakIndex;
                 pending.RemoveRange(0, remove);
                 lastSpace = FindLastSpace(pending);
+                width = Measure(pending, 0, pending.Count);
             }
         }
 
         if (pending.Count > 0)
-            lines.Add(CreateLine(pending));
+            lines.Add(CreateLine(pending, 0, pending.Count));
         else if (lines.Count == startCount)
-            lines.Add(CreateLine([]));
+            lines.Add(CreateLine([], 0, 0));
     }
 
     private static IEnumerable<TextRun> Enumerate(String text, RenderFontCollection fonts)
@@ -201,15 +206,16 @@ public sealed class RenderTextLayout
         }
     }
 
-    private static RenderTextLine CreateLine(List<TextRun> runs)
+    private static RenderTextLine CreateLine(List<TextRun> runs, Int32 start, Int32 count)
     {
-        var glyphs = new List<RenderTextGlyph>(runs.Count);
+        var glyphs = new List<RenderTextGlyph>(count);
         var x = 0f;
         RenderFont previousFont = null;
         var previousGlyph = -1;
 
-        foreach (var run in runs)
+        for (var i = start; i < start + count; i++)
         {
+            var run = runs[i];
             if (previousFont == run.Font) x += run.Font.GetKerning(previousGlyph, run.GlyphIndex);
 
             glyphs.Add(new RenderTextGlyph(run.CodePoint, run.Font, run.GlyphIndex, x));
@@ -222,14 +228,15 @@ public sealed class RenderTextLayout
         return new RenderTextLine(glyphs, x);
     }
 
-    private static Single Measure(List<TextRun> runs)
+    private static Single Measure(List<TextRun> runs, Int32 start, Int32 count)
     {
         var width = 0f;
         RenderFont previousFont = null;
         var previousGlyph = -1;
 
-        foreach (var run in runs)
+        for (var i = start; i < start + count; i++)
         {
+            var run = runs[i];
             if (previousFont == run.Font) width += run.Font.GetKerning(previousGlyph, run.GlyphIndex);
 
             width += run.Font.GetCachedAdvance(run.GlyphIndex);
@@ -237,6 +244,14 @@ public sealed class RenderTextLayout
             previousFont = run.Font;
             previousGlyph = run.GlyphIndex;
         }
+
+        return width;
+    }
+
+    private static Single Advance(TextRun previous, TextRun current)
+    {
+        var width = current.Font.GetCachedAdvance(current.GlyphIndex);
+        if (previous.Font == current.Font) width += current.Font.GetKerning(previous.GlyphIndex, current.GlyphIndex);
 
         return width;
     }
