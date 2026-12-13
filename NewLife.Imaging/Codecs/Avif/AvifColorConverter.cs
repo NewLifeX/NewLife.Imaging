@@ -139,7 +139,19 @@ internal static class AvifColorConverter
     private static Int32 Scale(Int32 value, Int32 sourceMaximum, Int32 maximum) =>
         sourceMaximum == maximum ? value : (Int32)((((Int64)value * maximum) + (sourceMaximum >> 1)) / sourceMaximum);
 
-    private static Int32[] Upsample(Int32[] plane, Int32 stride, Int32 sourceWidth, Int32 sourceHeight, Int32 width, Int32 height)
+    /// <summary>把色度平面双向线性上采样到目标尺寸</summary>
+    /// <param name="plane">源平面数据</param>
+    /// <param name="stride">源平面行距（像素）</param>
+    /// <param name="sourceWidth">源平面有效宽度</param>
+    /// <param name="sourceHeight">源平面有效高度</param>
+    /// <param name="width">目标宽度</param>
+    /// <param name="height">目标高度</param>
+    /// <returns>目标尺寸的平面；无需上采样时直接返回源平面或压缩行距后的副本</returns>
+    /// <remarks>
+    /// 4 抽头双线性：偶数位取 (3·本位 + 邻位 + 2) >> 2，邻位在奇数位取右/下、偶数位取左/上，越界按边缘钳位。
+    /// 该权重与 libdav1d 的色度上采样输出逐位对齐，改动会导致基线校验和失配。
+    /// </remarks>
+    internal static Int32[] Upsample(Int32[] plane, Int32 stride, Int32 sourceWidth, Int32 sourceHeight, Int32 width, Int32 height)
     {
         if (width == sourceWidth && height == sourceHeight)
         {
