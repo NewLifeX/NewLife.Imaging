@@ -17,6 +17,45 @@ public abstract class RenderShader
     /// <param name="b">蓝色分量</param>
     /// <param name="a">透明分量</param>
     public abstract void GetColorAt(Single x, Single y, out Byte r, out Byte g, out Byte b, out Byte a);
+
+    /// <summary>取某个设备行上的采样基准，供混合器按行增量求值</summary>
+    /// <param name="y">设备行号</param>
+    /// <param name="x">该行起始像素中心的用户空间 X 坐标</param>
+    /// <param name="baseY">该行像素中心的用户空间 Y 坐标</param>
+    /// <param name="inverse">画布变换的逆矩阵，用于把设备步进换算成用户空间步进</param>
+    /// <returns>行内采样基准；默认不可用，表示逐像素调用 <see cref="GetColorAt"/></returns>
+    /// <remarks>渐变类着色器在每一行内只沿一个方向线性变化，可按行求出基准与步进，避免逐像素重复运算（FX-3）。</remarks>
+    public virtual RenderSampleBase GetRowSample(Int32 y, Single x, Single baseY, ImageMatrix inverse) => RenderSampleBase.None;
+}
+
+/// <summary>着色器行内采样基准</summary>
+/// <remarks>
+/// <see cref="T0"/> 为行首像素中心的渐变参数，<see cref="Step"/> 为每前进一个设备像素的参数增量；
+/// 混合器按 t += Step 逐像素推进，避免逐像素重新做向量运算。
+/// </remarks>
+public readonly struct RenderSampleBase
+{
+    /// <summary>不可用的默认值</summary>
+    public static readonly RenderSampleBase None = default;
+
+    /// <summary>是否可用</summary>
+    public readonly Boolean IsValid;
+
+    /// <summary>行首像素中心的渐变参数</summary>
+    public readonly Double T0;
+
+    /// <summary>每个设备像素的渐变参数增量</summary>
+    public readonly Double Step;
+
+    /// <summary>创建行内采样基准</summary>
+    /// <param name="t0">行首像素中心的渐变参数</param>
+    /// <param name="step">每个设备像素的渐变参数增量</param>
+    public RenderSampleBase(Double t0, Double step)
+    {
+        IsValid = true;
+        T0 = t0;
+        Step = step;
+    }
 }
 
 /// <summary>纯色着色器</summary>

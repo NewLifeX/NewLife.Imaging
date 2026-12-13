@@ -33,6 +33,25 @@ public abstract class RenderGradientShader : RenderShader
     #endregion
 
     #region 方法
+    /// <inheritdoc/>
+    public override RenderSampleBase GetRowSample(Int32 y, Single x, Single baseY, ImageMatrix inverse) => RowSampleOf(x, baseY, inverse);
+
+    /// <summary>计算行内采样基准</summary>
+    /// <param name="x">该行起始像素中心的用户空间 X 坐标</param>
+    /// <param name="baseY">该行像素中心的用户空间 Y 坐标</param>
+    /// <param name="inverse">画布变换的逆矩阵</param>
+    /// <returns>行内采样基准；默认不可用</returns>
+    protected virtual RenderSampleBase RowSampleOf(Single x, Single baseY, ImageMatrix inverse) => RenderSampleBase.None;
+
+    /// <summary>行内增量采样：把原始渐变参数 t 平铺后查色标</summary>
+    /// <param name="t">原始渐变参数（未平铺）</param>
+    /// <param name="r">红色分量</param>
+    /// <param name="g">绿色分量</param>
+    /// <param name="b">蓝色分量</param>
+    /// <param name="a">透明分量</param>
+    /// <remarks>供混合器按 <see cref="RenderSampleBase"/> 推进参数时调用，语义与逐像素求值一致。</remarks>
+    internal void SampleRow(Double t, out Byte r, out Byte g, out Byte b, out Byte a) => Sample(Tile(t), out r, out g, out b, out a);
+
     /// <summary>把渐变参数 t 按平铺模式映射到 0~1</summary>
     /// <param name="t">原始渐变参数</param>
     /// <returns>映射后的参数</returns>
@@ -162,6 +181,18 @@ public sealed class LinearGradientShader : RenderGradientShader
             : ((x - Start.X) * _dx + (y - Start.Y) * _dy) / _lengthSquared;
 
         Sample(Tile(t), out r, out g, out b, out a);
+    }
+
+    /// <inheritdoc/>
+    protected override RenderSampleBase RowSampleOf(Single x, Single baseY, ImageMatrix inverse)
+    {
+        if (_lengthSquared <= 1e-12) return new RenderSampleBase(0, 0);
+
+        // 一维线性形式 t = a·x + b·y + c：行内只算一次基准，再按设备像素步进累加
+        var t0 = ((x - Start.X) * _dx + (baseY - Start.Y) * _dy) / _lengthSquared;
+        var step = inverse.M11 * _dx / _lengthSquared + inverse.M21 * _dy / _lengthSquared;
+
+        return new RenderSampleBase(t0, step);
     }
     #endregion
 }

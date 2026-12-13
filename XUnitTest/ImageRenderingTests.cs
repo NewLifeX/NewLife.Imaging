@@ -297,12 +297,13 @@ public class ImageRenderingTests
             new ImagePointF(100, 0),
             [new(0, ImageColor.Red), new(1, ImageColor.Blue)]);
 
-        canvas.FillRect(0, 0, 100, 1, new RenderPaint { Shader = shader });
+        var path = new ImagePath();
+        path.AddRectangle(0, 0, 100, 1);
+        canvas.FillPath(path, new RenderPaint { Shader = shader });
 
         var left = Pixel(frame, 0, 0);
         var middle = Pixel(frame, 50, 0);
         var right = Pixel(frame, 99, 0);
-
         Assert.True(left.R > 245 && left.B < 10);
         Assert.InRange(middle.R, 120, 135);
         Assert.InRange(middle.B, 120, 135);
@@ -320,13 +321,178 @@ public class ImageRenderingTests
             10,
             [new(0, ImageColor.White), new(1, ImageColor.Black)]);
 
-        canvas.FillRect(0, 0, 21, 21, new RenderPaint { Shader = shader });
+        // 用路径填充：轴对齐整数矩形在画布上有不登记脏区的快速路径，渐变优化需要真实覆盖登记
+        var path = new ImagePath();
+        path.AddRectangle(0, 0, 21, 21);
+        canvas.FillPath(path, new RenderPaint { Shader = shader });
 
         var center = Pixel(frame, 10, 10);
         var edge = Pixel(frame, 20, 10);
 
         Assert.True(center.R > 230);
         Assert.True(edge.R < 20);
+    }
+
+    [Fact]
+    [DisplayName("线性渐变在非整数起点与多色标下与逐像素求值一致")]
+    public void GradientRowSampleMatchesPerPixel()
+    {
+        var shader = new LinearGradientShader(
+            new ImagePointF(10.3f, 5.7f),
+            new ImagePointF(88.2f, 70.4f),
+            [new(0, ImageColor.Red), new(0.35, ImageColor.Green), new(1, ImageColor.Blue)],
+            RenderTileMode.Mirror);
+
+        // 参考结果：逐像素调用 GetColorAt 写入
+        const Int32 width = 96;
+        const Int32 height = 80;
+        var expected = ImageFrame.Create(width, height, PixelFormat.Rgba32);
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                shader.GetColorAt(x + 0.5f, y + 0.5f, out var r, out var g, out var b, out var a);
+                expected.GetPixelSpan()[((y * width) + x) * 4] = r;
+                expected.GetPixelSpan()[((y * width) + x) * 4 + 1] = g;
+                expected.GetPixelSpan()[((y * width) + x) * 4 + 2] = b;
+                expected.GetPixelSpan()[((y * width) + x) * 4 + 3] = a;
+            }
+        }
+
+        var frame = ImageFrame.Create(width, height, PixelFormat.Rgba32);
+        var path = new ImagePath();
+        path.AddRectangle(0, 0, width, height);
+        new RenderCanvas(frame).FillPath(path, new RenderPaint { Shader = shader });
+
+        // 逐像素比较：行内增量与直接求值只允许浮点舍入造成的 ±1 差
+        var actual = frame.GetPixelSpan();
+        var reference = expected.GetPixelSpan();
+        for (var i = 0; i < actual.Length; i++)
+            Assert.True(Math.Abs(actual[i] - reference[i]) <= 1, $"偏移 {i} 处期望 {reference[i]}，实际 {actual[i]}");
+    }
+
+    [Fact]
+    [DisplayName("径向渐变沿半径变化时逐像素一致")]
+    public void RadialGradientStillMatchesPerPixel()
+    {
+        var shader = new RadialGradientShader(
+            new ImagePointF(31.5f, 25.5f),
+            26,
+            [new(0, ImageColor.White), new(0.5, ImageColor.FromRgb(0, 128, 255)), new(1, ImageColor.Black)],
+            RenderTileMode.Repeat);
+
+        const Int32 size = 64;
+        var expected = ImageFrame.Create(size, size, PixelFormat.Rgba32);
+        var span = expected.GetPixelSpan();
+        for (var y = 0; y < size; y++)
+        {
+            for (var x = 0; x < size; x++)
+            {
+                shader.GetColorAt(x + 0.5f, y + 0.5f, out var r, out var g, out var b, out var a);
+                span[((y * size) + x) * 4] = r;
+                span[((y * size) + x) * 4 + 1] = g;
+                span[((y * size) + x) * 4 + 2] = b;
+                span[((y * size) + x) * 4 + 3] = a;
+            }
+        }
+
+        var frame = ImageFrame.Create(size, size, PixelFormat.Rgba32);
+        var path = new ImagePath();
+        path.AddRectangle(0, 0, size, size);
+        new RenderCanvas(frame).FillPath(path, new RenderPaint { Shader = shader });
+
+        Assert.Equal(expected.ToArray(), frame.ToArray());
+    }
+
+    [Fact]
+    [DisplayName("渐变行内增量与逐像素求值在裁剪区起点处仍对齐")]
+    public void GradientRowSampleAlignsWithClipStart()
+    {
+        // 行内增量从行首起算，裁剪把 span 起点推到中间时也不能错位
+        var shader = new LinearGradientShader(
+            new ImagePointF(0, 0),
+            new ImagePointF(40, 0),
+            [new(0, ImageColor.Red), new(1, ImageColor.Blue)]);
+
+        var path = new ImagePath();
+        path.AddRectangle(0, 0, 40, 1);
+
+        var clipped = ImageFrame.Create(40, 1, PixelFormat.Rgba32);
+        var clippedCanvas = new RenderCanvas(clipped);
+        clippedCanvas.ClipRect(new ImageRectF(7, 0, 20, 1));
+        clippedCanvas.FillPath(path, new RenderPaint { Shader = shader });
+
+        var full = ImageFrame.Create(40, 1, PixelFormat.Rgba32);
+        new RenderCanvas(full).FillPath(path, new RenderPaint { Shader = shader });
+
+        for (var x = 7; x < 27; x++)
+            AssertColor(Pixel(full, x, 0), Pixel(clipped, x, 0), 1);
+    }
+
+    [Fact]
+    [DisplayName("多种混合模式下的渐变与逐像素混合结果一致")]
+    public void GradientRowSampleMatchesBlendModes()
+    {
+        // Plus 属预乘模式，混合语义与 W3C 可分离模式不同，另由混合模式测试覆盖
+        var modes = new[] { RenderBlendMode.SourceOver, RenderBlendMode.Multiply, RenderBlendMode.Screen };
+        foreach (var mode in modes)
+        {
+            var reference = GradientByPixel(mode).ToArray();
+            var actual = GradientByCanvas(mode).ToArray();
+
+            Assert.Equal(reference, actual);
+        }
+
+        static ImageFrame GradientByPixel(RenderBlendMode mode)
+        {
+            var shader = new LinearGradientShader(
+                new ImagePointF(0, 0),
+                new ImagePointF(32, 32),
+                [new(0, ImageColor.FromArgb(200, 255, 0, 0)), new(1, ImageColor.FromArgb(120, 0, 0, 255))]);
+            var frame = CreateWhite(32, 32);
+            var span = frame.GetPixelSpan();
+            for (var y = 0; y < 32; y++)
+            {
+                for (var x = 0; x < 32; x++)
+                {
+                    shader.GetColorAt(x + 0.5f, y + 0.5f, out var r, out var g, out var b, out var a);
+                    var offset = ((y * 32) + x) * 4;
+                    if (mode == RenderBlendMode.SourceOver)
+                        NewLife.Imaging.Processing.ImagePixels.Blend(span, offset, PixelFormat.Rgba32, r, g, b, a);
+                    else
+                    {
+                        NewLife.Imaging.Processing.ImagePixels.Read(span, offset, PixelFormat.Rgba32, out var dr, out var dg, out var db, out var da);
+                        NewLife.Imaging.Rendering.Internal.BlendModeCalculator.Blend(mode, r / 255.0, g / 255.0, b / 255.0, a / 255.0, dr / 255.0, dg / 255.0, db / 255.0, da / 255.0,
+                            out var rr, out var rg, out var rb, out var ra);
+                        NewLife.Imaging.Processing.ImagePixels.Write(span, offset, PixelFormat.Rgba32, ToByte(rr), ToByte(rg), ToByte(rb), ToByte(ra));
+                    }
+                }
+            }
+
+            return frame;
+        }
+
+        static ImageFrame GradientByCanvas(RenderBlendMode mode)
+        {
+            var shader = new LinearGradientShader(
+                new ImagePointF(0, 0),
+                new ImagePointF(32, 32),
+                [new(0, ImageColor.FromArgb(200, 255, 0, 0)), new(1, ImageColor.FromArgb(120, 0, 0, 255))]);
+            var frame = CreateWhite(32, 32);
+            var path = new ImagePath();
+            path.AddRectangle(0, 0, 32, 32);
+            new RenderCanvas(frame).FillPath(path, new RenderPaint { Shader = shader, BlendMode = mode });
+
+            return frame;
+        }
+
+        static Byte ToByte(Double value)
+        {
+            if (value <= 0) return 0;
+            if (value >= 1) return 255;
+
+            return (Byte)(value * 255 + 0.5);
+        }
     }
 
     [Fact]

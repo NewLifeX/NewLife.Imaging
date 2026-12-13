@@ -65,6 +65,22 @@ public class RenderDirtyRegionTests
     }
 
     [Fact]
+    [DisplayName("渐变填充登记逐行实际覆盖像素")]
+    public void GradientFillMarksExactRows()
+    {
+        var frame = ImageFrame.Create(100, 1, PixelFormat.Rgba32);
+        var canvas = new RenderCanvas(frame);
+        var shader = new LinearGradientShader(
+            new ImagePointF(0, 0),
+            new ImagePointF(100, 0),
+            [new(0, ImageColor.Red), new(1, ImageColor.Blue)]);
+
+        canvas.FillRect(0, 0, 100, 1, new RenderPaint { Shader = shader });
+
+        Assert.Equal([0, 0, 100, 1], Collect(canvas.DirtyRegion));
+    }
+
+    [Fact]
     [DisplayName("抗锯齿圆只登记有覆盖的行")]
     public void FillOvalSkipsUncoveredRows()
     {

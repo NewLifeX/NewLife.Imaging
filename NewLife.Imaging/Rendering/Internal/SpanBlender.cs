@@ -42,6 +42,22 @@ internal static class SpanBlender
         var canFastFill = shader == null && paint.BlendMode == RenderBlendMode.SourceOver && opacity >= 1 && solid.A == 255 && clipMask == null;
         var canKernel = opacity >= 1 && solid.A == 255 && shader == null && paint.BlendMode == RenderBlendMode.SourceOver && clipMask == null && (isRgba || isBgra) && opacity >= 1 && solid.A == 255;
 
+        // 渐变类着色器按行求出采样基准，行内逐像素只做一次加法推进参数（FX-3）
+        var gradient = shader as RenderGradientShader;
+        var useRowT = false;
+        Double t = 0;
+        Double step = 0;
+        if (gradient != null)
+        {
+            var sample = gradient.GetRowSample(y, x + 0.5f, y + 0.5f, isIdentity ? ImageMatrix.Identity : inverse);
+            if (sample.IsValid)
+            {
+                useRowT = true;
+                t = sample.T0;
+                step = sample.Step;
+            }
+        }
+
         for (var i = 0; i < count;)
         {
             // 不透明纯色 SourceOver 的全覆盖区段走整行填充，由 BCL 向量化
@@ -51,6 +67,7 @@ internal static class SpanBlender
                 while (i < count && coverage[offset + i] == 255) i++;
 
                 FillRow(target, y, x + start, i - start, solid);
+                if (useRowT) t += step * (i - start);
                 continue;
             }
 
@@ -69,6 +86,10 @@ internal static class SpanBlender
                     sg = solid.G;
                     sb = solid.B;
                     sa = solid.A;
+                }
+                else if (useRowT)
+                {
+                    gradient.SampleRow(t, out sr, out sg, out sb, out sa);
                 }
                 else if (isIdentity)
                 {
@@ -117,6 +138,8 @@ internal static class SpanBlender
                     }
                 }
             }
+
+            if (useRowT) t += step;
 
             i++;
         }
