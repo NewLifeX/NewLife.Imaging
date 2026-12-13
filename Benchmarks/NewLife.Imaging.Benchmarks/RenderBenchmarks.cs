@@ -113,6 +113,7 @@ public class UiTextBenchmarks
     private RenderCanvas _canvas;
     private RenderPaint _paint;
     private RenderTextLayout _layout;
+    private RenderTextLayout _largeLayout;
     private SKTypeface _skiaTypeface;
     private SKFont _skiaFont;
     private SKPaint _skiaPaint;
@@ -150,6 +151,10 @@ public class UiTextBenchmarks
         }
         _layout = RenderTextLayout.Create(sb.ToString(), _fonts, MaxWidth);
 
+        // 大字号对照：同样内容用 48px 排版，覆盖点阵收益更明显的场景
+        var largeFont = new RenderFont(_font.Font, 48);
+        _largeLayout = RenderTextLayout.Create(sb.ToString(), new RenderFontCollection(largeFont), 896);
+
         // Skia 对照：同一字体同一字号，用默认排版测量与绘制
         _skiaTypeface ??= SKTypeface.FromFamilyName("Microsoft YaHei") ?? SKTypeface.Default;
         _skiaFont = new SKFont(_skiaTypeface, _font.Size);
@@ -169,6 +174,21 @@ public class UiTextBenchmarks
 
     [Benchmark]
     public void NewLife_DrawLayout() => _canvas.DrawTextLayout(_layout, 0, 0, _paint);
+
+    /// <summary>逐字形轮廓栅格化（FX-5 点阵直通的对照基准）</summary>
+    /// <remarks>
+    /// FX-5 曾尝试把字形按像素尺寸栅格化一次、之后逐行按覆盖率合成。实测大字号下反而慢约 27%
+    /// （48px、40 段文本：10.5 ms 对 8.3 ms），原因是轮廓栅格化本身已足够快，逐行覆盖率整数混合更贵，
+    /// 因此未接入。该基准保留用于将来引入 SIMD 覆盖率合成后复测。
+    /// </remarks>
+    [Benchmark]
+    public void NewLife_DrawLargeContours()
+    {
+        _canvas.Clear(ImageColor.White);
+        _canvas.Scale(1.0001f, 1.0001f);
+        _canvas.DrawTextLayout(_largeLayout, 0, 0, _paint);
+        _canvas.Scale(1f / 1.0001f, 1f / 1.0001f);
+    }
 
     [Benchmark]
     public Single Skia_MeasureLayout()
