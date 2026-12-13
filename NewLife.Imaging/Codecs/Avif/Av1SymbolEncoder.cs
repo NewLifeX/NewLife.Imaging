@@ -259,9 +259,15 @@ internal sealed class Av1SymbolEncoder
         _partialBits = 0;
     }
 
+    /// <summary>按规范结束符号流：把终止位补进 low 的剩余窗口并补齐字节</summary>
+    /// <remarks>
+    /// 解码器初始化读取 15 位窗口，规范要求窗口内最后一个有效位之后是终止位 1 加全 0。
+    /// 这里把尚未写出的窗口余量按 1 后跟 0 的形式补满，再对齐字节。
+    /// </remarks>
     private void FlushBits()
     {
-        while (_partialBits != 0) WriteBit(1);
+        WriteBit(1);
+        while (_partialBits != 0) WriteBit(0);
     }
     #endregion
 }
