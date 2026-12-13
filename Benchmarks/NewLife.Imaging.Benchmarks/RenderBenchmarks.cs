@@ -1,4 +1,6 @@
 using BenchmarkDotNet.Attributes;
+using NewLife;
+using NewLife.Collections;
 using NewLife.Imaging;
 using NewLife.Imaging.Drawing;
 using NewLife.Imaging.Rendering;
@@ -31,7 +33,6 @@ public class RenderBenchmarks
         _frame = ImageFrame.Create(Size, Size, PixelFormat.Rgba32);
         _canvas = new RenderCanvas(_frame);
         _canvas.Clear(ImageColor.White);
-
         _circle = new ImagePath();
         _circle.AddEllipse(Size / 2f, Size / 2f, 100, 100);
 
@@ -99,4 +100,117 @@ public class RenderBenchmarks
 
     [Benchmark]
     public void Skia_LinearGradientFill() => _skiaCanvas.DrawRect(16, 16, 200, 200, _skiaGradient);
+}
+
+/// <summary>UI 级文本基准：中文/英文/SQL/C# 混排的折行排版与绘制，对比每帧耗时与托管分配</summary>
+[MemoryDiagnoser]
+public class UiTextBenchmarks
+{
+    private const Single MaxWidth = 512;
+
+    private RenderFont _font;
+    private RenderFontCollection _fonts;
+    private RenderCanvas _canvas;
+    private RenderPaint _paint;
+    private RenderTextLayout _layout;
+    private SKTypeface _skiaTypeface;
+    private SKFont _skiaFont;
+    private SKPaint _skiaPaint;
+
+    /// <summary>40 段混排行；每段一行，绘制时按宽度折行</summary>
+    public static readonly String[] Lines =
+    [
+        "订单创建成功，共 12 件商品，实付金额 1,299.00 元，预计 2026-12-15 前送达。",
+        "SELECT Id, Name, Amount FROM Order WHERE CreateTime >= '2026-01-01' AND Status = 1 ORDER BY Id DESC;",
+        "public static IList<Order> Search(DateTime start, DateTime end, String? keyword, PageParameter page) => Order.FindAll(exp, page);",
+        "系统提示：磁盘剩余空间 12.4 GB，建议清理日志目录 C:\\Logs 下 7 天前的文件。",
+        "The quick brown fox jumps over the lazy dog while the renderer pipelines glyph runs into spans.",
+        "用户 张三 于 09:41 登录，来源 IP 10.0.12.37，已连续在线 3 小时 26 分钟。",
+        "var layout = RenderTextLayout.Create(text, fonts, maxWidth, RenderTextAlignment.Left);",
+        "缓存命中率 98.7%，平均响应 3.2 ms，P99 尾延迟 11.8 ms，较昨日下降 6.4%。",
+        "FAIL: retry 3/5 after System.Net.Sockets.SocketException (10061): Connection refused",
+        "《性能测试》文档共 42 轮优化记录，覆盖 PNG、JPEG、GIF、WebP 等格式的编解码与绘制。",
+    ];
+
+    [Params(40)]
+    public Int32 ParagraphCount { get; set; }
+
+    [GlobalSetup]
+    public void Setup()
+    {
+        _font = SystemFont();        _fonts = new RenderFontCollection(_font);
+        _canvas = new RenderCanvas(ImageFrame.Create((Int32)MaxWidth, 720, PixelFormat.Rgba32));
+        _paint = new RenderPaint { Color = ImageColor.FromRgb(32, 32, 32) };
+
+        var sb = Pool.StringBuilder.Get();
+        for (var i = 0; i < ParagraphCount; i++)
+        {
+            sb.Append(Lines[i % Lines.Length]);
+            sb.Append('\n');
+        }
+        _layout = RenderTextLayout.Create(sb.ToString(), _fonts, MaxWidth);
+
+        // Skia 对照：同一字体同一字号，用默认排版测量与绘制
+        _skiaTypeface ??= SKTypeface.FromFamilyName("Microsoft YaHei") ?? SKTypeface.Default;
+        _skiaFont = new SKFont(_skiaTypeface, _font.Size);
+        _skiaPaint = new SKPaint { Color = new SKColor(32, 32, 32), IsAntialias = true };
+    }
+
+    [GlobalCleanup]
+    public void Cleanup()
+    {
+        _skiaPaint?.Dispose();
+        _skiaFont?.Dispose();
+        _canvas = null;
+    }
+
+    [Benchmark]
+    public RenderTextLayout NewLife_Layout() => RenderTextLayout.Create(JoinText(), _fonts, MaxWidth);
+
+    [Benchmark]
+    public void NewLife_DrawLayout() => _canvas.DrawTextLayout(_layout, 0, 0, _paint);
+
+    [Benchmark]
+    public Single Skia_MeasureLayout()
+    {
+        var width = 0f;
+        foreach (var line in Lines) width += _skiaFont.MeasureText(line, _skiaPaint);
+        return width;
+    }
+
+    private static String _joined;
+    private static String JoinText()
+    {
+        if (_joined != null) return _joined;
+
+        var sb = Pool.StringBuilder.Get();
+        for (var i = 0; i < 40; i++)
+        {
+            sb.Append(Lines[i % Lines.Length]);
+            if (i < 39) sb.Append('\n');
+        }
+        return _joined = sb.ToString();
+    }
+
+    private static RenderFont SystemFont()
+    {
+        // TTC 集合与 CFF 轮廓目前解析不了，按“优先中文字体、再退到西文 TrueType”的顺序尝试
+        var folder = Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
+        foreach (var name in new[] { "msyh.ttf", "simhei.ttf", "arialuni.ttf", "simsunb.ttf", "arial.ttf" })
+        {
+            var path = Path.Combine(folder, name);
+            if (!File.Exists(path)) continue;
+
+            try
+            {
+                return RenderFont.FromFile(path, 14);
+            }
+            catch
+            {
+                // 该字体不是 glyf 轮廓，继续找下一个
+            }
+        }
+
+        throw new InvalidOperationException("No TrueType outline font (glyf) found in the system font folder");
+    }
 }

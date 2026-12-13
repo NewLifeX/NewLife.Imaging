@@ -134,7 +134,7 @@ public sealed partial class RenderCanvas
     #endregion
 
     #region 实现
-    private void DrawGeometry(ImagePointF[][] contours, Boolean[] closed, RenderPaintState paint, ImageFillRule fillRule)
+    private void DrawGeometry(ImagePointF[][] contours, Boolean[] closed, RenderPaintState paint, ImageFillRule fillRule, Single originY = 0)
     {
         switch (paint.Style)
         {
@@ -153,7 +153,7 @@ public sealed partial class RenderCanvas
         }
     }
 
-    private void FillContours(ImagePointF[][] contours, RenderPaintState paint, ImageFillRule fillRule)
+    private void FillContours(ImagePointF[][] contours, RenderPaintState paint, ImageFillRule fillRule, Single originY = 0)
     {
         if (contours == null || contours.Length == 0) return;
 
@@ -188,13 +188,20 @@ public sealed partial class RenderCanvas
 
         var noClip = !state.ClipsDirty && state.Mask == null;
         if (!noClip) AddDirty(left, top, right, bottom);
+        else if (_suspendDirty)
+        {
+            if (left < _textLeft) _textLeft = left;
+            if (top < _textTop) _textTop = top;
+            if (right > _textRight) _textRight = right;
+            if (bottom > _textBottom) _textBottom = bottom;
+        }
 
-        state.Matrix.TryInvert(out var inverse);
+        var inverse = GetInverse(state.Matrix, originY);
 
         // 裁剪区未被修改且无蒙版时，栅格化范围等于绘制区域，逐 span 精确登记脏区
         PathRasterizer.Fill(contours, fillRule, left, top, right, bottom, paint.AntiAlias, (y, x, coverage, offset, count) =>
         {
-            if (noClip) AddDirty(x, y, x + count, y + 1);
+            if (noClip && !_suspendDirty) AddDirty(x, y, x + count, y + 1);
 
             SpanBlender.BlendSpan(_target, y, x, coverage, offset, count, paint, inverse, state.Mask);
         });
@@ -251,6 +258,13 @@ public sealed partial class RenderCanvas
 
         var noClip = !state.ClipsDirty && state.Mask == null;
         if (!noClip) AddDirty(left, top, right, bottom);
+        else if (_suspendDirty)
+        {
+            if (left < _textLeft) _textLeft = left;
+            if (top < _textTop) _textTop = top;
+            if (right > _textRight) _textRight = right;
+            if (bottom > _textBottom) _textBottom = bottom;
+        }
 
         // 整数对齐 + 不透明纯色 + SourceOver + 无路径裁剪：整行直接写，不建覆盖率
         var aligned = x0 == (Single)Math.Floor(x0) && x1 == (Single)Math.Floor(x1) &&
@@ -267,7 +281,7 @@ public sealed partial class RenderCanvas
 
         var width = right - left;
         var coverage = new Byte[width];
-        state.Matrix.TryInvert(out var inverse);
+        var inverse = GetInverse(state.Matrix);
 
         for (var y = top; y < bottom; y++)
         {

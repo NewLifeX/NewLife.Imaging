@@ -213,7 +213,7 @@ public sealed class RenderTextLayout
             if (previousFont == run.Font) x += run.Font.GetKerning(previousGlyph, run.GlyphIndex);
 
             glyphs.Add(new RenderTextGlyph(run.CodePoint, run.Font, run.GlyphIndex, x));
-            x += run.Font.GetAdvance(run.GlyphIndex);
+            x += run.Font.GetCachedAdvance(run.GlyphIndex);
 
             previousFont = run.Font;
             previousGlyph = run.GlyphIndex;
@@ -232,7 +232,7 @@ public sealed class RenderTextLayout
         {
             if (previousFont == run.Font) width += run.Font.GetKerning(previousGlyph, run.GlyphIndex);
 
-            width += run.Font.GetAdvance(run.GlyphIndex);
+            width += run.Font.GetCachedAdvance(run.GlyphIndex);
 
             previousFont = run.Font;
             previousGlyph = run.GlyphIndex;

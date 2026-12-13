@@ -124,5 +124,83 @@ public sealed class RenderFont
 
         return path.CommandCount > 0;
     }
+
+    /// <summary>字形步进宽度缓存：排版换行时对同一字形的测量是热点</summary>
+    private readonly ConcurrentDictionary<Int32, Single> _advances = new();
+
+    /// <summary>获取字形步进宽度（像素），按字形缓存，包含合成加粗偏移</summary>
+    /// <param name="glyphIndex">字形索引</param>
+    /// <returns>步进宽度，非负</returns>
+    internal Single GetCachedAdvance(Int32 glyphIndex)
+    {
+        if (_advances.TryGetValue(glyphIndex, out var advance)) return advance;
+
+        advance = GetAdvance(glyphIndex);
+        if (_advances.Count >= MaxContourCache) _advances.Clear();
+        _advances[glyphIndex] = advance;
+
+        return advance;
+    }
+
+    /// <summary>获取字形折线轮廓（字体单位坐标，已按固定容差细分），结果随字形缓存</summary>
+    /// <param name="glyphIndex">字形索引</param>
+    /// <param name="contours">折线轮廓，未收录的字形为空数组</param>
+    /// <param name="closed">每条轮廓是否显式闭合</param>
+    /// <returns>字形是否可绘制</returns>
+    internal Boolean TryGetGlyphContours(Int32 glyphIndex, out ImagePointF[][] contours, out Boolean[] closed)
+    {
+        contours = [];
+        closed = [];
+
+        if (!_unitContours.TryGetValue(glyphIndex, out var entry))
+        {
+            if (!TryGetGlyphPath(glyphIndex, out var path)) return false;
+
+            var flattened = path.FlattenContours(ImageMatrix.Identity, GlyphTolerance, out var c);
+            entry = (flattened, c);
+            if (_unitContours.Count >= MaxContourCache) _unitContours.Clear();
+            _unitContours[glyphIndex] = entry;
+        }
+
+        contours = entry.Contours;
+        closed = entry.Closed;
+
+        return contours.Length > 0;
+    }
+
+    /// <summary>把字形折线的设计单位缩放到像素单位，结果随字号缓存</summary>
+    /// <param name="glyphIndex">字形索引</param>
+    /// <returns>像素单位的折线轮廓</returns>
+    internal (ImagePointF[][] Contours, Boolean[] Closed) GetGlyphContoursPixels(Int32 glyphIndex)
+    {
+        if (_pixelContours.TryGetValue(glyphIndex, out var entry)) return entry;
+
+        if (!TryGetGlyphContours(glyphIndex, out var contours, out var closed)) return ([], []);
+
+        var scale = PixelScale;
+        var pixels = new ImagePointF[contours.Length][];
+        for (var i = 0; i < contours.Length; i++)
+        {
+            var source = contours[i];
+            var mapped = new ImagePointF[source.Length];
+            for (var j = 0; j < source.Length; j++) mapped[j] = new ImagePointF(source[j].X * scale, source[j].Y * scale);
+            pixels[i] = mapped;
+        }
+
+        entry = (pixels, closed);
+        if (_pixelContours.Count >= MaxContourCache) _pixelContours.Clear();
+        _pixelContours[glyphIndex] = entry;
+
+        return entry;
+    }
+
+    /// <summary>字形折线容差（像素）</summary>
+    internal const Single GlyphTolerance = 0.25f;
+
+    private const Int32 MaxContourCache = 4096;
+
+    /// <summary>字形折线原始结果（字体单位坐标），与画布变换无关</summary>
+    private readonly ConcurrentDictionary<Int32, (ImagePointF[][] Contours, Boolean[] Closed)> _unitContours = new();
+    private readonly ConcurrentDictionary<Int32, (ImagePointF[][] Contours, Boolean[] Closed)> _pixelContours = new();
     #endregion
 }
