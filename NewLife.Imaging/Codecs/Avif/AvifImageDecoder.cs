@@ -86,6 +86,10 @@ internal static class AvifImageDecoder
         if (sequence == null || frameObu == null) return null;
         frame = Av1FrameParser.ParseFrame(payload, sequence, frameObu.Value);
 
+        // 环路恢复与超分辨率尚未实现：这两类码流若继续按当前流程解码会在 tile 数据上错位，
+        // 解出错误像素却当成成功，因此明确拒绝并返回 false，由调用方按“无可用帧”处理。
+        if (IsUnsupportedFrame(sequence, frame)) return null;
+
         var decoder = new Av1TileDecoder(payload, sequence, frame);
         for (var tile = 0; tile < frame.Tiles.Count; tile++) decoder.DecodeTile(tile);
         decoder.ApplyLoopFilter();
@@ -93,4 +97,11 @@ internal static class AvifImageDecoder
 
         return decoder;
     }
+
+    /// <summary>判断码流是否用到尚未实现的工具</summary>
+    /// <param name="sequence">序列头信息</param>
+    /// <param name="frame">帧头信息</param>
+    /// <returns>用到环路恢复或打开超分辨率时返回 true</returns>
+    internal static Boolean IsUnsupportedFrame(Av1SequenceInfo sequence, Av1FrameInfo frame) =>
+        frame != null && (frame.UsesLr || sequence != null && sequence.EnableSuperRes);
 }

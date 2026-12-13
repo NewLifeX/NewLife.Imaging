@@ -94,4 +94,30 @@ public class AvifColorConverterTests
 
         Assert.Empty(result);
     }
+
+    [Fact]
+    [DisplayName("带环路恢复的帧被判定为尚未支持")]
+    public void LoopRestorationFrameIsUnsupported()
+    {
+        var frame = new Av1FrameInfo { UsesLr = true };
+
+        Assert.True(AvifImageDecoder.IsUnsupportedFrame(new Av1SequenceInfo(), frame));
+    }
+
+    [Fact]
+    [DisplayName("开启超分辨率的序列被判定为尚未支持")]
+    public void SuperResSequenceIsUnsupported()
+    {
+        var sequence = new Av1SequenceInfo { EnableSuperRes = true };
+
+        Assert.True(AvifImageDecoder.IsUnsupportedFrame(sequence, new Av1FrameInfo()));
+    }
+
+    [Fact]
+    [DisplayName("普通帧与空帧不被误判为不支持")]
+    public void PlainFrameIsSupported()
+    {
+        Assert.False(AvifImageDecoder.IsUnsupportedFrame(new Av1SequenceInfo(), new Av1FrameInfo()));
+        Assert.False(AvifImageDecoder.IsUnsupportedFrame(new Av1SequenceInfo(), null));
+    }
 }

@@ -77,7 +77,7 @@ public sealed class AvifDecoder : ImageDecoder
     public override ImageFrame Decode(ReadOnlyMemory<Byte> data, ImageDecodeOptions options = null)
     {
         if (!AvifImageDecoder.TryDecode(data.Span, out var image, out _))
-            throw new InvalidDataException("The AVIF container has no decodable intra frame.");
+            throw new InvalidDataException("The AVIF container has no decodable intra frame, or uses AV1 tools that the managed decoder does not implement (loop restoration, super-resolution).");
 
         return ApplyOptions(CreateFrame(image), options);
     }
