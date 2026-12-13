@@ -267,28 +267,43 @@ while (1) {
 
 ## 6. 应该拆几个包？谁负责哪一层？
 
-先给结论：
+先给结论（2026-12-13 修订）：
 
-> **拆成 5+1 个主包**：图像库（现状）、UI 框架核心、渲染内核、每平台一个桥接、一个元包。**UI 层不应放进 NewLife.Imaging。**
+> **拆成 4+1 个包**：图像库（含光栅与绘制原语，现状）、UI 框架核心、每平台一个桥接、一个元包。**UI 层不应放进 NewLife.Imaging；渲染内核也留在 Imaging，不再单独成包。**
 
-### 6.1 为什么不放进 Imaging（客观评估）
+> 早期方案曾计划把渲染内核抽成独立的 `NewLife.Graphics` + `NewLife.Graphics.Skia`。经核算，**拆与不拆在打包结果上没有差别**（见 §6.1），故取消该层。
 
-**支持"放进去"的理由：**
+### 6.1 为什么不抽 NewLife.Graphics（修订）
 
-1. 你要"一个包搞定跨平台"，少装几个包确实省心。
-2. Imaging 已有渲染内核（`RenderCanvas`、光栅器、字形、脏区），放进去复用最充分。
-3. 现在就有 `Rendering`、`Composition`，很难说"它只是图像库"。
+**先说结论**：UI 引用渲染内核、渲染内核引用图像数据，**不管怎么拆，发布目录里必然同时有"图像库 DLL"和"UI DLL"**；多拆一个 Graphics 只会变成三个 DLL，没有任何收益。
 
-**支持"分开"的理由（我倾向这个）：**
+**拆开与不拆的对比：**
+
+| 场景 | 拆出 Graphics | 留在 Imaging |
+|---|---|---|
+| 普通项目引 Imaging | 2 个 DLL（Imaging + Graphics） | 1 个 DLL ✅ |
+| 桌面应用引 UI | 3 个 DLL（UI + Graphics + Imaging） | 2 个 DLL（UI + Imaging）✅ |
+| 验证码 / 加水印（要画字） | 需再装 Graphics | 装 Imaging 即可 ✅ |
+| 纯 UI 用户不想装编解码 | 需要 | 也被带上（可裁剪） |
+| 光栅内核独立复用（游戏、图表） | 可以 | 公共类型直接可用 |
+
+**关键判断**："想让 UI 少背编解码"这个理由站不住，因为 **UI 用的图本身就是 Imaging 定义的 `ImageFrame`**，UI 必然间接依赖 Imaging；依赖之间存在，只是看不见。既然依赖跑不掉，再多拆一层就是增加维护成本换不回来的那点"看起来分层更干净"。
+
+**为此保留的边界约定**（不靠拆包，靠代码规则守住）：
+
+1. **依赖方向单向**：`UI → Imaging`，Imaging 的编解码与渲染代码**不得**引用 UI 的类型。
+2. **渲染代码放在独立目录与命名空间**：`Rendering/`（状态化画布、光栅器、字形、脏区）与 `Drawing/`、`Fonts/`、`Composition/` 继续作为独立子命名空间，**不引用** `Window`/`Platform` 一类类型，将来若要拆包可原样搬走。
+3. **`Graphics.Skia` 不做**：主包纯托管，原生后端（Skia）目前没有明确需求；真要做时按"可选适配包"处理（与 `NewLife.Imaging.SkiaSharp` 同一定位），不新增主包依赖。
+4. **UI 单独成库**：控件、布局、事件、平台桥接放独立代码库，不进 Imaging。理由见下一节。
+
+**为什么不把 UI 也放进 Imaging**（仍成立）：
 
 1. **职责不同**：图像库关心"一张图怎么读写、怎么算"，UI 框架关心"用户怎么点、界面怎么变"。两者的测试方式、版本节奏、缺陷类型都不一样。
-2. **依赖方向会反过来**：现在 `Drawing`/`Rendering` **依赖** `Codecs`/`Processing`（`RenderCanvas` 直接用 `ImageCodecs` 编码、用 `ImagePixels` 转换格式，共 17 个文件）。UI 放进 Imaging，就会变成"UI 依赖编解码"，而**编解码不应该依赖 UI**。靠命名空间约定维持边界，一旦写错就破坏整个分层。
-3. **包体积**：编解码有约 5.4 万行（含 HEIC / AVIF / JPEG XL 等重型格式），UI 核心加控件集也不会小。绑在一起，只用图像的用户背着 UI，只用 UI 的用户背着 HEIC 解码器。
-4. **AOT 与平台矩阵**：编解码有 5 个目标框架，AOT 冒烟在 Linux/Windows 双跑；UI 要按平台后端独立发布，移动端还要 Android/iOS 专用 TFM。混在一起，CI 矩阵会变成笛卡尔积。
-5. **行业共识**：成熟框架几乎都拆了（见 §4.2），不是因为麻烦，而是包之间**生命周期不同**——后端随操作系统测试，核心随框架版本迭代。
-6. **"一个包"的诉求可以用元包解决**：元包只做"引用聚合"，不写代码。装一个元包等于装齐下面几个，用户体感和"一个包"一样。
+2. **发布节奏不同**：编解码随格式与 AOT 矩阵迭代，平台桥接随操作系统版本迭代，混在一起会让版本号与依赖矩阵互相牵制。
+3. **包体积**：编解码约 5.4 万行（含 HEIC / AVIF / JPEG XL），UI 控件与平台桥接也不小；如果只是数据处理场景，不应被 UI 版本绑架。
+4. **行业共识**：成熟框架把"渲染内核"和"控件框架"分开，但**不把渲染内核再对图像库拆一层**——Avalonia 的渲染部分就属于 `Avalonia.Base`，控件也在 `Avalonia.Base/Controls`，真正独立的是**平台后端**。
 
-**我的建议**：核心与后端分开，用元包兜住"一个包"的体验。
+**我的建议**：Imaging（含渲染内核）作为底座；UI 独立成库；平台桥接按操作系统拆；用元包兜住"装一个"的体验。
 
 ### 6.2 具体拆法
 
@@ -304,78 +319,69 @@ while (1) {
      ├─ 合成（Composition）
      └─ 字体（Fonts）
 
-目标（5 + 1）
-├─ NewLife.Imaging                 像素 / 编解码 / 处理 / 元数据        ← 现状主体，不依赖 UI
-├─ NewLife.Graphics                光栅 / 绘制原语 / 文字 / 合成 / 脏区    ← 从 Imaging 抽出
-├─ NewLife.Graphics.Skia           Skia 渲染后端（可选，带原生库）
-├─ NewLife.UI                      界面树 / 布局 / 样式 / 控件 / 事件
+目标（4 + 1）
+├─ NewLife.Imaging                 像素 / 编解码 / 处理 / 元数据 / 光栅 / 绘制原语 / 文字 / 合成 / 脏区
+├─ NewLife.UI                      界面树 / 布局 / 样式 / 控件 / 事件（独立代码库）
 ├─ NewLife.UI.Win32 / .X11 / .MacOS / .Android / .iOS   每平台窗口与呈现
-└─ NewLife.UI.Desktop              元包：UI + 当前桌面平台后端
+├─ NewLife.UI.Desktop              元包：UI + 当前桌面平台后端（不写代码）
+└─ （可选，暂不做）NewLife.Imaging.Skia   Skia 渲染后端，按适配包定位
 ```
-
-**命名理由**：叫 `NewLife.Graphics` 而不叫 `NewLife.Imaging.Rendering`，是因为它**不依赖图像库**，只依赖"像素缓冲契约"（一个很薄的接口），游戏、图表、矢量编辑器都能单独用。若更喜欢品牌统一，也可叫 `NewLife.Drawing` 或 `NewLife.Render`。
 
 ### 6.3 各包负责哪一层（对照十环节）
 
 | 包 | ①事件 | ②命中 | ③派发 | ④失效 | ⑤布局 | ⑥绘制指令 | ⑦光栅 | ⑧脏区回贴 | ⑨呈现 | ⑩显示 |
 |---|:--:|:--:|:--:|:--:|:--:|:--:|:--:|:--:|:--:|:--:|
-| **NewLife.Imaging** | | | | | | | | | | — |
-| **NewLife.Graphics** | | | | | | ✅ | ✅ | ✅ | | |
-| **NewLife.UI** | ✅ | | ✅ | ✅ | | 调用 Graphics | | | | |
-| **NewLife.UI.Win32 / X11 / macOS / Android / iOS** | 采集 ✅ | ✅ | 送 UI | | | | | 调用 CopyFrom | ✅ | |
-| **NewLife.Graphics.Skia** | | | | | | ✅（替代原生） | ✅ | | | |
+| **NewLife.Imaging** | | | | | | ✅ | ✅ | ✅ | | — |
+| **NewLife.UI** | ✅ | | ✅ | ✅ | ✅ | 调用 Imaging | | | | | |
+| **NewLife.UI.Win32 / X11 / macOS / Android / iOS** | 采集 ✅ | ✅ | 送 UI | | | | | 调用 CopyFrom | ✅ | | |
 
-> `NewLife.Graphics` 负责 ⑥⑦⑧；`NewLife.UI` 负责 ①③④⑤ 并把 ⑥ 委托给 Graphics；平台包负责 ①②⑨ 的"采集与呈现"。
+> `NewLife.Imaging` 负责 ⑥⑦⑧（`RenderCanvas` / 光栅器 / 字形 / 脏区已在内）；`NewLife.UI` 负责 ①③④⑤ 并把 ⑥ 委托给 Imaging；平台包负责 ①②⑨ 的"采集与呈现"。
 
-### 6.4 拆分最难的一步：Drawing/Rendering 现在依赖 Codecs
+### 6.4 留在 Imaging 里的渲染内核，边界怎么守
 
-代码里 `RenderCanvas`、`CompositionDocument`、`RenderImageShader` 等 17 个文件用了 `using NewLife.Imaging.Processing` 或 `NewLife.Imaging.Codecs`。要把 `Graphics` 独立，必须先理顺：
+不再拆包，但"渲染内核"（`Rendering/`、`Drawing/`、`Fonts/`、`Composition/`）仍在主包里。为了将来真需要拆时能原样搬走，代码上守住三条：
 
-| 当前依赖 | 具体用途 | 拆分办法 |
+| 约定 | 具体做法 | 目的 |
 |---|---|---|
-| `RenderCanvas.cs` → `ImageCodecs` | 编码 GIF 等 | 移到 `GifRenderWriter`（合成层），Graphics 不碰编解码 |
-| `CompositionDocument` / `CollageBuilder` → `ImageCodecs` | 保存结果文件 | 保留在 `NewLife.Imaging` 的 `Composition`，或改为"返回帧交给调用方编码" |
-| `Drawing` → `ImagePixels`（格式转换） | 像素读写 | 把"按像素格式读写"下沉成 Graphics 自己的像素工具，或引入薄接口 |
-| `RenderImageShader` → `ImagePixels` | 采样与格式转换 | 同上 |
-| `ProcessPipeline` / `LongImageSlicer` / `TilePyramid` → `Processing` | 处理算子 | 把处理算子留在 Imaging；Graphics 只接收"已经是像素的帧" |
+| 不引用界面类型 | 渲染代码不出现窗口、输入、控件类型 | 防止出现反向依赖 |
+| 不依赖具体文件格式解析 | 编解码只经 `ImageCodecs` 门面调用，渲染代码不直接读格式字节 | 保持"像素语义"边界 |
+| 目录即边界 | 渲染相关代码只在上述 4 个目录，`using` 不越过 `Window`/`Platform` | 将来拆包只需改 csproj |
 
-**拆分不是改个 csproj 引用，而是把双向依赖理顺成单向**：
+**依赖方向**（代码库层面）：
 
 ```text
-NewLife.Imaging ──(可选依赖)──► NewLife.Graphics
-       ▲                                ▲
-       │                                │
-       └──── NewLife.UI ────────────────┘
+NewLife.Imaging（像素 + 编解码 + 渲染内核）
+       ▲
+       │（UI 依赖 Imaging，不反向）
+NewLife.UI ──► NewLife.UI.Win32 / .X11 / .MacOS / .Android / .iOS
+       ▲
+NewLife.UI.Desktop（元包，聚合 UI + 当前桌面后端）
 ```
-
-注意方向：**Graphics 不依赖 Imaging**，Imaging 可以为"水印、验证码"等场景选择依赖 Graphics，但编解码本身不需要它。
 
 ### 6.5 和 Avalonia / Flutter 的对照
 
 | 我们的包 | Avalonia 对应 | Flutter 对应 |
 |---|---|---|
-| `NewLife.Graphics` | `Avalonia.Base` + `Avalonia.Skia` 的渲染部分 | engine（光栅 + 文字） |
+| `NewLife.Imaging`（含渲染内核） | `Avalonia.Base` 的渲染部分 + `Avalonia.Skia` | engine（光栅 + 文字） |
 | `NewLife.UI` | `Avalonia.Base` + `Avalonia.Controls` | framework（widgets/render/gestures） |
 | `NewLife.UI.Win32` | `Avalonia.Win32` | Windows embedder |
 | `NewLife.UI.X11` | `Avalonia.X11` | Linux embedder |
 | `NewLife.UI.MacOS` | `Avalonia.Native` | macOS embedder |
 | `NewLife.UI.Android` / `.iOS` | `Avalonia.Android` / `Avalonia.iOS` | Android / iOS embedder |
-| `NewLife.Graphics.Skia` | `Avalonia.Skia`（同一个东西） | 已被 Impeller 取代 |
 | 主题包 | `Avalonia.Themes.Fluent` | Material / Cupertino |
 
-我们的拆分方式与行业主流一致。这不是为了学谁，而是"平台差异必须隔离"这一事实决定的。
+和 Avalonia 相比，我们把"渲染内核"和"图像编解码"放在同一个包里——因为图像编解码也属于 Imaging 的同一层职责，拆开只会多一个 DLL 而用户仍会同时装上。**平台差异必须隔离**这一点我们与 Avalonia 完全一致。
 
 ### 6.6 推荐的推进顺序
 
 | 阶段 | 做什么 | 为什么先做 |
 |---|---|---|
-| 1 | 在 Imaging 内部把 `Drawing/Rendering` 的 `Codecs/Processing` 依赖改成单向 | 不拆包也能先理顺，风险最低 |
-| 2 | 抽 `NewLife.Graphics`，Imaging 改为引用它（编解码不动） | 验证拆分可行，编译与测试保持全绿 |
-| 3 | 在 Graphics 之上做 `NewLife.UI` 的界面树 + 布局 + 样式 | 纯托管，可单元测试，不需要窗口 |
-| 4 | 做 `NewLife.UI.Win32`，接上真实窗口 | 验证第 ⑨⑩ 环节 |
-| 5 | 做 X11 / macOS，观察实际工作量 | 决定是否真有必要支持全部桌面 |
-| 6 | Android / iOS 单独立项 | JNI 与 Objective-C 互操作成本最高，最后做 |
-| 7 | 出 `NewLife.UI.Desktop` 元包 | 给应用开发者"一个包"的体验 |
+| 1 | 在 Imaging 内部守住渲染内核的三条边界（§6.4） | 不拆包也能保证将来可拆，风险最低 |
+| 2 | 新建 UI 代码库，做界面树 + 布局 + 样式 | 纯托管，可单元测试，不需要窗口 |
+| 3 | 做 `NewLife.UI.Win32`，接上真实窗口 | 验证第 ⑨⑩ 环节 |
+| 4 | 做 X11 / macOS，观察实际工作量 | 决定是否真有必要支持全部桌面 |
+| 5 | Android / iOS 单独立项 | JNI 与 Objective-C 互操作成本最高，最后做 |
+| 6 | 出 `NewLife.UI.Desktop` 元包 | 给应用开发者"一个包"的体验 |
 
 ---
 
@@ -385,10 +391,13 @@ NewLife.Imaging ──(可选依赖)──► NewLife.Graphics
 提供元包：桌面应用加 `NewLife.UI.Desktop` 即可，移动应用加 `NewLife.UI.Android`/`.iOS`。普通用户不需要知道后面有几个包。
 
 **Q：Skia 后端可不可以不做？**
-可以。`NewLife.Graphics` 自带纯托管光栅；`Graphics.Skia` 只在"需要更高质量特效 + 接受原生依赖"时作为可选升级。这与 Imaging 现有设计原则一致（托管默认，原生可选）。
+可以，**目前就是不做**。主包自带纯托管光栅；将来需要更高质量特效时，按"可选适配包"的方式加入（和 `NewLife.Imaging.SkiaSharp` 一样，单独装、单独测），不改变主包定位。
 
 **Q：能不能只做 Windows？**
 可以，而且我建议先这样。五大平台的统一抽象很诱人，但 Linux（X11 与 Wayland 并存）、macOS（Objective-C 互操作）、Android（JNI + Activity 生命周期）每个都是独立的大工程。先做 Windows 验证"包的结构是对的"，再把同样的接口复制过去。
+
+**Q：能不能一个包同时跑 Windows / Linux / macOS？**
+不能直接"运行"。桌面程序必须和操作系统的窗口打交道，而窗口 API 各系统不同；.NET 能做的是**同一份代码按平台分别发布**。想把三个后端打进一个发布包并不难（每个桌面后端都很小），但发布包里总会带上"当前系统用不到的部分"，还需要自己写"运行时挑后端"的逻辑，收益有限，**默认按平台分开发布**。跨 CPU 架构（x64 / arm64 / 龙芯）则是 .NET 强项，`dotnet publish -r linux-arm64` 即可，纯托管代码无需改动。
 
 **Q：我们的 UI 会不会变成另一个 Avalonia？**
 不会，也不应该。目标是"轻量、够用"：重绘制、轻表单的场景（图像编辑器、日志台、监控面板、报表）优先，控件只做高频的十几个。**做小而精，不做大而全。**
@@ -397,4 +406,4 @@ NewLife.Imaging ──(可选依赖)──► NewLife.Graphics
 
 ## 8. 下一步
 
-代码上已完成三件与平台无关的优化（基准、文字热路径、脏区回放）。下一步按 §6.6 的阶段 1~3 推进：先理顺依赖，再抽 `NewLife.Graphics`，最后做 `NewLife.UI` 的界面树与布局。
+代码上已完成三件与平台无关的优化（基准、文字热路径、脏区回放）。下一步按 §6.6 推进：守住渲染内核边界（§6.4），新建 UI 代码库做界面树与布局，再验证 Windows 窗口链路。
