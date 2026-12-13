@@ -19,6 +19,8 @@
 
 纯托管 .NET 图像与 2D 渲染库：JPEG、PNG、GIF、BMP、ICO、QOI、PNM、TGA、HDR、EXR、PSD 编解码，像素处理、光栅绘制、状态化 2D 渲染与最小矢量填充、元数据，默认零原生依赖。
 
+渲染栈（像素模型、扫描线光栅、绘制指令、图层合成）按分层设计，可向上演进为轻量跨平台界面：窗口与控件规划在同一个包的 `Platform` 与 `UI` 命名空间，运行时探测系统图形库、缺失时回退纯托管。见 [图形与UI教程](Doc/图形与UI教程.md)。
+
 源码：https://github.com/NewLifeX/NewLife.Imaging  
 NuGet：`NewLife.Imaging`
 
@@ -238,6 +240,7 @@ NewLife 生态按依赖分层，各项目独立版本、独立发版。下面的
 | [竞品分析](Doc/竞品分析.md) | 与主流 .NET 图像库的方案对比 |
 | [使用规范](Doc/使用规范.md) | 面向 Office / Cube / Vision 等上层库的接入约定 |
 | [常用场景指南](Doc/常用场景指南.md) | 缩图、转格式、压缩、缩略图、照片元数据、图上文字与图表海报动画的代码示例 |
+| [图形与UI教程](Doc/图形与UI教程.md) | 图形学分层、各平台内置图形库、Avalonia 式分层对照、已有与待补能力 |
 | [更新记录](Doc/ChangeLog.md) | 版本发布历史 |
 | [示例](Samples/ImagingDemo) | 可运行的控制台示例 |
 
