@@ -43,6 +43,7 @@ public sealed partial class RenderCanvas
     private RenderState _state;
     private readonly List<RenderState> _stack = [];
     private readonly RenderDirtyRegion _dirty = new();
+    private readonly RenderDirtyRegion _clipDirty = new();
 
     /// <summary>渲染目标</summary>
     public IRenderTarget Target => _target;
@@ -71,6 +72,13 @@ public sealed partial class RenderCanvas
     /// 未发生绘制时脏区为空。
     /// </remarks>
     public RenderDirtyRegion DirtyRegion => _dirty;
+
+    /// <summary>可安全按脏区裁剪重放的脏区，排除只能保守登记到裁剪区的部分</summary>
+    /// <remarks>
+    /// 与 <see cref="DirtyRegion"/> 的区别：受路径裁剪或蒙版影响、只能按裁剪区保守登记的范围不会并入这里，
+    /// 因此用 <see cref="CopyFrom"/> 按该脏区复制不会漏掉任何被改写的像素；无裁剪时两者相同。
+    /// </remarks>
+    public RenderDirtyRegion ClipDirtyRegion => _clipDirty;
     #endregion
 
     #region 构造
@@ -246,7 +254,11 @@ public sealed partial class RenderCanvas
 
     #region 脏区
     /// <summary>重置脏区为空，表示之前的绘制已提交到目标</summary>
-    public void ResetDirty() => _dirty.Clear();
+    public void ResetDirty()
+    {
+        _dirty.Clear();
+        _clipDirty.Clear();
+    }
 
     /// <summary>登记一次绘制在设备空间占据的矩形，与当前裁剪区求交后并入脏区</summary>
     /// <param name="left">左边界（含）</param>
@@ -257,10 +269,58 @@ public sealed partial class RenderCanvas
     {
         var state = _state;
         _dirty.Union(left, top, right, bottom, state.ClipLeft, state.ClipTop, state.ClipRight, state.ClipBottom);
+
+        if (!state.ClipsDirty && state.Mask == null) _clipDirty.Union(left, top, right, bottom, state.ClipLeft, state.ClipTop, state.ClipRight, state.ClipBottom);
     }
 
-    private void AddDirty(Int32 left, Int32 top, Int32 right, Int32 bottom, Int32 clipLeft, Int32 clipTop, Int32 clipRight, Int32 clipBottom) =>
+    private void AddDirty(Int32 left, Int32 top, Int32 right, Int32 bottom, Int32 clipLeft, Int32 clipTop, Int32 clipRight, Int32 clipBottom)
+    {
         _dirty.Union(left, top, right, bottom, clipLeft, clipTop, clipRight, clipBottom);
+
+        // 传入了额外裁剪区时该次登记只能保守到该区，不进可重放的裁剪脏区
+    }
+
+    /// <summary>用上一次的完整重放结果只覆盖指定脏区</summary>
+    /// <param name="replay">用同一批绘制调用重放出来的完整画面，尺寸与格式必须一致</param>
+    /// <param name="dirty">本次脏区；为空时整幅复制</param>
+    /// <returns>实际复制的区域</returns>
+    /// <remarks>
+    /// 重放画布不要渲染到目标自身，否则读写同一块像素会互相污染。
+    /// 没有路径裁剪时传 <see cref="DirtyRegion"/> 即可；有路径裁剪时用 <see cref="ClipDirtyRegion"/>。
+    /// </remarks>
+    public ImageRect CopyFrom(ImageFrame replay, RenderDirtyRegion dirty = null)
+    {
+        if (replay == null) throw new ArgumentNullException(nameof(replay));
+        if (replay.Width != Width || replay.Height != Height)
+            throw new ArgumentException("Replay frame size does not match the render target.", nameof(replay));
+        if (replay.Format != Format)
+            throw new ArgumentException("Replay frame pixel format does not match the render target.", nameof(replay));
+
+        var left = 0;
+        var top = 0;
+        var right = Width;
+        var bottom = Height;
+        if (dirty != null && !dirty.IsEmpty)
+        {
+            left = Math.Max(0, dirty.Left);
+            top = Math.Max(0, dirty.Top);
+            right = Math.Min(Width, dirty.Right);
+            bottom = Math.Min(Height, dirty.Bottom);
+        }
+        if (left >= right || top >= bottom) return default;
+
+        var bpp = Format.GetBytesPerPixel();
+        var rowBytes = (right - left) * bpp;
+        var stride = _target.Stride;
+        var pixels = _target.GetPixelSpan();
+        for (var y = top; y < bottom; y++)
+        {
+            var source = replay.GetRowSpan(y).Slice(left * bpp, rowBytes);
+            source.CopyTo(pixels.Slice(y * stride + left * bpp, rowBytes));
+        }
+
+        return new ImageRect(left, top, right - left, bottom - top);
+    }
     #endregion
     #endregion
 

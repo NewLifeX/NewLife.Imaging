@@ -172,6 +172,64 @@ public class RenderDirtyRegionTests
         Assert.Equal(255, row[3]);
     }
 
+    #region 可重放脏区
+    [Fact]
+    [DisplayName("CopyFrom 只覆盖脏区，与整幅重放逐像素一致")]
+    public void CopyFromMatchesFullReplay()
+    {
+        var canvas = new RenderCanvas(CreateWhite(64, 48));
+        var paint = new RenderPaint { Color = ImageColor.FromRgb(200, 30, 30) };
+
+        canvas.FillRect(4, 4, 20, 20, paint);
+        canvas.DrawLine(2, 40, 60, 40, new RenderPaint { Color = ImageColor.Black, Style = RenderPaintStyle.Stroke, StrokeWidth = 2 });
+
+        // 模拟“重放画布”：同一批绘制调用画到空白帧
+        var replay = CreateWhite(64, 48);
+        var replayCanvas = new RenderCanvas(replay);
+        replayCanvas.FillRect(4, 4, 20, 20, paint);
+        replayCanvas.DrawLine(2, 40, 60, 40, new RenderPaint { Color = ImageColor.Black, Style = RenderPaintStyle.Stroke, StrokeWidth = 2 });
+
+        var dirty = canvas.ClipDirtyRegion;
+        Assert.False(dirty.IsEmpty);
+
+        // 模拟“上一帧已是干净画面”，再用重放结果按脏区回贴：脏区外保持不变，脏区内与重放一致
+        var other = CreateWhite(64, 48);
+        var copied = new RenderCanvas(other).CopyFrom(replay, dirty);
+        Assert.Equal(dirty.Right - dirty.Left, copied.Width);
+
+        var expected = other.ToArray();
+        var actual = replay.ToArray();
+        var bpp = 4;
+        for (var y = dirty.Top; y < dirty.Bottom; y++)
+        {
+            var offset = (y * 64 + dirty.Left) * bpp;
+            var count = (dirty.Right - dirty.Left) * bpp;
+            Array.Copy(actual, offset, expected, offset, count);
+        }
+        Assert.Equal(expected, other.ToArray());
+    }
+
+    [Fact]
+    [DisplayName("路径裁剪下的保守登记不进入可重放脏区")]
+    public void ClipDirtyRegionExcludesConservativeMarks()
+    {
+        var frame = ImageFrame.Create(32, 32, PixelFormat.Rgba32);
+        var canvas = new RenderCanvas(frame);
+
+        canvas.FillRect(2, 2, 10, 10, new RenderPaint { Color = ImageColor.Red });
+        Assert.False(canvas.ClipDirtyRegion.IsEmpty);
+
+        canvas.ResetDirty();
+        var clip = new ImagePath();
+        clip.AddRectangle(1, 1, 19, 19);
+        canvas.ClipPath(clip);
+        canvas.FillRect(4, 4, 6, 6, new RenderPaint { Color = ImageColor.Blue });
+
+        Assert.False(canvas.DirtyRegion.IsEmpty);
+        Assert.True(canvas.ClipDirtyRegion.IsEmpty);
+    }
+    #endregion
+
     [Fact]
     [DisplayName("常量 Alpha 合成与 SourceOver 混合结果一致")]
     public void KernelBlendMatchesSourceOver()
