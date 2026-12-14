@@ -36,22 +36,32 @@ internal static class Av1FrameHeaderWriter
 
         // ---- quantization_params ----
         writer.WriteBits((UInt32)baseQIndex, 8);
-        // 三个平面的 dc/ac 量化增量全为 0
-        writer.WriteBit(false);     // diff_uv_delta
-        writer.WriteBit(false);     // delta_q_y_dc
-        writer.WriteBit(false);     // delta_q_u_dc
-        writer.WriteBit(false);     // delta_q_u_ac
-        writer.WriteBit(false);     // delta_q_v_dc
-        writer.WriteBit(false);     // delta_q_v_ac
+        writer.WriteBit(false);     // delta_q_y_dc (ReadDeltaQ：首比特 0 表示 0)
+
+        if (!sequence.Monochrome)
+        {
+            if (sequence.SeparateUvDeltaQ) writer.WriteBit(false);  // diff_uv_delta
+            writer.WriteBit(false);     // delta_q_u_dc
+            writer.WriteBit(false);     // delta_q_u_ac
+            // diffUv=0 时 V 复制自 U，无需再写
+        }
+
+        writer.WriteBit(false);     // using_qmatrix
 
         // ---- segmentation_params ----
         writer.WriteBit(false);     // segmentation_enabled
 
-        // base_q_idx == 0 时不写 delta_q_present
-        // ---- loop_filter_params（无损且工具关闭时仍写基础字段）----
-        WriteLoopFilter(writer, sequence, baseQIndex);
+        // base_q_idx > 0 时写 delta_q_present（本编码器不启用块级增量 Q）
+        if (baseQIndex > 0) writer.WriteBit(false);
 
-        // ---- tx_mode：无损时隐含 ONLY_4X4，不写 ----
+        // ---- loop_filter_params / cdef / restoration ----
+        // 序列级 CDEF 与环路恢复关闭，仅按解析器的 CodedLossless 判定决定是否写环路滤波字段
+        var codedLossless = baseQIndex == 0;
+        if (!codedLossless) WriteLoopFilter(writer, sequence, baseQIndex);
+
+        // ---- tx_mode：无损时隐含 ONLY_4X4，不写；否则写 1 位（0=LARGEST）----
+        if (!codedLossless) writer.WriteBit(false);
+
         writer.WriteBit(false);     // reduced_tx_set
 
         writer.ByteAlign();
@@ -87,13 +97,15 @@ internal static class Av1FrameHeaderWriter
     {
         // level_y：无损时取 0
         var level = baseQIndex == 0 ? 0 : 1;
-        writer.WriteBits((UInt32)level, 6);
 
-        // level_u / level_v：单色时跳过
-        if (!sequence.Monochrome)
+        // 字段布局与 Av1FrameParser.ReadLoopFilter 对称：始终写 level_y / level_u；
+        // 非单色且 y/u 任一非零时再写 level_v / level_uv
+        writer.WriteBits((UInt32)level, 6);     // level_y
+        writer.WriteBits((UInt32)level, 6);     // level_u
+        if (!sequence.Monochrome && level != 0)
         {
-            writer.WriteBits((UInt32)level, 6);
-            writer.WriteBits((UInt32)level, 6);
+            writer.WriteBits((UInt32)level, 6);     // level_v
+            writer.WriteBits((UInt32)level, 6);     // level_uv
         }
 
         writer.WriteBits(0, 3);     // sharpness

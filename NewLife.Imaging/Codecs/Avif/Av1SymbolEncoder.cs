@@ -120,29 +120,137 @@ internal sealed class Av1SymbolEncoder
         var window = (Full - 1) ^ initial;
         for (var i = Window - 1; i >= 0; i--) WriteBit((window >> i) & 1);
 
-        // 逐符号推进：nv 相对当前步下界，归一位决定下一步 value
-        var value = initial;
+        // 尝试带“终止位”约束的补齐：把整条归一化比特流最后 15 位做成 1 后跟 14 个 0，
+        // 这样解码端 ExitSymbol 的尾部校验（trailing 位为 1，其后到字节对齐全 0）即可通过。
+        var padded = new Int32[steps.Length];
+        if (TryFillPadded(steps, initial, padded))
+        {
+            for (var index = 0; index < steps.Length; index++)
+            {
+                var bits = steps[index].Bits;
+                var value = padded[index];
+                for (var i = bits - 1; i >= 0; i--) WriteBit((value >> i) & 1);
+            }
+
+            // 已含终止位，只需补齐字节
+            while (_partialBits != 0) WriteBit(0);
+
+            return;
+        }
+
+        // 退化路径：沿用无终止约束的搜索
+        var current = initial;
         for (var index = 0; index < steps.Length - 1; index++)
         {
             var step = steps[index];
-            var nv = value - step.Lower;
+            var nv = current - step.Lower;
             var bits = step.Bits;
             var limit = 1 << bits;
-            var padded = 0;
+            var pad = 0;
             var candidate = 0;
 
             for (var p = 0; p < limit; p++)
             {
                 candidate = p ^ (((nv + 1) << bits) - 1);
-                if (Feasible(candidate, steps, index + 1)) { padded = p; break; }
+                if (Feasible(candidate, steps, index + 1)) { pad = p; break; }
             }
 
-            for (var i = bits - 1; i >= 0; i--) WriteBit((padded >> i) & 1);
+            for (var i = bits - 1; i >= 0; i--) WriteBit((pad >> i) & 1);
 
-            value = candidate;
+            current = candidate;
         }
 
         FlushBits();
+    }
+
+    /// <summary>在满足可行性的前提下，为每一步选取补齐值，使归一化比特流末尾 15 位为终止位模式</summary>
+    /// <param name="steps">规划结果</param>
+    /// <param name="initial">首窗口值</param>
+    /// <param name="padded">输出的各步补齐值</param>
+    /// <returns>找到合法解返回 true</returns>
+    private static Boolean TryFillPadded(Step[] steps, Int32 initial, Int32[] padded)
+    {
+        var n = steps.Length;
+        var totalBits = 0;
+        for (var i = 0; i < n; i++) totalBits += steps[i].Bits;
+        if (totalBits < 15) return false;
+
+        // 末尾 15 位终止位模式：最高位 1，其余 0
+        var term = 1 << 14;
+
+        // 从后往前确定每个受约束步骤中必须匹配的位段，再正向回溯搜索
+        // 计算每个步骤的位在归一化流中的起始偏移
+        var offset = new Int32[n];
+        var acc = 0;
+        for (var i = 0; i < n; i++)
+        {
+            offset[i] = acc;
+            acc += steps[i].Bits;
+        }
+
+        // 正向深度优先
+        var index = 0;
+        var value = initial;
+        var stackP = new Int32[n];
+        var stackCandidate = new Int32[n];
+        var nextP = new Int32[n];
+
+        while (index >= 0 && index < n)
+        {
+            var step = steps[index];
+            var bits = step.Bits;
+            var limit = 1 << bits;
+            var p = nextP[index];
+            var chosen = false;
+            for (; p < limit; p++)
+            {
+                if (!MatchesTerm(offset[index], bits, p, term, totalBits)) continue;
+
+                var nv = value - step.Lower;
+                if (nv < 0) continue;
+                var candidate = p ^ (((nv + 1) << bits) - 1);
+                if (index < n - 1 && !Feasible(candidate, steps, index + 1)) continue;
+
+                stackP[index] = p;
+                stackCandidate[index] = candidate;
+                nextP[index] = p + 1;
+                index++;
+                if (index < n) nextP[index] = 0;
+                value = candidate;
+                chosen = true;
+                break;
+            }
+
+            if (!chosen)
+            {
+                nextP[index] = 0;
+                index--;
+                if (index >= 0) value = index == 0 ? initial : stackCandidate[index - 1];
+            }
+        }
+
+        if (index < 0) return false;
+
+        Array.Copy(stackP, padded, n);
+
+        return true;
+    }
+
+    /// <summary>检查某步补齐位与终止位模式在重叠区是否一致</summary>
+    private static Boolean MatchesTerm(Int32 stepOffset, Int32 bits, Int32 p, Int32 term, Int32 totalBits)
+    {
+        var termStart = totalBits - 15;
+        for (var j = 0; j < bits; j++)
+        {
+            var global = stepOffset + j;
+            if (global < termStart || global >= totalBits) continue;
+
+            var termBit = (term >> (totalBits - 1 - global)) & 1;
+            var bit = (p >> (bits - 1 - j)) & 1;
+            if (bit != termBit) return false;
+        }
+
+        return true;
     }
 
     /// <summary>正向规划每一步的区间与归一化位数</summary>

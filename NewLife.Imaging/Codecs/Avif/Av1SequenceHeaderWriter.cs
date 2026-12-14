@@ -68,19 +68,27 @@ internal static class Av1SequenceHeaderWriter
         // 规范未描述色彩时，子采样由档次隐含：profile 0 固定 4:2:0，profile 1 固定 4:4:4，
         // profile 2 才显式写出（12 位时可再细分 4:2:2 / 4:4:0）。这与解析器的分支一一对应。
         writer.WriteBit(false);     // color_range = studio
+        var subX = sequence.SubsamplingX;
+        var subY = sequence.SubsamplingY;
         if (sequence.SeqProfile == 0)
         {
-            // 4:2:0，隐含不写
+            subX = 1;
+            subY = 1;
         }
         else if (sequence.SeqProfile == 1)
         {
-            // 4:4:4，隐含不写
+            subX = 0;
+            subY = 0;
         }
         else if (sequence.BitDepth == 12 && (sequence.SubsamplingX != 1 || sequence.SubsamplingY != 1))
         {
             writer.WriteBit(sequence.SubsamplingX != 0);
             writer.WriteBit(sequence.SubsamplingX != 0 && sequence.SubsamplingY != 0);
         }
+
+        // 与解析器对齐：子采样同时存在时写 chroma_sample_position(2)，随后写 separate_uv_delta_q(1)
+        if (subX != 0 && subY != 0) writer.WriteBits((UInt32)(sequence.ChromaSamplePosition & 3), 2);
+        writer.WriteBit(sequence.SeparateUvDeltaQ);
     }
 
     private static Int32 BitLength(UInt32 value)

@@ -83,6 +83,28 @@ public class AvifEncoderTests
     }
 
     [Fact]
+    [DisplayName("编码产物瓦片尾部填充通过规范校验 (ExitOk)")]
+    public void TileExitOk()
+    {
+        var source = CreateGradient(16, 16);
+        var data = new AvifEncoder().Encode(source, new ImageEncodeOptions { Quality = 90 });
+        var info = AvifReader.Read(data);
+
+        Av1SequenceInfo sequence = null;
+        Av1FrameInfo frame = null;
+        foreach (var obu in AvifReader.EnumerateObus(info.PrimaryPayload, 0, info.PrimaryPayload.Length))
+        {
+            if (obu.Type == Av1ObuType.SequenceHeader) sequence = Av1FrameParser.ParseSequence(info.PrimaryPayload, obu);
+            else if (obu.Type == Av1ObuType.Frame) frame = Av1FrameParser.ParseFrame(info.PrimaryPayload, sequence, obu);
+        }
+
+        Assert.NotNull(frame);
+        var decoder = new Av1TileDecoder(info.PrimaryPayload, sequence, frame);
+        for (var tile = 0; tile < frame.Tiles.Count; tile++) decoder.DecodeTile(tile);
+        Assert.True(decoder.ExitOk, "瓦片尾部填充校验失败。");
+    }
+
+    [Fact]
     [DisplayName("编码器拒绝空帧与空写入器")]
     public void RejectsInvalidArguments()
     {
