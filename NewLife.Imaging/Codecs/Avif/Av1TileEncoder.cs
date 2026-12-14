@@ -102,7 +102,7 @@ internal sealed partial class Av1TileEncoder
     private readonly Int32[] _planeWidths = new Int32[PlaneCount];
     private readonly Int32[] _planeHeights = new Int32[PlaneCount];
 
-    private readonly List<(UInt16[] Cdf, Int32 Offset, Int32 Width, Int32 Symbol)> _symbols = [];
+    private readonly List<(UInt16[] Cdf, Int32 Offset, Int32 Width, Int32 Symbol, Boolean Adapt)> _symbols = [];
     private readonly UInt16[][] _cdf;
 
     // 块级上下文（与解码器同构）

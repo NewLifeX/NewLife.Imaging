@@ -39,7 +39,7 @@ internal sealed class Av1SymbolEncoder
     /// <param name="items">符号及其 CDF 段（表、起始偏移、宽度）</param>
     /// <returns>有效字节数</returns>
     /// <remarks>用于把 tile 里不同语法元素的符号串成一条算术编码流。</remarks>
-    public Int32 WriteSymbols(IReadOnlyList<(UInt16[] Cdf, Int32 Offset, Int32 Width, Int32 Symbol)> items)
+    public Int32 WriteSymbols(IReadOnlyList<(UInt16[] Cdf, Int32 Offset, Int32 Width, Int32 Symbol, Boolean Adapt)> items)
     {
         if (items == null) throw new ArgumentNullException(nameof(items));
         if (items.Count == 0) return 0;
@@ -97,13 +97,13 @@ internal sealed class Av1SymbolEncoder
 
     private void Encode(UInt16[] cdf, Int32 n, IReadOnlyList<Int32> symbols)
     {
-        var items = new (UInt16[], Int32, Int32, Int32)[symbols.Count];
-        for (var i = 0; i < symbols.Count; i++) items[i] = (cdf, 0, n + 1, symbols[i]);
+        var items = new (UInt16[], Int32, Int32, Int32, Boolean)[symbols.Count];
+        for (var i = 0; i < symbols.Count; i++) items[i] = (cdf, 0, n + 1, symbols[i], true);
 
         Encode(items);
     }
 
-    private void Encode(IReadOnlyList<(UInt16[] Cdf, Int32 Offset, Int32 Width, Int32 Symbol)> items)
+    private void Encode(IReadOnlyList<(UInt16[] Cdf, Int32 Offset, Int32 Width, Int32 Symbol, Boolean Adapt)> items)
     {
         var steps = Plan(items);
 
@@ -254,7 +254,7 @@ internal sealed class Av1SymbolEncoder
     }
 
     /// <summary>正向规划每一步的区间与归一化位数</summary>
-    private Step[] Plan(IReadOnlyList<(UInt16[] Cdf, Int32 Offset, Int32 Width, Int32 Symbol)> items)
+    private Step[] Plan(IReadOnlyList<(UInt16[] Cdf, Int32 Offset, Int32 Width, Int32 Symbol, Boolean Adapt)> items)
     {
         // 每个 CDF 段各自自适应，按表+偏移缓存克隆体
         var copies = new Dictionary<(UInt16[], Int32), UInt16[]>();
@@ -280,8 +280,8 @@ internal sealed class Av1SymbolEncoder
             steps[i] = new Step(lower, upper, width << bits, bits);
             range = width << bits;
 
-            // 与解码器一致：禁用自适应时保持 CDF 不变
-            if (!DisableCdfUpdate) Adapt(copy, item.Offset, n, item.Symbol);
+            // 与解码器一致：禁用自适应或该符号不参与自适应时保持 CDF 不变
+            if (item.Adapt && !DisableCdfUpdate) Adapt(copy, item.Offset, n, item.Symbol);
         }
 
         return steps;

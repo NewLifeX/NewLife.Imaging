@@ -13,7 +13,7 @@ internal sealed partial class Av1TileEncoder
             throw new ArgumentOutOfRangeException(nameof(row), $"CDF {id} row {row} 越界（offset={offset}, len={_cdf[(Int32)id].Length}, width={_widths[(Int32)id]}）。");
         if (symbol < 0 || symbol >= _widths[(Int32)id] - 1)
             throw new ArgumentOutOfRangeException(nameof(symbol), $"CDF {id} 符号 {symbol} 超出字母表 {_widths[(Int32)id] - 1}。");
-        _symbols.Add((_cdf[(Int32)id], offset, _widths[(Int32)id], symbol));
+        _symbols.Add((_cdf[(Int32)id], offset, _widths[(Int32)id], symbol, true));
     }
 
     private void WriteLiteral(Int32 value, Int32 bits)
@@ -22,7 +22,7 @@ internal sealed partial class Av1TileEncoder
         for (var i = bits - 1; i >= 0; i--)
         {
             var bit = (value >> i) & 1;
-            _symbols.Add((EquiprobableCdf, 0, 3, bit));
+            _symbols.Add((EquiprobableCdf, 0, 3, bit, false));
         }
     }
 
@@ -76,7 +76,7 @@ internal sealed partial class Av1TileEncoder
 
         // 构造临时 CDF 并写入共享符号表
         var temp = new UInt16[] { (UInt16)(32768 - psum), 32768, 0 };
-        _symbols.Add((temp, 0, 3, split ? 1 : 0));
+        _symbols.Add((temp, 0, 3, split ? 1 : 0, true));
     }
     #endregion
 
