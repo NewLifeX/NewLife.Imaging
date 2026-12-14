@@ -59,7 +59,7 @@ internal static class AvifEncoderCore
         var tileEncoder = new Av1TileEncoder(sequence, frameInfo, source, planeWidths, planeHeights, frameInfo.BaseQIndex);
         var tileData = tileEncoder.EncodeTile();
 
-        var frameHeader = Av1FrameHeaderWriter.Write(sequence, frameInfo.BaseQIndex, disableCdfUpdate: true);
+        var frameHeader = Av1FrameHeaderWriter.Write(sequence, frameInfo.BaseQIndex, disableCdfUpdate: false);
 
         // 帧 OBU 负载 = 帧头 + 瓦片数据（单瓦片无瓦片组头位）
         var payload = new Byte[frameHeader.Length + tileData.Length];

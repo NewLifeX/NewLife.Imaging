@@ -222,7 +222,7 @@ internal sealed partial class Av1TileEncoder
             }
         }
 
-        var encoder = new Av1SymbolEncoder { DisableCdfUpdate = true };
+        var encoder = new Av1SymbolEncoder { DisableCdfUpdate = false };
         var length = encoder.WriteSymbols(_symbols);
         _exitOk = length > 0;
 
