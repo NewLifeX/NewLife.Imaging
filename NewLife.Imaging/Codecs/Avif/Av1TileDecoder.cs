@@ -985,7 +985,16 @@ internal sealed partial class Av1TileDecoder
         }
     }
 
-    private Int32 Read(CdfId id, Int32 row) => _symbols.ReadSymbol(_cdf[(Int32)id], row * _widths[(Int32)id], _widths[(Int32)id]);
+    /// <summary>调试用：记录符号读取顺序（id、行、值）</summary>
+    public List<(Int32 Id, Int32 Row, Int32 Symbol)> Trace;
+
+    private Int32 Read(CdfId id, Int32 row)
+    {
+        var symbol = _symbols.ReadSymbol(_cdf[(Int32)id], row * _widths[(Int32)id], _widths[(Int32)id]);
+        if (Trace != null) Trace.Add(((Int32)id, row, symbol));
+
+        return symbol;
+    }
 
     private static Int32 Clip3(Int32 min, Int32 max, Int32 value) => value < min ? min : value > max ? max : value;
     #endregion

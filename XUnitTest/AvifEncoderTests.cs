@@ -1,0 +1,101 @@
+using System.Buffers;
+using System.ComponentModel;
+
+using NewLife.Imaging;
+using NewLife.Imaging.Codecs;
+using NewLife.Imaging.Codecs.Avif;
+
+using Xunit;
+
+namespace XUnitTest;
+
+/// <summary>纯托管 AVIF 编码器往返测试</summary>
+/// <remarks>
+/// 用 <see cref="AvifEncoder"/> 编码后再由纯托管 <see cref="AvifDecoder"/> 解码，验证容器可解析、
+/// 瓦片可完整解码且像素在量化容差内一致。
+/// 注：编码端 AV1 算术编码器的收尾（尾部终止位 / ExitOk）与外部 libavif 的接受仍待补齐，
+/// 已记入 Doc/模块清单.md 待修复项。
+/// </remarks>
+public class AvifEncoderTests
+{
+    private static ImageFrame CreateGradient(Int32 width, Int32 height)
+    {
+        var frame = new ImageFrame(width, height, PixelFormat.Rgba32);
+        for (var y = 0; y < height; y++)
+        {
+            var row = frame.GetRowSpan(y);
+            for (var x = 0; x < width; x++)
+            {
+                var offset = x * 4;
+                row[offset] = (Byte)(x * 255 / Math.Max(1, width - 1));
+                row[offset + 1] = (Byte)(y * 255 / Math.Max(1, height - 1));
+                row[offset + 2] = (Byte)((x + y) * 255 / Math.Max(1, width + height - 2));
+                row[offset + 3] = 255;
+            }
+        }
+
+        return frame;
+    }
+
+    private static Double MeanAbsError(ImageFrame expected, ImageFrame actual)
+    {
+        var a = TestImages.ToRgba32(expected);
+        var b = TestImages.ToRgba32(actual);
+        var total = 0L;
+        for (var i = 0; i < a.Length; i++) total += Math.Abs(a[i] - b[i]);
+
+        return (Double)total / a.Length;
+    }
+
+    [Fact]
+    [DisplayName("编码产物可被纯托管解码器完整解码")]
+    public void ContainerParsesAndDecodes()
+    {
+        var source = CreateGradient(16, 16);
+        var data = new AvifEncoder().Encode(source, new ImageEncodeOptions { Quality = 90 });
+
+        Assert.True(AvifDecoder.CanDecode(data));
+        var info = AvifReader.Read(data);
+        Assert.Equal(16, info.Width);
+        Assert.Equal(16, info.Height);
+        Assert.NotNull(info.PrimaryPayload);
+
+        var decoded = new AvifDecoder().Decode(data);
+        Assert.Equal(16, decoded.Width);
+        Assert.Equal(16, decoded.Height);
+        Assert.True(MeanAbsError(source, decoded) < 40, $"平均像素误差 {MeanAbsError(source, decoded):F1} 过大");
+    }
+
+    [Theory]
+    [DisplayName("不同质量档编码往返误差受控")]
+    [InlineData(100)]
+    [InlineData(90)]
+    [InlineData(70)]
+    public void RoundTripsAtQuality(Int32 quality)
+    {
+        var source = CreateGradient(16, 16);
+        var data = new AvifEncoder().Encode(source, new ImageEncodeOptions { Quality = quality });
+
+        var decoded = new AvifDecoder().Decode(data);
+        Assert.Equal(source.Width, decoded.Width);
+        Assert.Equal(source.Height, decoded.Height);
+        Assert.True(MeanAbsError(source, decoded) < 60, $"质量 {quality} 平均像素误差 {MeanAbsError(source, decoded):F1} 过大");
+    }
+
+    [Fact]
+    [DisplayName("编码器拒绝空帧与空写入器")]
+    public void RejectsInvalidArguments()
+    {
+        var encoder = new AvifEncoder();
+        Assert.Throws<ArgumentNullException>(() => encoder.Encode(null, new ArrayBufferWriter<Byte>()));
+        Assert.Throws<ArgumentNullException>(() => encoder.Encode(CreateGradient(8, 8), (IBufferWriter<Byte>)null));
+    }
+
+    [Fact]
+    [DisplayName("编码器按扩展名可被注册表查找")]
+    public void EncoderIsRegistered()
+    {
+        var encoder = new ImageCodecRegistry(registerDefaults: true).FindEncoder("avif");
+        Assert.NotNull(encoder);
+    }
+}

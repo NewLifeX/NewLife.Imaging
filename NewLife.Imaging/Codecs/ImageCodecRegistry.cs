@@ -97,6 +97,8 @@ public sealed class ImageCodecRegistry
 
             // 纯托管 AVIF 解码：覆盖 AV1 帧内（静态图）码流，不依赖第三方编解码库
             Add(new AvifDecoder());
+            // 纯托管 AVIF 编码：最小合法码流（DC 预测、DCT 量化、单瓦片），系统 libheif/WIC 存在时同优先级叠加
+            Add(new AvifEncoder());
 
 #if NETCOREAPP3_0_OR_GREATER
             // 系统 libheif 是 HEIC/AVIF 唯一可用的纯系统路径，探测到就先注册，优先于 WIC（WIC 需要额外装图像扩展）
