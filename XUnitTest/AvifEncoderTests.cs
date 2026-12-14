@@ -105,6 +105,35 @@ public class AvifEncoderTests
     }
 
     [Fact]
+    [DisplayName("编码产物可被外部解码器 libavif(Magick.NET) 读回且像素合理")]
+    public void ExternalDecoderReadsOutput()
+    {
+        var source = CreateGradient(16, 16);
+        var data = new AvifEncoder().Encode(source, new ImageEncodeOptions { Quality = 95 });
+
+        using var image = new ImageMagick.MagickImage(data);
+        Assert.Equal(16u, image.Width);
+        Assert.Equal(16u, image.Height);
+
+        // 外部解码为 RGBA 后与源图粗比对（YUV 4:2:0 + 有损量化下允许较大偏差）
+        using var pixels = image.GetPixels();
+        var src = TestImages.ToRgba32(source);
+        var total = 0L;
+        for (var y = 0; y < 16; y++)
+        {
+            for (var x = 0; x < 16; x++)
+            {
+                var p = pixels.GetPixel(x, y);
+                var i = (y * 16 + x) * 4;
+                total += Math.Abs(p[0] - src[i]) + Math.Abs(p[1] - src[i + 1]) + Math.Abs(p[2] - src[i + 2]);
+            }
+        }
+
+        var mean = (Double)total / (16 * 16 * 3);
+        Assert.True(mean < 30, $"外部解码平均像素误差 {mean:F1} 过大");
+    }
+
+    [Fact]
     [DisplayName("编码器拒绝空帧与空写入器")]
     public void RejectsInvalidArguments()
     {

@@ -43,6 +43,7 @@ internal static class Av1SequenceHeaderWriter
         WriteColorConfig(writer, sequence);
 
         writer.WriteBit(false);     // film_grain_params_present
+        writer.WriteBit(true);      // trailing_bits 终止位
         writer.ByteAlign();
 
         return writer.ToArray();
