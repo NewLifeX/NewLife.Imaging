@@ -52,7 +52,7 @@ internal sealed partial class Av1TileEncoder
                 if (set > 0 && qidx > 0)
                 {
                     var sqr = (Int32)Av1BlockGeometry.TxSizeSqr(txSz);
-                    var dir = Av1IntraMode.DcPred;
+                    var dir = _selectedYMode;
                     Write(set == 1 ? CdfId.IntraTxTypeSet1 : CdfId.IntraTxTypeSet2, sqr * 13 + dir, 1);
                 }
             }

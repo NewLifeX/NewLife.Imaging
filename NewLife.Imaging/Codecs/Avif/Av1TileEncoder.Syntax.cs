@@ -20,11 +20,13 @@ internal sealed partial class Av1TileEncoder
 
         _segmentId = 0;
 
-        // 亮度模式 DC
+        // 亮度模式：在非方向候选里按残差能量挑选（方向模式需读写角度增量，暂不启用）
+        _selectedYMode = SelectLumaMode();
+
         var aboveMode = _availU ? _yModes[(_miRow - 1) * miCols + _miCol] : Av1IntraMode.DcPred;
         var leftMode = _availL ? _yModes[_miRow * miCols + _miCol - 1] : Av1IntraMode.DcPred;
         var modeCtx = Av1AdditionalTables.IntraModeContext(aboveMode) * 5 + Av1AdditionalTables.IntraModeContext(leftMode);
-        Write(CdfId.IntraYMode, modeCtx, Av1IntraMode.DcPred);
+        Write(CdfId.IntraYMode, modeCtx, _selectedYMode);
 
         // 色度模式：DC（在允许 CFL 的表里选 DC 符号 0）
         if (_hasChroma)
@@ -34,8 +36,64 @@ internal sealed partial class Av1TileEncoder
             var cflAllowed = lossless && residual == Av1BlockSize.Block4x4
                 || !lossless && Math.Max(Av1BlockGeometry.BlockWidth(_miSize), Av1BlockGeometry.BlockHeight(_miSize)) <= 32;
             _uvMode = Av1IntraMode.DcPred;
-            Write(cflAllowed ? CdfId.UvModeCflAllowed : CdfId.UvModeCflNotAllowed, Av1IntraMode.DcPred, Av1IntraMode.DcPred);
+            Write(cflAllowed ? CdfId.UvModeCflAllowed : CdfId.UvModeCflNotAllowed, _selectedYMode, Av1IntraMode.DcPred);
         }
+    }
+
+    /// <summary>非方向帧内亮度模式候选（无角度增量语法）</summary>
+    private static readonly Int32[] _lumaModes =
+    [
+        Av1IntraMode.DcPred,
+        Av1IntraMode.PaethPred,
+        Av1IntraMode.SmoothPred,
+        Av1IntraMode.SmoothVPred,
+        Av1IntraMode.SmoothHPred,
+    ];
+
+    private Int32 SelectLumaMode()
+    {
+        var pw = _planeWidths[0];
+        var ph = _planeHeights[0];
+        var txSz = Av1BlockGeometry.MaxTxSizeRect(_miSize);
+        var txW = Av1BlockGeometry.TxWidth(txSz);
+        var txH = Av1BlockGeometry.TxHeight(txSz);
+        var startX = _miCol * MiSizeSamples;
+        var startY = _miRow * MiSizeSamples;
+        if (startX + txW > pw || startY + txH > ph) return Av1IntraMode.DcPred;
+
+        var haveLeft = startX > 0;
+        var haveAbove = startY > 0;
+        var haveAboveRight = startY > 0 && startX + txW < pw;
+        var haveBelowLeft = startX > 0 && startY + txH < ph;
+        var scratch = new Int32[pw * ph];
+        var source = _source[0];
+        var best = Av1IntraMode.DcPred;
+        var bestCost = Int64.MaxValue;
+
+        foreach (var mode in _lumaModes)
+        {
+            Array.Copy(_recon[0], scratch, pw * ph);
+            Av1IntraPredictor.Predict(scratch, pw, ph, startX, startY, haveLeft, haveAbove, haveAboveRight, haveBelowLeft,
+                mode, txW, txH, _bitDepth, 0, _sequence.EnableIntraEdgeFilter, false, false, 0);
+
+            var cost = 0L;
+            for (var i = 0; i < txH; i++)
+            {
+                for (var j = 0; j < txW; j++)
+                {
+                    var idx = (startY + i) * pw + startX + j;
+                    cost += Math.Abs(source[idx] - scratch[idx]);
+                }
+            }
+
+            if (cost < bestCost)
+            {
+                bestCost = cost;
+                best = mode;
+            }
+        }
+
+        return best;
     }
     #endregion
 
@@ -192,7 +250,7 @@ internal sealed partial class Av1TileEncoder
 
         Av1IntraPredictor.Predict(_recon[plane], pw, _planeHeights[plane], startX, startY,
             haveLeft, haveAbove, haveAboveRight, haveBelowLeft,
-            Av1IntraMode.DcPred, txW, txH, _bitDepth, 0,
+            plane == 0 ? _selectedYMode : Av1IntraMode.DcPred, txW, txH, _bitDepth, 0,
             _sequence.EnableIntraEdgeFilter, false, false, 0);
     }
 

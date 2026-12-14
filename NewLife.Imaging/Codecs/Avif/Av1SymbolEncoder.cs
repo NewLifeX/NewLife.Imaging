@@ -106,6 +106,7 @@ internal sealed class Av1SymbolEncoder
     private void Encode(IReadOnlyList<(UInt16[] Cdf, Int32 Offset, Int32 Width, Int32 Symbol, Boolean Adapt)> items)
     {
         var steps = Plan(items);
+        _feasibleMemo = new Dictionary<Int64, Boolean>();
 
         // 首符号：搜索一个能支撑整条序列的 value
         var first = steps[0];
@@ -287,6 +288,9 @@ internal sealed class Av1SymbolEncoder
         return steps;
     }
 
+    [ThreadStatic]
+    private static Dictionary<Int64, Boolean> _feasibleMemo;
+
     /// <summary>判断候选 value 能否支撑从 index 开始的后续符号</summary>
     private static Boolean Feasible(Int32 value, Step[] steps, Int32 index)
     {
@@ -296,15 +300,27 @@ internal sealed class Av1SymbolEncoder
         if (value < step.Lower || value >= step.Upper) return false;
         if (index == steps.Length - 1) return true;
 
+        var key = ((Int64)index << 20) | (UInt32)value;
+        var memo = _feasibleMemo;
+        if (memo != null && memo.TryGetValue(key, out var cached)) return cached;
+
+        var result = false;
         var nv = value - step.Lower;
         var limit = 1 << step.Bits;
         for (var p = 0; p < limit; p++)
         {
             var candidate = p ^ (((nv + 1) << step.Bits) - 1);
-            if (Feasible(candidate, steps, index + 1)) return true;
+            if (Feasible(candidate, steps, index + 1))
+            {
+                result = true;
+
+                break;
+            }
         }
 
-        return false;
+        if (memo != null) memo[key] = result;
+
+        return result;
     }
 
     /// <summary>求解码器第 index 个符号的上界（cum 值）</summary>

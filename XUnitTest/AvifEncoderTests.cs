@@ -133,6 +133,38 @@ public class AvifEncoderTests
         Assert.True(mean < 30, $"外部解码平均像素误差 {mean:F1} 过大");
     }
 
+    [Theory]
+    [DisplayName("更大/非方形尺寸编码往返误差受控")]
+    [InlineData(32, 32)]
+    [InlineData(40, 24)]
+    [InlineData(24, 40)]
+    public void RoundTripsLargerSizes(Int32 width, Int32 height)
+    {
+        var source = CreateGradient(width, height);
+        var data = new AvifEncoder().Encode(source, new ImageEncodeOptions { Quality = 90 });
+        Assert.True(AvifDecoder.CanDecode(data));
+
+        var decoded = new AvifDecoder().Decode(data);
+        Assert.Equal(width, decoded.Width);
+        Assert.Equal(height, decoded.Height);
+        Assert.True(MeanAbsError(source, decoded) < 60, $"{width}x{height} 平均像素误差 {MeanAbsError(source, decoded):F1} 过大");
+    }
+
+    [Fact]
+    [DisplayName("ImageCompressor 按目标体积压缩 AVIF")]
+    public void CompressorTargetsBytes()
+    {
+        var source = CreateGradient(32, 32);
+        var maxBytes = 4000;
+        var data = ImageCompressor.Compress(source, "avif", maxBytes);
+        Assert.NotNull(data);
+        Assert.True(data.Length <= maxBytes, $"压缩后 {data.Length} 超过目标 {maxBytes}");
+
+        var decoded = new AvifDecoder().Decode(data);
+        Assert.Equal(source.Width, decoded.Width);
+        Assert.Equal(source.Height, decoded.Height);
+    }
+
     [Fact]
     [DisplayName("编码器拒绝空帧与空写入器")]
     public void RejectsInvalidArguments()

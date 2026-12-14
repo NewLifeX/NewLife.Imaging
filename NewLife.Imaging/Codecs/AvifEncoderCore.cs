@@ -45,14 +45,28 @@ internal static class AvifEncoderCore
         var frameInfo = BuildFrameInfo(sequence, codedWidth, codedHeight, QIndexFromQuality(qualityClamped));
 
         var planes = ImagePlanes.Build(image, 1, false, 0, 0, codedWidth, codedHeight);
-        var planeWidths = new[] { codedWidth, codedWidth >> 1, codedWidth >> 1 };
-        var planeHeights = new[] { codedHeight, codedHeight >> 1, codedHeight >> 1 };
+
+        // 与解码器一致：平面尺寸按模式信息网格 + 64 像素填充，避免边缘块变换越界
+        const Int32 PlanePadding = 64;
+        var lumaWidth = codedWidth + PlanePadding;
+        var lumaHeight = codedHeight + PlanePadding;
+        var planeWidths = new[] { lumaWidth, lumaWidth >> 1, lumaWidth >> 1 };
+        var planeHeights = new[] { lumaHeight, lumaHeight >> 1, lumaHeight >> 1 };
         var source = new Int32[3][];
+        var rawWidths = new[] { codedWidth, codedWidth >> 1, codedWidth >> 1 };
+        var rawHeights = new[] { codedHeight, codedHeight >> 1, codedHeight >> 1 };
         for (var p = 0; p < planes.Length; p++)
         {
             var plane = planes[p];
-            var buffer = new Int32[plane.Length];
-            for (var i = 0; i < plane.Length; i++) buffer[i] = plane[i];
+            var buffer = new Int32[planeWidths[p] * planeHeights[p]];
+            var rawW = rawWidths[p];
+            var rawH = rawHeights[p];
+            var dstW = planeWidths[p];
+            for (var y = 0; y < rawH; y++)
+            {
+                for (var x = 0; x < rawW; x++) buffer[y * dstW + x] = plane[y * rawW + x];
+            }
+
             source[p] = buffer;
         }
 

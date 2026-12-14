@@ -41,7 +41,7 @@ public static class ImageCompressor
     #region 压缩
     /// <summary>把图像压缩到目标字节数以内</summary>
     /// <param name="frame">源图像帧</param>
-    /// <param name="format">目标格式，支持 jpg/jpeg、png、gif、webp</param>
+    /// <param name="format">目标格式，支持 jpg/jpeg、png、gif、webp、avif</param>
     /// <param name="maxBytes">目标最大字节数</param>
     /// <param name="options">压缩选项；为空时使用默认值</param>
     /// <returns>编码后的图像数据；无法达到目标时返回当前最小结果</returns>
@@ -85,7 +85,7 @@ public static class ImageCompressor
     /// <returns>最接近目标的编码结果；没有更小结果时返回最小参数的结果</returns>
     private static Byte[] TryEncode(ImageFrame frame, String format, Int64 maxBytes, ImageCompressOptions options)
     {
-        if (format is "jpg" or "webp")
+        if (format is "jpg" or "webp" or "avif")
         {
             var low = options.MinQuality;
             var high = 95;
@@ -139,6 +139,7 @@ public static class ImageCompressor
     {
         "jpg" => ImageCodecs.Encode(frame, "jpg", new JpegEncodeOptions { Quality = quality }),
         "webp" => ImageCodecs.Encode(frame, "webp", new WebpEncodeOptions { Lossless = false, Quality = quality }),
+        "avif" => ImageCodecs.Encode(frame, "avif", new ImageEncodeOptions { Quality = quality }),
         "png" => ImageCodecs.Encode(frame, "png", new PngEncodeOptions { CompressionLevel = 9 }),
         "gif" => ImageCodecs.Encode(frame, "gif", new GifEncodeOptions { Colors = 256 }),
         _ => ImageCodecs.Encode(frame, format),

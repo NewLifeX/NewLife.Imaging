@@ -135,6 +135,7 @@ internal sealed partial class Av1TileEncoder
     private Boolean _readDeltas;
     private Av1TxSize _txSize;
     private Int32 _uvMode;
+    private Int32 _selectedYMode = Av1IntraMode.DcPred;
     private Int32 _segmentId;
     private Int32 _planeTxType;
     private Int32[] _quant;
@@ -248,9 +249,9 @@ internal sealed partial class Av1TileEncoder
         else if (hasRows && hasCols)
             partition = ChoosePartition(bSize, r, c);
         else if (hasCols)
-            partition = Av1PartitionType.Horz;
+            partition = Av1PartitionType.Split;
         else if (hasRows)
-            partition = Av1PartitionType.Vert;
+            partition = Av1PartitionType.Split;
         else
             partition = Av1PartitionType.Split;
 
@@ -262,12 +263,12 @@ internal sealed partial class Av1TileEncoder
         }
         else if (hasCols && !hasRows && bSize >= Av1BlockSize.Block16x16)
         {
-            // split_or_horz 二值：恒选 HORZ
-            WriteSplitOrPartition(bSize, r, c, availU, availL, true, false);
+            // split_or_horz 二值：选 SPLIT，使块尺寸保持在 16x16 以内
+            WriteSplitOrPartition(bSize, r, c, availU, availL, true, true);
         }
         else if (hasRows && !hasCols && bSize >= Av1BlockSize.Block16x16)
         {
-            WriteSplitOrPartition(bSize, r, c, availU, availL, false, false);
+            WriteSplitOrPartition(bSize, r, c, availU, availL, false, true);
         }
 
         var subSize = Av1BlockGeometry.PartitionSubsize(partition, bSize) ?? Av1BlockSize.Block4x4;
@@ -295,6 +296,9 @@ internal sealed partial class Av1TileEncoder
 
     private Av1PartitionType ChoosePartition(Av1BlockSize bSize, Int32 r, Int32 c)
     {
+        // 限制块不超过 16x16：保证变换尺寸 ≤ Tx16x16（正向变换算子求逆成本可控），并统一走已验证的语法路径
+        if (bSize > Av1BlockSize.Block16x16) return Av1PartitionType.Split;
+
         var num4x4 = Av1BlockGeometry.Num4x4BlocksWide(bSize);
         if (r + num4x4 <= _frame.MiRows && c + num4x4 <= _frame.MiCols) return Av1PartitionType.None;
 
@@ -361,7 +365,7 @@ internal sealed partial class Av1TileEncoder
                 if (r + y >= _frame.MiRows || c + x >= miCols) continue;
 
                 var index = (r + y) * miCols + c + x;
-                _yModes[index] = Av1IntraMode.DcPred;
+                _yModes[index] = _selectedYMode;
                 if (_uvMode >= 0) _uvModes[index] = _uvMode;
                 _skips[index] = false;
                 _miSizes[index] = (Int32)subSize;
