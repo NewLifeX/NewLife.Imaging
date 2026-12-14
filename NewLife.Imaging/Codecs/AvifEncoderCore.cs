@@ -82,6 +82,7 @@ internal static class AvifEncoderCore
             SubsamplingX = 1,
             SubsamplingY = 1,
             SeqProfile = 0,
+            SeqLevel = 0,
         };
 
         var file = AvifWriter.Write(av1, options);

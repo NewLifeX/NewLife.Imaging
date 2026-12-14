@@ -21,7 +21,8 @@ internal static class Av1SequenceHeaderWriter
         writer.WriteBits((UInt32)sequence.SeqProfile, 3);
         writer.WriteBit(true);      // still_picture
         writer.WriteBit(true);      // reduced_still_picture_header
-        writer.WriteBits(31, 5);    // seq_level_idx[0]：最大级别，静态图不细分
+        // 最小级别（still picture 无需高等级）；仅用于实验
+        writer.WriteBits(0, 5);    // seq_level_idx[0]
 
         // max_frame_width_minus_1 / max_frame_height_minus_1
         var widthBits = BitLength((UInt32)(sequence.MaxFrameWidth - 1));
