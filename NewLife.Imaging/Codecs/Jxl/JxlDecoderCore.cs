@@ -19,6 +19,11 @@ internal static class JxlDecoderCore
 
         if (reader.ReadBits(16) != 0x0AFF) throw new InvalidDataException("不是 JPEG XL 码流。");
 
+        // 在分配 metadata/transform 等对象前先拒绝声明巨图，避免损坏输入放大内存
+        var probe = new JxlBitReader(bytes, reader.Position);
+        if (JxlSizeHeader.TryRead(probe, out var earlyWidth, out var earlyHeight) && earlyWidth > 0 && earlyHeight > 0)
+            ImageDecodeLimits.EnsurePixels(earlyWidth, earlyHeight, maxPixels, "JPEG XL");
+
         if (!JxlSizeHeader.TryRead(reader, out var width, out var height) || width <= 0 || height <= 0)
             throw new InvalidDataException("JPEG XL 尺寸头解析失败。");
 
