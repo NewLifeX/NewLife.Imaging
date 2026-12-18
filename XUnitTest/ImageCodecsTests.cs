@@ -30,6 +30,8 @@ public class ImageCodecsTests
     {
         Assert.Throws<ArgumentNullException>(() => ImageCodecs.Register(null));
         Assert.Throws<ArgumentNullException>(() => ImageCodecs.FindByExtension(null));
+        Assert.False(ImageCodecs.TryDetectFormat(ReadOnlySpan<Byte>.Empty, out var format));
+        Assert.Null(format);
         Assert.Null(ImageCodecs.FindByData(ReadOnlySpan<Byte>.Empty));
     }
 
@@ -59,6 +61,39 @@ public class ImageCodecsTests
         Assert.True(ImageCodecs.CanDecode(png));
         Assert.Equal("Unknown", ImageCodecs.DetectFormat(new Byte[] { 0 }));
         Assert.False(ImageCodecs.CanDecode(ReadOnlySpan<Byte>.Empty));
+    }
+
+    [Fact]
+    [DisplayName("TryDetectFormat 一次识别实际格式，不把声明的 MIME 或扩展名当依据")]
+    public void TryDetectFormatUsesDataOnly()
+    {
+        var registry = new ImageCodecRegistry(registerDefaults: true);
+        var encoderOnly = new FakeCodec { CapabilitiesOverride = ImageCodecCapabilities.Encode };
+        registry.Register(encoderOnly, 100, true);
+        var image = TestImages.CreateGradient(4, 4);
+        var jpeg = new JpegCodec().Encode(image);
+        var png = new PngCodec().Encode(image);
+
+        Assert.True(registry.TryDetectFormat(jpeg, out var format));
+        Assert.Equal("JPEG", format);
+        var isolated = new ImageCodecRegistry();
+        isolated.Register(encoderOnly);
+        Assert.Null(isolated.FindDecoder(jpeg));
+        Assert.Null(isolated.FindDecoder("jpeg"));
+        Assert.Throws<ArgumentNullException>(() => isolated.Register(null));
+        Assert.True(registry.TryDetectFormat(png, out format));
+        Assert.Equal("PNG", format);
+        Assert.False(registry.TryDetectFormat(ReadOnlySpan<Byte>.Empty, out format));
+        Assert.Null(format);
+        Assert.False(registry.TryDetectFormat(jpeg.AsSpan(1, 3), out format));
+        Assert.Null(format);
+        Assert.Equal("Unknown", ImageCodecs.DetectFormat([0x00]));
+        Assert.False(ImageCodecs.TryDetectFormat([0x00], out format));
+
+        Assert.True(ImageCodecs.TryDetectFormat([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A], out format));
+        Assert.Equal("PNG", format);
+        Assert.False(ImageCodecs.TryDetectFormat([0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10], out format));
+        Assert.Null(format);
     }
 
     [Fact]
@@ -172,6 +207,10 @@ public class ImageCodecsTests
         public override String Name => "Fake";
 
         public override IReadOnlyList<String> Extensions { get; } = ["tst", "fake"];
+
+        public ImageCodecCapabilities? CapabilitiesOverride { get; set; }
+
+        public override ImageCodecCapabilities Capabilities => CapabilitiesOverride ?? base.Capabilities;
 
         public Boolean CanDecode(ReadOnlySpan<Byte> data) => data.Length > 0 && data[0] == 0x7F;
 

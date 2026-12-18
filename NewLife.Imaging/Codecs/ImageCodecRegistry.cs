@@ -205,13 +205,17 @@ public sealed class ImageCodecRegistry
     /// <summary>按数据特征查找解码器</summary>
     /// <param name="data">图像数据</param>
     /// <returns>首个可识别该数据的解码器，未找到时返回空</returns>
-    public IImageDecoder FindDecoder(ReadOnlySpan<Byte> data)
+    public IImageDecoder FindDecoder(ReadOnlySpan<Byte> data) => FindDecoder(data, out _);
+
+    private IImageDecoder FindDecoder(ReadOnlySpan<Byte> data, out String format)
     {
         foreach (var decoder in Decoders)
         {
             if (!decoder.Capabilities.HasFlag(ImageCodecCapabilities.Decode)) continue;
-            if (decoder.TryDetectFormat(data, out _)) return decoder;
+            if (decoder.TryDetectFormat(data, out format)) return decoder;
         }
+
+        format = null;
 
         return null;
     }
@@ -296,21 +300,17 @@ public sealed class ImageCodecRegistry
         return null;
     }
 
-    /// <summary>识别实际格式</summary>
-    /// <param name="data">图像数据</param>
-    /// <param name="format">识别出的实际格式</param>
-    /// <returns>可识别时返回 true</returns>
-    public Boolean TryDetectFormat(ReadOnlySpan<Byte> data, out String format)
-    {
-        foreach (var decoder in Decoders)
-        {
-            if (decoder.TryDetectFormat(data, out format)) return true;
-        }
-
-        format = null;
-
-        return false;
-    }
+    /// <summary>尝试按数据特征识别实际格式，不解码像素</summary>
+    /// <param name="data">图像数据，只需包含待识别格式所需的头部特征</param>
+    /// <param name="format">识别出的实际格式名，如 JPEG、PNG；未识别时为 null</param>
+    /// <returns>有解码器认出该数据时返回 true；不校验像素完整性或可解码性</returns>
+    /// <example>
+    /// <code>
+    /// var data = File.ReadAllBytes("upload.bin");
+    /// if (registry.TryDetectFormat(data, out var format)) Console.WriteLine(format);
+    /// </code>
+    /// </example>
+    public Boolean TryDetectFormat(ReadOnlySpan<Byte> data, out String format) => FindDecoder(data, out format) != null;
     #endregion
 
     #region 辅助

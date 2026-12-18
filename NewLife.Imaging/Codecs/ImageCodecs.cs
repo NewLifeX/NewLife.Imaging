@@ -331,6 +331,17 @@ public static class ImageCodecs
         return decoder.TryDetectFormat(data, out var format) ? format : decoder.Name;
     }
 
+    /// <summary>尝试按数据特征识别实际格式，不解码像素</summary>
+    /// <param name="data">图像数据，只需包含待识别格式所需的头部特征</param>
+    /// <param name="format">识别出的实际格式名，如 JPEG、PNG；未识别时为 null</param>
+    /// <returns>有解码器认出该数据时返回 true；不校验像素完整性或可解码性</returns>
+    /// <example>
+    /// <code>
+    /// if (ImageCodecs.TryDetectFormat(bytes, out var format)) Console.WriteLine($"Detected {format}");
+    /// </code>
+    /// </example>
+    public static Boolean TryDetectFormat(ReadOnlySpan<Byte> data, out String format) => Default.TryDetectFormat(data, out format);
+
     /// <summary>判断数据是否为已注册解码器可识别的图像</summary>
     /// <param name="data">图像数据</param>
     /// <returns>可识别时返回 true</returns>
