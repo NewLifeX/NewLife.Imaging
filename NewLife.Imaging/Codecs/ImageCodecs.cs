@@ -242,16 +242,17 @@ public static class ImageCodecs
     /// <param name="stream">图像流</param>
     /// <param name="cancellationToken">取消令牌</param>
     /// <returns>文件头信息；无法识别时返回空</returns>
+    /// <remarks>最多读取 64KB 文件头，不加载整图；尺寸/DPI 等依赖文件头的信息可能为空，为兼容旧行为，多帧数未必准确。</remarks>
     public static async Task<ImageFileInfo> ReadInfoAsync(Stream stream, CancellationToken cancellationToken = default)
     {
         if (stream == null) throw new ArgumentNullException(nameof(stream));
 
-        var data = await ImageDecoder.ReadAllAsync(stream, cancellationToken).ConfigureAwait(false);
-
-        return TryReadInfo(data, out var info) ? info : null;
+        var prefix = await ReadPrefixAsync(stream, ImageFile.DefaultPrefixLength, cancellationToken).ConfigureAwait(false);
+        var decoder = Default.FindInfoProvider(prefix) ?? Default.FindDecoder(prefix);
+        return decoder != null ? await decoder.ReadInfoAsync(new MemoryStream(prefix, false), cancellationToken).ConfigureAwait(false) : null;
     }
 
-    /// <summary>从流异步读取图像文件头信息，只读取有界前缀</summary>
+    /// <summary>从流异步读取图像文件头信息，先读指定前缀，不足时回读剩余数据</summary>
     /// <param name="stream">图像流，从当前位置开始读取</param>
     /// <param name="prefixLength">前缀字节数；头部信息落在前缀之外时回退读取剩余数据</param>
     /// <param name="cancellationToken">取消令牌</param>
@@ -302,7 +303,7 @@ public static class ImageCodecs
         return TryReadMetadata(data, out var metadata) ? metadata : null;
     }
 
-    /// <summary>从流异步读取图像元数据，只读取有界前缀</summary>
+    /// <summary>从流异步读取图像元数据，先读指定前缀，不足时回读剩余数据</summary>
     /// <param name="stream">图像流，从当前位置开始读取</param>
     /// <param name="prefixLength">前缀字节数；EXIF/XMP 落在前缀之外时回退读取剩余数据</param>
     /// <param name="cancellationToken">取消令牌</param>
@@ -332,9 +333,9 @@ public static class ImageCodecs
     }
 
     /// <summary>尝试按数据特征识别实际格式，不解码像素</summary>
-    /// <param name="data">图像数据，只需包含待识别格式所需的头部特征</param>
+    /// <param name="data">图像数据，只需包含格式所需的头部特征</param>
     /// <param name="format">识别出的实际格式名，如 JPEG、PNG；未识别时为 null</param>
-    /// <returns>有解码器认出该数据时返回 true；不校验像素完整性或可解码性</returns>
+    /// <returns>有解码器认出该数据时返回 true；不校验像素完整性或可解码性，也不返回 MIME</returns>
     /// <remarks>数据头解析遇到损坏、索引越界、参数或溢出异常时视为未识别并返回 false；不吞掉无可用内存等系统错误。</remarks>
     /// <example>
     /// <code>
@@ -370,7 +371,7 @@ public static class ImageCodecs
 
     /// <summary>从流异步探测图片格式与 MIME，有界预读文件头</summary>
     /// <param name="stream">从当前位置读取的只读流；不要求支持随机定位</param>
-    /// <param name="capacity">预读容量；识别成功后立即停止，默认最多 512 字节</param>
+    /// <param name="capacity">预读容量；识别成功后立即停止，默认最多 512 字节。容量是读取上界，不是每次请求大小</param>
     /// <param name="cancellationToken">取消令牌</param>
     /// <returns>识别出的格式和 MIME；数据不足、未知或超过容量时为空</returns>
     /// <remarks>MIME 由实际格式得出，不使用上传声明或文件扩展名。临时探测缓冲随方法结束归还；未登记的格式不补造 MIME。</remarks>

@@ -85,7 +85,7 @@ public class LibHeifCodec : ImageDecoder
     {
         if (stream == null) throw new ArgumentNullException(nameof(stream));
 
-        var buffer = ArrayPool<Byte>.Shared.Rent(1024);
+        var buffer = ArrayPool<Byte>.Shared.Rent(ImageFile.DefaultPrefixLength);
         try
         {
             var read = 0;
@@ -93,6 +93,7 @@ public class LibHeifCodec : ImageDecoder
             {
                 var count = await stream.ReadAsync(buffer, read, 1024 - read, cancellationToken).ConfigureAwait(false);
                 if (count <= 0) break;
+                if (count > ImageFile.DefaultPrefixLength - read) throw new InvalidDataException("The stream returned more bytes than requested.");
 
                 read += count;
             }

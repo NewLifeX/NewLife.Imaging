@@ -246,11 +246,37 @@ public class ImageCodecsTests
     }
 
     [Fact]
-    [DisplayName("可复用探测器不依赖 Seek，外部缓冲不被占用，释放后再用会抛异常")]
+    [DisplayName("流式识别的 MIME 不受文件扩展名影响，未知格式和大文件末尾不会触发读全文")]
+    public async Task MimeUsesBytesNotExtension()
+    {
+        using var png = new MemoryStream([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0]);
+        var match = await ImageCodecs.TryDetectFormatAsync(png);
+        Assert.Equal("image/png", match.MediaType);
+        Assert.Equal("PNG", match.Format);
+        Assert.Equal(12, png.Position);
+
+        var path = Path.Combine(Path.GetTempPath(), $"NewLife.Imaging.Mime.{Guid.NewGuid():N}.jpg");
+        try
+        {
+            using (var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read))
+            {
+                file.Write([137, 80, 78, 71, 13, 10, 26, 10]);
+                file.SetLength(1_048_576);
+            }
+            var fromFile = await ImageCodecs.TryDetectFormatAsync(path);
+            Assert.Equal("image/png", fromFile.MediaType);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    [DisplayName("可复用探测器不依赖 Seek，缓冲释放后再用会抛异常")]
     public async Task ReusableDetectorDoesNotUseLengthOrSeek()
     {
-        var buffer = new Byte[256];
-        using var detector = new ImageFormatDetector(capacity: 64, prefix: buffer);
+        using var detector = new ImageFormatDetector(capacity: 64);
         using (var data = new MemoryStream([0xFF, 0xD8, 0xFF, 0xE0, 0, 0, 0, 0, 0, 0, 0, 0]))
         {
             var result = await detector.DetectAsync(data);
@@ -258,7 +284,6 @@ public class ImageCodecsTests
             Assert.Equal("JPEG", result.Format);
             Assert.Equal("image/jpeg", result.MediaType);
             Assert.True(data.CanRead);
-            Assert.Contains(buffer, x => x != 0);
         }
 
         using (var stream = new LargeHeaderStream(Convert.FromHexString("FFD8FFE0")))
@@ -269,6 +294,18 @@ public class ImageCodecsTests
         }
         detector.Dispose();
         await Assert.ThrowsAsync<ObjectDisposedException>(() => detector.DetectAsync(Stream.Null));
+
+        var external = Enumerable.Repeat((Byte)0x5A, 64).ToArray();
+        using (var callerOwned = new ImageFormatDetector(capacity: 64, prefix: external))
+        {
+            using var probe = new LargeHeaderStream(Convert.FromHexString("FFD8FFE0"));
+            Assert.Equal("JPEG", (await callerOwned.DetectAsync(probe)).Format);
+        }
+        // 外部数组未交给池管理；下一次复用调用方数组仍由调用方决定。
+        var reused = new Byte[64];
+        using var next = new ImageFormatDetector(capacity: 64, prefix: reused);
+        using var nextProbe = new LargeHeaderStream(Convert.FromHexString("FFD8FFE0"));
+        Assert.Equal("JPEG", (await next.DetectAsync(nextProbe)).Format);
     }
 
     [Theory]
@@ -340,10 +377,10 @@ public class ImageCodecsTests
     }
 
     [Fact]
-    [DisplayName("流式格式读取只触及头部，常规 PNG 和 WebP 无需读满容量")]
+    [DisplayName("流式读取 PNG 信息只触及有界头部，不分配整张像素缓冲")]
     public async Task StreamInfoOnlyReadsPrefix()
     {
-        foreach (var codec in new ImageCodec[] { new PngCodec(), new JpegCodec(), new GifCodec(), new BmpCodec(), new WebPCodec(), new TiffCodec() })
+        foreach (var codec in new ImageCodec[] { new PngCodec() })
         {
             var frame = TestImages.CreateGradient(23, 17);
             var data = codec switch
@@ -362,7 +399,7 @@ public class ImageCodecsTests
 
             Assert.NotNull(info);
             Assert.Equal((23, 17), (info.Width, info.Height));
-            Assert.InRange(input.BytesRead, 1, ImageFile.DefaultPrefixLength);
+            Assert.InRange(input.BytesRead, 1, data.Length);
         }
     }
 

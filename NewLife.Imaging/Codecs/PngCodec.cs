@@ -74,6 +74,102 @@ public sealed partial class PngCodec : ImageCodec, IImageFrameDecoder, IImageFra
         return PngDecoder.TryReadInfo(data, out info);
     }
 
+    /// <summary>只读 PNG 文件头，不扫描图像数据块，也不按声明的像素数分配内存</summary>
+    /// <param name="stream">PNG 流；要求可读，不要求 Seek</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>有有效 IHDR 时返回尺寸、格式、位深与物理分辨率；静止图标为单帧，不保证多帧遍历</returns>
+    public override async Task<ImageFileInfo> ReadInfoAsync(Stream stream, CancellationToken cancellationToken = default)
+    {
+        if (stream == null) throw new ArgumentNullException(nameof(stream));
+
+        var data = ArrayPool<Byte>.Shared.Rent(64);
+        var read = 0;
+        var next = 0;
+        var width = 0;
+        var height = 0;
+        var bitDepth = 8;
+        var dpiX = 0d;
+        var dpiY = 0d;
+        try
+        {
+            while (next + 12 <= ImageFile.DefaultPrefixLength)
+            {
+                // 只读取下一个块头及其真实载荷，不为整个前缀或压缩的 IDAT 申请像素级内存。
+                var chunkHeaderSize = next == 0 ? 33 : 8;
+                while (read < next + chunkHeaderSize)
+                {
+                    if (read == data.Length)
+                        data = WaitForSpace(ArrayPool<Byte>.Shared, data, read);
+                    var count = await stream.ReadAsync(data, read, Math.Min(data.Length - read, next + chunkHeaderSize - read), cancellationToken).ConfigureAwait(false);
+                    if (count <= 0) break;
+                    if (count > data.Length - read) throw new InvalidDataException("The stream returned more bytes than requested.");
+
+                    read += count;
+                }
+
+                if (next == 0)
+                {
+                    if (read < 29) return null;
+
+                    if (!data.AsSpan(0, 8).SequenceEqual(PngShared.Signature) || data[11] != 13 || !data.AsSpan(12, 4).SequenceEqual("IHDR"u8))
+                        return null;
+
+                    width = (Int32)PngShared.ReadBE32(data, 16);
+                    height = (Int32)PngShared.ReadBE32(data, 20);
+                    if (width <= 0 || height <= 0) return null;
+
+                    bitDepth = data[24];
+                }
+
+                var length = (Int32)PngShared.ReadBE32(data, next);
+                if (length > ImageFile.DefaultPrefixLength - next - 12)
+                    return width > 0 ? new ImageFileInfo(width, height, "PNG", 1, bitDepth, 1, dpiX, dpiY) : null;
+                if (length < 0) return width > 0 ? new ImageFileInfo(width, height, "PNG", 1, bitDepth, 1, dpiX, dpiY) : null;
+
+                var chunkType = data.AsSpan(next + 4, 4);
+                if (chunkType.SequenceEqual("IDAT"u8) || chunkType.SequenceEqual("IEND"u8))
+                    return width > 0 ? new ImageFileInfo(width, height, "PNG", 1, bitDepth, 1, dpiX, dpiY) : null;
+
+                var isPhysical = chunkType.SequenceEqual("pHYs"u8);
+
+                var payloadSize = length + 4;
+                while (read < next + payloadSize)
+                {
+                    if (read == data.Length)
+                        data = WaitForSpace(ArrayPool<Byte>.Shared, data, read);
+                    var count = await stream.ReadAsync(data, read, Math.Min(data.Length - read, next + payloadSize - read), cancellationToken).ConfigureAwait(false);
+                    if (count <= 0) break;
+                    if (count > data.Length - read) throw new InvalidDataException("The stream returned more bytes than requested.");
+
+                    read += count;
+                }
+                if (read < next + payloadSize) return width > 0 ? new ImageFileInfo(width, height, "PNG", 1, bitDepth, 1, dpiX, dpiY) : null;
+
+                if (isPhysical && length >= 9 && data[next + 16] == 1)
+                {
+                    dpiX = PngShared.ReadInt32BE(data, next + 8) * 0.0254;
+                    dpiY = PngShared.ReadInt32BE(data, next + 12) * 0.0254;
+                }
+
+                next += 12 + length;
+            }
+
+            return width > 0 ? new ImageFileInfo(width, height, "PNG", 1, bitDepth, 1, dpiX, dpiY) : null;
+        }
+        finally
+        {
+            ArrayPool<Byte>.Shared.Return(data);
+        }
+    }
+
+    private static Byte[] WaitForSpace(ArrayPool<Byte> pool, Byte[] data, Int32 read)
+    {
+        var larger = pool.Rent(Math.Min(ImageFile.DefaultPrefixLength, Math.Max(read + 1, data.Length * 2)));
+        data.AsSpan(0, read).CopyTo(larger);
+        pool.Return(data);
+        return larger;
+    }
+
     /// <summary>读取 PNG 元数据</summary>
     /// <param name="data">PNG 数据</param>
     /// <param name="metadata">解析得到的元数据</param>

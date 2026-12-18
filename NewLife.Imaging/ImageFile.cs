@@ -116,16 +116,16 @@ public static class ImageFile
 
     /// <summary>读取元数据，不解码像素</summary>
     /// <param name="path">文件路径</param>
-    /// <returns>元数据；没有或无法识别时返回空</returns>
+    /// <returns>元数据；没有或不在 64KB 文件头窗口内时返回空，不回读整个文件</returns>
+    /// <remarks>只解析文件头窗口，不加载整图。元数据在文件尾时，可从对应尾部窗口用 ImageCodecs.TryReadMetadata 解析；大流请用 ReadMetadataAsync。</remarks>
     public static ImageMetadata GetMetadata(String path)
     {
         if (path == null) throw new ArgumentNullException(nameof(path));
 
         using var stream = File.OpenRead(path);
         var prefix = ReadPrefix(stream, DefaultPrefixLength);
-        if (ImageCodecs.TryReadMetadata(prefix, out var metadata)) return metadata;
 
-        return ImageCodecs.TryReadMetadata(File.ReadAllBytes(path), out metadata) ? metadata : null;
+        return ImageCodecs.TryReadMetadata(prefix, out var metadata) ? metadata : null;
     }
     #endregion
 

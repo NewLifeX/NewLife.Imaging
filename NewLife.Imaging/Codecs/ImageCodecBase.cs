@@ -102,6 +102,7 @@ public abstract class ImageDecoder : IImageDecoder
     /// <param name="stream">图像流</param>
     /// <param name="cancellationToken">取消令牌</param>
     /// <returns>文件头信息；无法识别时返回空</returns>
+    /// <remarks>最多读取 64KB 前缀，不回退读取剩余文件。尾部索引或非文件头信息可能不完整，按格式能力返回；需要完整解码用 DecodeAsync。</remarks>
     public virtual async Task<ImageFileInfo> ReadInfoAsync(Stream stream, CancellationToken cancellationToken = default)
     {
         if (stream == null) throw new ArgumentNullException(nameof(stream));
@@ -114,6 +115,7 @@ public abstract class ImageDecoder : IImageDecoder
             {
                 var count = await stream.ReadAsync(prefix, read, ImageFile.DefaultPrefixLength - read, cancellationToken).ConfigureAwait(false);
                 if (count <= 0) break;
+                if (count > ImageFile.DefaultPrefixLength - read) throw new InvalidDataException("The stream returned more bytes than requested.");
 
                 read += count;
             }

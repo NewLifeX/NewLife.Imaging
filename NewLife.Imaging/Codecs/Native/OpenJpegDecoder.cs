@@ -167,6 +167,7 @@ public sealed class OpenJpegDecoder : ImageDecoder
             {
                 var count = await stream.ReadAsync(buffer, read, ImageFile.DefaultPrefixLength - read, cancellationToken).ConfigureAwait(false);
                 if (count <= 0) break;
+                if (count > ImageFile.DefaultPrefixLength - read) throw new InvalidDataException("The stream returned more bytes than requested.");
 
                 read += count;
             }

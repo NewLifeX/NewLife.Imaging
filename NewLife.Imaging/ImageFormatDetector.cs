@@ -10,11 +10,8 @@ public sealed class ImageFormatMatch
     /// <summary>实际格式名，如 PNG、JPEG、WEBP</summary>
     public String Format { get; }
 
-    /// <summary>规范 IANA MIME，如 image/png、image/jpeg、image/x-portable-pixmap；专用格式用 image/x-*</summary>
+    /// <summary>按文件头识别的 MIME，如 image/png、image/jpeg、image/x-portable-pixmap；不代表已验证可解码</summary>
     public String MediaType { get; }
-
-    /// <summary>是否为带完整识别签名的输入；false 时 MediaType 仅供排错，不要用于发送、解码或安全放行</summary>
-    public Boolean IsComplete { get; }
 
     /// <summary>匹配的图像解码器；可用于按格式配置进一步解析文件头，不保证其能处理完整文件</summary>
     public IImageDecoder Decoder { get; }
@@ -23,44 +20,38 @@ public sealed class ImageFormatMatch
     /// <param name="format">实际格式名</param>
     /// <param name="mediaType">规范 MIME</param>
     /// <param name="decoder">匹配的解码器</param>
-    /// <param name="isComplete">是否具有完整签名</param>
-    public ImageFormatMatch(String format, String mediaType, IImageDecoder decoder, Boolean isComplete = true)
+    public ImageFormatMatch(String format, String mediaType, IImageDecoder decoder)
     {
         Format = format ?? throw new ArgumentNullException(nameof(format));
         MediaType = mediaType ?? throw new ArgumentNullException(nameof(mediaType));
         Decoder = decoder;
-        IsComplete = isComplete;
     }
 
     /// <inheritdoc />
-    public override String ToString() => IsComplete ? $"{Format} ({MediaType})" : $"{Format} (partial)";
+    public override String ToString() => $"{Format} ({MediaType})";
 }
 
 /// <summary>有界预读图像文件头，按字节特征返回格式与 MIME 的轻量探测器</summary>
 /// <remarks>不读取像素、不解码图像，也不将流补读至文件尾；网络和文件流共用同一解析过程。</remarks>
 public sealed class ImageFormatDetector : IDisposable
 {
-    private static readonly Byte[] _minimumSignature = [
-        0xFF, 0x0A,
-        0xFF, 0x4F, 0xFF, 0x51,
-        0xFF, 0xD8, 0xFF,
-    ];
-
-    private readonly ImageCodecRegistry _registry;
+    private readonly IImageDecoder[] _decoders;
     private readonly Byte[] _prefix;
     private Byte[] _payload;
+    private Boolean _pooled;
     private Boolean _disposed;
 
     /// <summary>创建图像文件头探测器</summary>
     /// <param name="registry">编解码器注册表；为空时使用默认注册表，创建时固化识别者列表</param>
-    /// <param name="capacity">最小预读字节数；默认 512；不足的特征字节会继续读取，仅认得的格式才申请更大缓冲</param>
-    /// <param name="prefix">外部缓冲；不读取其中已有内容，由探测器重新读取图像头</param>
+    /// <param name="capacity">最多预读的字节数，默认 512；容量不是单次读取大小，识别成功后立即停止</param>
+    /// <param name="prefix">可复用的调用方缓冲；会写入读取结果，释放时不归还到池，原内容不保证保留</param>
     public ImageFormatDetector(ImageCodecRegistry registry = null, Int32 capacity = 512, Byte[] prefix = null)
     {
         if (capacity <= 0) throw new ArgumentOutOfRangeException(nameof(capacity));
         if (prefix != null && prefix.Length < capacity) throw new ArgumentException("The buffer is smaller than capacity.", nameof(prefix));
-        _registry = registry ?? ImageCodecs.Default;
+        _decoders = (registry ?? ImageCodecs.Default).Decoders.Where(e => e.Capabilities.HasFlag(ImageCodecCapabilities.Decode)).ToArray();
         _prefix = prefix ?? ArrayPool<Byte>.Shared.Rent(Math.Max(512, capacity));
+        _pooled = prefix == null;
         Capacity = capacity;
         _payload = _prefix;
     }
@@ -96,9 +87,8 @@ public sealed class ImageFormatDetector : IDisposable
 
     private Boolean TryMatch(ReadOnlySpan<Byte> data, out ImageFormatMatch match)
     {
-        foreach (var decoder in _registry.Decoders)
+        foreach (var decoder in _decoders)
         {
-            if (!decoder.Capabilities.HasFlag(ImageCodecCapabilities.Decode)) continue;
             if (!decoder.TryDetectFormat(data, out var format) || String.IsNullOrEmpty(format)) continue;
 
             var mediaType = GetMediaType(format, decoder);
@@ -118,15 +108,10 @@ public sealed class ImageFormatDetector : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
-        if (ReferenceEquals(_payload, _prefix))
-        {
-            if (_prefix != null) ArrayPool<Byte>.Shared.Return(_prefix);
-        }
-        else if (_payload != null)
-        {
+        if (_pooled || !ReferenceEquals(_payload, _prefix))
             Array.Clear(_payload, 0, _payload.Length);
+        if (_pooled)
             ArrayPool<Byte>.Shared.Return(_payload);
-        }
 
         _payload = null;
     }
@@ -135,27 +120,6 @@ public sealed class ImageFormatDetector : IDisposable
     {
         if (_disposed) throw new ObjectDisposedException(nameof(ImageFormatDetector));
     }
-
-    private static Boolean LooksLikeImage(Byte[] data, Int32 length) =>
-        data[0] == 0xFF || data[0] == 0x89 ||
-        data[0] == (Byte)'G' && data[1] == (Byte)'I' && data[2] == (Byte)'F' ||
-        data[0] == (Byte)'B' && data[1] == (Byte)'M' ||
-        data[0] == (Byte)'R' && data[1] == (Byte)'I' && data[2] == (Byte)'F' && data[3] == (Byte)'F' && data[8] == (Byte)'W' && data[9] == (Byte)'E' && data[10] == (Byte)'B' && data[11] == (Byte)'P' ||
-        data[0] == (Byte)'I' && data[1] == (Byte)'I' || data[0] == (Byte)'M' && data[1] == (Byte)'M' ||
-        data[4] == (Byte)'f' && data[5] == (Byte)'t' && data[6] == (Byte)'y' && data[7] == (Byte)'p' ||
-        data[0] == 0 && data[1] == 0 && data[2] == 0 && (data[3] == 0x0C || data[3] == 0x10);
-
-    private static Boolean HasSignature(ReadOnlySpan<Byte> data, Int32 read, String format)
-    {
-        if (format == "JPEG") return read >= 3;
-        if (format == "PNG") return read >= 8;
-        if (format == "JXL") return read >= 2;
-        if (format is "J2K" or "TIFF") return read >= 4;
-        if (format is "HEIC" or "AVIF") return read >= 12;
-        return read >= data.Length;
-    }
-
-    private IImageDecoder FindDecoder(String format) => _registry.FindDecoder(format);
 
     private static String GetMediaType(String format, IImageDecoder decoder)
     {

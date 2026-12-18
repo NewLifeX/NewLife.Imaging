@@ -151,6 +151,108 @@ public class ImageFileTests
     }
 
     [Fact]
+    [DisplayName("不同大小的 PNG 读取同一有界前缀，无需扫描后面的数据块")]
+    public async Task PngInfoReadStaysBoundedForLargeImages()
+    {
+        var buffer = new Byte[120_000];
+        var signature = new Byte[] { 137, 80, 78, 71, 13, 10, 26, 10 };
+        signature.CopyTo(buffer, 0);
+        buffer[11] = 13;
+        System.Text.Encoding.ASCII.GetBytes("IHDR").CopyTo(buffer, 12);
+        buffer[16] = 0;
+        buffer[17] = 1;
+        buffer[18] = 0;
+        buffer[19] = 1;
+        buffer[20] = 0;
+        buffer[21] = 0;
+        buffer[22] = 0;
+        buffer[23] = 1;
+        buffer[24] = 8;
+        buffer[25] = 2;
+        buffer[28] = 0;
+        buffer[29] = 0;
+        buffer[30] = 0;
+        buffer[31] = 0;
+        buffer[32] = 0;
+        buffer[33] = 0x0B;
+        buffer[34] = 0xEB;
+        buffer[35] = 0xC2;
+        System.Text.Encoding.ASCII.GetBytes("IDAT").CopyTo(buffer, 37);
+
+        using var stream = new MemoryStream(buffer);
+        var info = await new PngCodec().ReadInfoAsync(stream, default);
+
+        Assert.NotNull(info);
+        Assert.Equal(65537, info.Width);
+        Assert.Equal(1, info.Height);
+        Assert.Equal("PNG", info.Format);
+        Assert.True(stream.Position < 512, $"position={stream.Position}");
+    }
+
+    [Fact]
+    [DisplayName("PNG 流信息支持跨多次短读且保留 pHYs 物理分辨率")]
+    public async Task PngInfoAccumulatesChunksAndPhysicalResolution()
+    {
+        var png = new PngCodec().Encode(CreateGradient(23, 17));
+        using var stream = new LargeHeaderStream(png, maxReturn: 3);
+        var info = await new PngCodec().ReadInfoAsync(stream, default);
+
+        Assert.NotNull(info);
+        Assert.Equal((23, 17), (info.Width, info.Height));
+        Assert.InRange(stream.BytesRead, 1, png.Length);
+
+        using var facade = new LargeHeaderStream(png, maxReturn: 7);
+        var fromFacade = await ImageCodecs.ReadInfoAsync(facade);
+        Assert.NotNull(fromFacade);
+        Assert.Equal((23, 17), (fromFacade.Width, fromFacade.Height));
+    }
+
+    private sealed class LargeHeaderStream(Byte[] data, Int32 maxReturn) : Stream
+    {
+        private Int32 _position;
+
+        public Int32 BytesRead => _position;
+
+        public override Boolean CanRead => true;
+
+        public override Boolean CanSeek => false;
+
+        public override Boolean CanWrite => false;
+
+        public override Int64 Length => throw new NotSupportedException();
+
+        public override Int64 Position
+        {
+            get => _position;
+            set => _position = (Int32)value;
+        }
+
+        public override void Flush() { }
+
+        public override Int32 Read(Byte[] buffer, Int32 offset, Int32 count)
+        {
+            var length = Math.Min(Math.Min(count, maxReturn), Math.Min(data.Length - _position, buffer.Length - offset));
+            if (length <= 0) return 0;
+
+            Buffer.BlockCopy(data, _position, buffer, offset, length);
+            _position += length;
+            return length;
+        }
+
+        public override Task<Int32> ReadAsync(Byte[] buffer, Int32 offset, Int32 count, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(Read(buffer, offset, count));
+        }
+
+        public override Int64 Seek(Int64 offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(Int64 value) => throw new NotSupportedException();
+
+        public override void Write(Byte[] buffer, Int32 offset, Int32 count) => throw new NotSupportedException();
+    }
+
+    [Fact]
     [DisplayName("读取 JPEG 注释元数据")]
     public void GetMetadataReadsComment()
     {
