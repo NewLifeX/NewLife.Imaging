@@ -49,13 +49,65 @@ public class AvifDecoderTests
     [InlineData("libavif-444.avif", true)]
     [InlineData("libjxl-hdr.jxl", false)]
     [InlineData("libheif-photo.heic", false)]
-    [DisplayName("AVIF 品牌识别只接受 avif/avis/mif1/msf1")]
+    [DisplayName("AVIF 实证样本与 HEIC/JPEG XL 按实际品牌区分")]
     public void DetectsAvifBrand(String name, Boolean expected)
     {
         var path = Path.Combine(AppContext.BaseDirectory, "Assets", name);
         if (!File.Exists(path)) return;
 
         Assert.Equal(expected, AvifDecoder.CanDecode(File.ReadAllBytes(path)));
+    }
+
+    [Theory]
+    [InlineData("avif", "mif1", "AVIF")]
+    [InlineData("mif1", "avif", "AVIF")]
+    [InlineData("mif1", "avifmiaf", "AVIF")]
+    [InlineData("mif1", "miaf", "HEIC")]
+    [InlineData("mif1", "msf1", "HEIC")]
+    [InlineData("msf1", "mif1", "HEIC")]
+    [InlineData("heic", "mif1", "HEIC")]
+    [InlineData("heic", "avif", "AVIF")]
+    [InlineData("mp41", "mif1", null)]
+    [InlineData("heic", "mp41", "HEIC")]
+    [InlineData("avif", "mp41", "AVIF")]
+    [DisplayName("ISO BMFF 按明确图像品牌区分 AVIF 与 HEIC，不凭通用品牌断言 HEVC")]
+    public void DetectsContainerBrands(String major, String compatible, String expected)
+    {
+        var brands = new List<String> { major };
+        if (compatible.Length > 4)
+        {
+            for (var i = 0; i < compatible.Length; i += 4) brands.Add(compatible.Substring(i, 4));
+        }
+        else
+            brands.Add(compatible);
+
+        var header = new Byte[16 + 4 * brands.Count];
+        header[3] = (Byte)header.Length;
+        Encoding.ASCII.GetBytes("ftyp" + major).CopyTo(header, 4);
+        for (var i = 0; i < brands.Count; i++) Encoding.ASCII.GetBytes(brands[i]).CopyTo(header, 16 + (i * 4));
+
+        var registry = new ImageCodecRegistry(true);
+        Assert.Equal(expected != null, registry.TryDetectFormat(header, out var detected));
+        Assert.Equal(expected, detected);
+        Assert.Equal(expected == "AVIF", AvifDecoder.CanDecode(header));
+        Assert.Equal(expected == "HEIC", HeicDecoder.CanDecode(header));
+        Assert.Equal(expected ?? "Unknown", ImageCodecs.DetectFormat(header));
+    }
+
+    [Fact]
+    [DisplayName("品牌识别接受不超过输入长度的短 ftyp 盒并拒绝截断声明")]
+    public void ContainerHeaderLengthIsBounded()
+    {
+        var header = new Byte[24];
+        header[3] = 24;
+        Encoding.ASCII.GetBytes("ftypavif").CopyTo(header, 4);
+        Encoding.ASCII.GetBytes("avifmif1").CopyTo(header, 16);
+        Assert.True(AvifDecoder.CanDecode(header));
+        Assert.False(HeicDecoder.CanDecode(header));
+        Assert.False(AvifDecoder.CanDecode(header.AsSpan(0, 20)));
+        Assert.False(HeicDecoder.CanDecode(header.AsSpan(0, 20)));
+        Assert.False(ImageCodecs.TryDetectFormat(header.AsSpan(0, 20), out var format));
+        Assert.Null(format);
     }
 
     [Fact]

@@ -3,6 +3,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using System.Text;
 using NewLife.Imaging.Codecs;
+using NewLife.Imaging.Codecs.Heif;
 using NewLife.Imaging.Processing;
 
 namespace NewLife.Imaging.Codecs;
@@ -50,33 +51,8 @@ public class LibHeifCodec : ImageDecoder
     /// <param name="data">待检测的图像数据</param>
     /// <param name="format">识别出的实际格式</param>
     /// <returns>可识别时返回 true</returns>
-    public override Boolean TryDetectFormat(ReadOnlySpan<Byte> data, out String format)
-    {
-        format = null;
-        if (data.Length < 12) return false;
-        if (data[4] != (Byte)'f' || data[5] != (Byte)'t' || data[6] != (Byte)'y' || data[7] != (Byte)'p') return false;
-
-        var brand = System.Text.Encoding.ASCII.GetString(data.Slice(8, 4).ToArray());
-        switch (brand)
-        {
-            case "avif":
-            case "avis":
-                format = "AVIF";
-                return true;
-            case "heic":
-            case "heix":
-            case "hevc":
-            case "hevx":
-            case "heim":
-            case "heis":
-            case "mif1":
-            case "msf1":
-                format = "HEIC";
-                return true;
-            default:
-                return false;
-        }
-    }
+    public override Boolean TryDetectFormat(ReadOnlySpan<Byte> data, out String format) =>
+        HeifImageSignature.TryDetect(data, out format);
     #endregion
 
     #region 解码

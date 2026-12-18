@@ -37,24 +37,9 @@ public sealed class AvifDecoder : ImageDecoder
     #region 解码
     /// <summary>检查数据是否为 AVIF 容器</summary>
     /// <param name="data">待检测的图像数据</param>
-    /// <returns>是 AVIF 容器时返回 true</returns>
-    public static Boolean CanDecode(ReadOnlySpan<Byte> data)
-    {
-        if (data.Length < 12) return false;
-        if (data[4] != 'f' || data[5] != 't' || data[6] != 'y' || data[7] != 'p') return false;
-
-        var major = ReadBrand(data, 8);
-        if (IsAvifBrand(major)) return true;
-
-        var size = (Int32)ReadBrand(data, 0);
-        if (size > data.Length) size = data.Length;
-        for (var offset = 16; offset + 4 <= size; offset += 4)
-        {
-            if (IsAvifBrand(ReadBrand(data, offset))) return true;
-        }
-
-        return false;
-    }
+    /// <returns>文件类型盒含 AVIF/AVIS 品牌时返回 true；不解码 AV1 载荷</returns>
+    public static Boolean CanDecode(ReadOnlySpan<Byte> data) =>
+        HeifImageSignature.TryDetect(data, out var format) && format == "AVIF";
 
     /// <summary>识别实际格式</summary>
     /// <param name="data">待检测的图像数据</param>
@@ -104,14 +89,6 @@ public sealed class AvifDecoder : ImageDecoder
     #endregion
 
     #region 辅助
-    private static Boolean IsAvifBrand(UInt32 brand) => brand is BrandAvif or BrandAvis;
-
-    private const UInt32 BrandAvif = 0x61766966; // avif
-    private const UInt32 BrandAvis = 0x61766973; // avis
-
-    private static UInt32 ReadBrand(ReadOnlySpan<Byte> data, Int32 offset) =>
-        offset + 4 > data.Length ? 0u : (UInt32)((data[offset] << 24) | (data[offset + 1] << 16) | (data[offset + 2] << 8) | data[offset + 3]);
-
     private static ImageFrame CreateFrame(RgbaImage image)
     {
         if (image.Depth <= 8)

@@ -38,25 +38,9 @@ public sealed class HeicDecoder : ImageDecoder
     #region 解码
     /// <summary>检查数据是否为 HEIF/HEIC 容器</summary>
     /// <param name="data">待检测的图像数据</param>
-    /// <returns>是 HEIF 容器时返回 true</returns>
-    public static Boolean CanDecode(ReadOnlySpan<Byte> data)
-    {
-        if (data.Length < 12) return false;
-        if (data[4] != 'f' || data[5] != 't' || data[6] != 'y' || data[7] != 'p') return false;
-
-        var major = ReadBrand(data, 8);
-        if (IsHeicBrand(major)) return true;
-
-        // 兼容品牌列表
-        var size = (Int32)ReadBrand(data, 0);
-        if (size > data.Length) size = data.Length;
-        for (var offset = 16; offset + 4 <= size; offset += 4)
-        {
-            if (IsHeicBrand(ReadBrand(data, offset))) return true;
-        }
-
-        return false;
-    }
+    /// <returns>主品牌为 HEIC 或兼容 HEIC 的品牌，并排除同时标有 AVIF/AVIS 的容器时返回 true；不检查图像项</returns>
+    public static Boolean CanDecode(ReadOnlySpan<Byte> data) =>
+        HeifImageSignature.TryDetect(data, out var format) && format == "HEIC";
 
     /// <summary>识别实际格式</summary>
     /// <param name="data">待检测的图像数据</param>
@@ -154,20 +138,6 @@ public sealed class HeicDecoder : ImageDecoder
         return null;
     }
 
-    private static Boolean IsHeicBrand(UInt32 brand) => brand is
-        0x68656963 or // heic
-        0x68656978 or // heix
-        0x68657663 or // hevc
-        0x68657678 or // hevx
-        0x6865696d or // heim
-        0x68656973 or // heis
-        0x6865766d or // hevm
-        0x68657673 or // hevs
-        0x6d696631 or // mif1
-        0x6d736631;   // msf1
-
-    private static UInt32 ReadBrand(ReadOnlySpan<Byte> data, Int32 offset) =>
-        ((UInt32)data[offset] << 24) | ((UInt32)data[offset + 1] << 16) | ((UInt32)data[offset + 2] << 8) | data[offset + 3];
     #endregion
 }
 

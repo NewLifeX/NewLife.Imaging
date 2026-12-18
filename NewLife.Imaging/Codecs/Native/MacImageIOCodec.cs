@@ -2,6 +2,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 
+using NewLife.Imaging.Codecs.Heif;
 using NewLife.Imaging.Processing;
 
 namespace NewLife.Imaging.Codecs;
@@ -41,23 +42,7 @@ public sealed class MacImageIOCodec : ImageDecoder
 
         // ISO BMFF 家族：HEIC/AVIF
         if (data[4] == (Byte)'f' && data[5] == (Byte)'t' && data[6] == (Byte)'y' && data[7] == (Byte)'p')
-        {
-            var brand = System.Text.Encoding.ASCII.GetString(data.Slice(8, 4).ToArray());
-            switch (brand)
-            {
-                case "avif":
-                case "avis": format = "AVIF"; return true;
-                case "heic":
-                case "heix":
-                case "hevc":
-                case "hevx":
-                case "heim":
-                case "heis":
-                case "mif1":
-                case "msf1": format = "HEIC"; return true;
-                default: return false;
-            }
-        }
+            return HeifImageSignature.TryDetect(data, out format);
 
         if (data[0] == 0xFF && data[1] == 0xD8 && data[2] == 0xFF) { format = "JPEG"; return true; }
         if (data[0] == 0x89 && data[1] == (Byte)'P' && data[2] == (Byte)'N' && data[3] == (Byte)'G') { format = "PNG"; return true; }
