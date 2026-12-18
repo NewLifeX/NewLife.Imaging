@@ -17,6 +17,9 @@ public sealed class BmpCodec : ImageCodec
     /// <summary>支持的扩展名列表</summary>
     public override IReadOnlyList<String> Extensions { get; } = ["bmp"];
 
+    /// <inheritdoc />
+    public override String MediaType => "image/bmp";
+
     /// <summary>能力标志</summary>
     public override ImageCodecCapabilities Capabilities => ImageCodecCapabilities.Decode | ImageCodecCapabilities.Encode | ImageCodecCapabilities.Info | ImageCodecCapabilities.Metadata | ImageCodecCapabilities.DecodeToBuffer;
     #endregion

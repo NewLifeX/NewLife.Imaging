@@ -125,6 +125,32 @@ public class ImageFileTests
     }
 
     [Fact]
+    [DisplayName("普通 PNG 只读 64KB 前缀即可取得信息，不分配整文件缓冲")]
+    public void GetInfoReadsOnlyBoundedPrefix()
+    {
+        var dir = CreateTempDirectory();
+        try
+        {
+            var path = Path.Combine(dir, "large.bin");
+            var data = new PngCodec().Encode(CreateGradient(12, 7));
+            using (var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write))
+            {
+                file.Write(data);
+                file.SetLength(ImageFile.DefaultPrefixLength * 8);
+            }
+
+            var info = ImageFile.GetInfo(path);
+
+            Assert.NotNull(info);
+            Assert.Equal((12, 7, "PNG"), (info.Width, info.Height, info.Format));
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
     [DisplayName("读取 JPEG 注释元数据")]
     public void GetMetadataReadsComment()
     {

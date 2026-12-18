@@ -1,4 +1,5 @@
 #if NETCOREAPP3_0_OR_GREATER
+using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 
@@ -85,6 +86,34 @@ public sealed class LibJxlDecoder : ImageDecoder
         var format = options?.Format ?? PixelFormat.Rgba32;
 
         return format == PixelFormat.Rgba32 ? frame : ImageProcessor.Convert(frame, format);
+    }
+
+    /// <summary>从流预读有界的图片头，不解码压缩数据或读取文件尾</summary>
+    /// <param name="stream">只读图片流</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>本机 libjxl 可解析预读头时返回模型信息，否则为空</returns>
+    public override async Task<ImageFileInfo> ReadInfoAsync(Stream stream, CancellationToken cancellationToken = default)
+    {
+        if (stream == null) throw new ArgumentNullException(nameof(stream));
+
+        var buffer = ArrayPool<Byte>.Shared.Rent(ImageFile.DefaultPrefixLength);
+        try
+        {
+            var read = 0;
+            while (read < ImageFile.DefaultPrefixLength)
+            {
+                var count = await stream.ReadAsync(buffer, read, ImageFile.DefaultPrefixLength - read, cancellationToken).ConfigureAwait(false);
+                if (count <= 0) break;
+
+                read += count;
+            }
+
+            return TryReadInfo(buffer.AsSpan(0, read), out var info) ? info : null;
+        }
+        finally
+        {
+            ArrayPool<Byte>.Shared.Return(buffer);
+        }
     }
 
     /// <summary>读取文件头信息</summary>

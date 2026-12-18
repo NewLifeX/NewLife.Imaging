@@ -1,4 +1,5 @@
 #if NETCOREAPP3_0_OR_GREATER
+using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -22,6 +23,9 @@ public class LibHeifCodec : ImageDecoder
 
     /// <summary>支持的扩展名</summary>
     public override IReadOnlyList<String> Extensions { get; } = [".heic", ".heif", ".avif"];
+
+    /// <inheritdoc />
+    public override String MediaType => null;
 
     /// <summary>能力标志</summary>
     public override ImageCodecCapabilities Capabilities =>
@@ -71,6 +75,34 @@ public class LibHeifCodec : ImageDecoder
         var format = options?.Format ?? PixelFormat.Rgba32;
 
         return format == PixelFormat.Rgba32 ? frame : ImageProcessor.Convert(frame, format);
+    }
+
+    /// <summary>从流预读图片头信息，不解码图像或加载像素载荷</summary>
+    /// <param name="stream">只读图片流</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>可识别时返回模型信息，数据不足或系统容器元数据不在头部时为空</returns>
+    public override async Task<ImageFileInfo> ReadInfoAsync(Stream stream, CancellationToken cancellationToken = default)
+    {
+        if (stream == null) throw new ArgumentNullException(nameof(stream));
+
+        var buffer = ArrayPool<Byte>.Shared.Rent(1024);
+        try
+        {
+            var read = 0;
+            while (read < 1024)
+            {
+                var count = await stream.ReadAsync(buffer, read, 1024 - read, cancellationToken).ConfigureAwait(false);
+                if (count <= 0) break;
+
+                read += count;
+            }
+
+            return TryReadInfo(buffer.AsSpan(0, read), out var info) ? info : null;
+        }
+        finally
+        {
+            ArrayPool<Byte>.Shared.Return(buffer);
+        }
     }
 
     /// <summary>读取文件头信息</summary>

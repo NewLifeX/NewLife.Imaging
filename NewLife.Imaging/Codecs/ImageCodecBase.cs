@@ -14,6 +14,13 @@ public abstract class ImageDecoder : IImageDecoder
     /// <summary>支持的扩展名</summary>
     public abstract IReadOnlyList<String> Extensions { get; }
 
+    /// <inheritdoc />
+#if NETCOREAPP3_0_OR_GREATER
+    public virtual String MediaType => null;
+#else
+    public virtual String MediaType { get; }
+#endif
+
     /// <summary>能力标志</summary>
     public virtual ImageCodecCapabilities Capabilities => ImageCodecCapabilities.Decode | ImageCodecCapabilities.Info;
     #endregion
@@ -97,9 +104,26 @@ public abstract class ImageDecoder : IImageDecoder
     /// <returns>文件头信息；无法识别时返回空</returns>
     public virtual async Task<ImageFileInfo> ReadInfoAsync(Stream stream, CancellationToken cancellationToken = default)
     {
-        var data = await ReadAllAsync(stream, cancellationToken).ConfigureAwait(false);
+        if (stream == null) throw new ArgumentNullException(nameof(stream));
 
-        return TryReadInfo(data, out var info) ? info : null;
+        var prefix = ArrayPool<Byte>.Shared.Rent(ImageFile.DefaultPrefixLength);
+        try
+        {
+            var read = 0;
+            while (read < ImageFile.DefaultPrefixLength)
+            {
+                var count = await stream.ReadAsync(prefix, read, ImageFile.DefaultPrefixLength - read, cancellationToken).ConfigureAwait(false);
+                if (count <= 0) break;
+
+                read += count;
+            }
+
+            return TryReadInfo(prefix.AsSpan(0, read), out var info) ? info : null;
+        }
+        finally
+        {
+            ArrayPool<Byte>.Shared.Return(prefix);
+        }
     }
 
     /// <summary>读取元数据；默认不支持</summary>
@@ -117,6 +141,7 @@ public abstract class ImageDecoder : IImageDecoder
     /// <param name="stream">图像流</param>
     /// <param name="cancellationToken">取消令牌</param>
     /// <returns>元数据；没有或无法识别时返回空</returns>
+    /// <remarks>用 ImageCodecs.ReadMetadataAsync 的有界窗口读取流；直接调用解码器的此方法可能需读取整份图像。</remarks>
     public virtual async Task<ImageMetadata> ReadMetadataAsync(Stream stream, CancellationToken cancellationToken = default)
     {
         var data = await ReadAllAsync(stream, cancellationToken).ConfigureAwait(false);
@@ -208,6 +233,13 @@ public abstract class ImageEncoder : IImageEncoder
 
     /// <summary>支持的扩展名</summary>
     public abstract IReadOnlyList<String> Extensions { get; }
+
+    /// <inheritdoc />
+#if NETCOREAPP3_0_OR_GREATER
+    public virtual String MediaType => null;
+#else
+    public virtual String MediaType { get; }
+#endif
 
     /// <summary>能力标志</summary>
     public virtual ImageCodecCapabilities Capabilities => ImageCodecCapabilities.Encode;

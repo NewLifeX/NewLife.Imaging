@@ -354,6 +354,50 @@ public static class ImageCodecs
         }
     }
 
+    /// <summary>创建只探测当前已注册图像格式的文件头读取器</summary>
+    /// <param name="capacity">一次预读的最多字节数，默认 512；读取后可复用来处理多个文件</param>
+    /// <returns>文件头探测器；可重复使用，结束时应释放预读缓冲，不关闭调用方的流</returns>
+    /// <remarks>按注册表顺序只探测文件头，不要求 Seek/Length；流不能提供有效格式时不会补读到末尾。</remarks>
+    /// <example>
+    /// <code>
+    /// await using var file = File.OpenRead("upload.bin");
+    /// using var probe = ImageCodecs.CreateFormatDetector();
+    /// var match = await probe.DetectAsync(file);
+    /// if (match != null) Console.WriteLine(match.MediaType);
+    /// </code>
+    /// </example>
+    public static ImageFormatDetector CreateFormatDetector(Int32 capacity = 512) => new(Default, capacity, null);
+
+    /// <summary>从流异步探测图片格式与 MIME，有界预读文件头</summary>
+    /// <param name="stream">从当前位置读取的只读流；不要求支持随机定位</param>
+    /// <param name="capacity">预读容量；识别成功后立即停止，默认最多 512 字节</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>识别出的格式和 MIME；数据不足、未知或超过容量时为空</returns>
+    /// <remarks>MIME 由实际格式得出，不使用上传声明或文件扩展名。临时探测缓冲随方法结束归还；未登记的格式不补造 MIME。</remarks>
+    public static async Task<ImageFormatMatch> TryDetectFormatAsync(Stream stream, Int32 capacity = 512, CancellationToken cancellationToken = default)
+    {
+        if (stream == null) throw new ArgumentNullException(nameof(stream));
+        if (!stream.CanRead) throw new ArgumentException("The stream must be readable.", nameof(stream));
+
+        using var detector = new ImageFormatDetector(null, capacity);
+        return await detector.DetectAsync(stream, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>从文件探测图片格式与 MIME，只读取文件头的有限片段</summary>
+    /// <param name="path">图像文件路径，不使用扩展名判断</param>
+    /// <param name="capacity">预读容量；默认 512 字节</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>识别出的格式和 MIME；无法识别或超过预读容量时为空</returns>
+    /// <remarks>只从文件读取头部片段，不解码图片、不访问文件尾部；截断的像素数据不会由此发现。</remarks>
+    public static async Task<ImageFormatMatch> TryDetectFormatAsync(String path, Int32 capacity = 512, CancellationToken cancellationToken = default)
+    {
+        if (path == null) throw new ArgumentNullException(nameof(path));
+        if (capacity <= 0) throw new ArgumentOutOfRangeException(nameof(capacity));
+
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        return await TryDetectFormatAsync(stream, capacity, cancellationToken).ConfigureAwait(false);
+    }
+
     /// <summary>判断数据是否为已注册解码器可识别的图像</summary>
     /// <param name="data">图像数据</param>
     /// <returns>可识别时返回 true</returns>

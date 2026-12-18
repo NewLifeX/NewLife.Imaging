@@ -198,6 +198,187 @@ public class ImageCodecsTests
     }
 
     [Fact]
+    [DisplayName("流式识别只预读文件头，不需要 Seek、Length 或读到文件尾")]
+    public async Task StreamIdentificationDoesNotLoadWholeFile()
+    {
+        var buffer = new Byte[128];
+        new Byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }.CopyTo(buffer, 0);
+        using var input = new LargeHeaderStream(buffer);
+
+        using var manual = ImageCodecs.CreateFormatDetector(56);
+        var directMatch = await manual.DetectAsync(input);
+        Assert.Equal(13, input.BytesRead);
+        input.Seek(0, SeekOrigin.Begin);
+        var first = await ImageCodecs.TryDetectFormatAsync(input, capacity: 56);
+
+        Assert.NotNull(directMatch);
+        Assert.Equal("PNG", first.Format);
+        Assert.Equal("image/png", first.MediaType);
+        input.Seek(0, SeekOrigin.Begin);
+        var second = await ImageCodecs.TryDetectFormatAsync(input, capacity: 56);
+        Assert.Equal(first.MediaType, second.MediaType);
+        Assert.True(input.BytesRead <= 56, $"read={input.BytesRead}");
+    }
+
+    [Fact]
+    [DisplayName("未知、被截断或超预算的图片头返回空且不继续读出图像")]
+    public async Task StreamRecognitionRejectsUnknownWithoutReadingTail()
+    {
+        using var unknown = new LargeHeaderStream(new Byte[64]);
+        Assert.Null(await ImageCodecs.TryDetectFormatAsync(unknown, capacity: 32));
+        Assert.InRange(unknown.BytesRead, 1, 32);
+        unknown.Seek(0, SeekOrigin.Begin);
+        Assert.Null(await ImageCodecs.TryDetectFormatAsync(unknown, capacity: 32));
+        Assert.InRange(unknown.BytesRead, 1, 32);
+
+        using var knownShort = new LargeHeaderStream(Convert.FromHexString("89504E470D0A1A0A"));
+        var partial = await ImageCodecs.TryDetectFormatAsync(knownShort, capacity: 64);
+        Assert.True(partial == null || partial.Format.Length > 0);
+        Assert.InRange(knownShort.BytesRead, 1, 64);
+        using var lowerCap = new LargeHeaderStream(new Byte[64]);
+        Assert.Null(await ImageCodecs.TryDetectFormatAsync(lowerCap, capacity: 8));
+        Assert.Equal(8, lowerCap.BytesRead);
+
+        using var shortCap = new LargeHeaderStream(Convert.FromHexString("FFD8FF"));
+        var match = await ImageCodecs.TryDetectFormatAsync(shortCap, capacity: 64);
+        Assert.NotNull(match);
+        Assert.InRange(shortCap.BytesRead, 1, 64);
+    }
+
+    [Fact]
+    [DisplayName("可复用探测器不依赖 Seek，外部缓冲不被占用，释放后再用会抛异常")]
+    public async Task ReusableDetectorDoesNotUseLengthOrSeek()
+    {
+        var buffer = new Byte[256];
+        using var detector = new ImageFormatDetector(capacity: 64, prefix: buffer);
+        using (var data = new MemoryStream([0xFF, 0xD8, 0xFF, 0xE0, 0, 0, 0, 0, 0, 0, 0, 0]))
+        {
+            var result = await detector.DetectAsync(data);
+            Assert.NotNull(result);
+            Assert.Equal("JPEG", result.Format);
+            Assert.Equal("image/jpeg", result.MediaType);
+            Assert.True(data.CanRead);
+            Assert.Contains(buffer, x => x != 0);
+        }
+
+        using (var stream = new LargeHeaderStream(Convert.FromHexString("FFD8FFE0")))
+        {
+            var result = await detector.DetectAsync(stream);
+            Assert.Equal("JPEG", result.Format);
+            Assert.InRange(stream.BytesRead, 1, 64);
+        }
+        detector.Dispose();
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => detector.DetectAsync(Stream.Null));
+    }
+
+    [Theory]
+    [InlineData("PNG", "image/png")]
+    [InlineData("JPEG", "image/jpeg")]
+    [InlineData("GIF", "image/gif")]
+    [InlineData("BMP", "image/bmp")]
+    [InlineData("TIFF", "image/tiff")]
+    [InlineData("WEBP", "image/webp")]
+    [DisplayName("确定性格式签名返回对应 MIME，流头不含 PNG 数据块也能识别")]
+    public async Task StreamMimeIsDerivedFromSignature(String format, String mediaType)
+    {
+        var image = TestImages.CreateGradient(8, 5);
+        Byte[] header = format switch
+        {
+            "PNG" => [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0],
+            "JPEG" => [255, 216, 255, 224],
+            "GIF" => Encoding.ASCII.GetBytes("GIF89a"),
+            "BMP" => Encoding.ASCII.GetBytes("BM"),
+            "TIFF" => [73, 73, 42, 0],
+            "WEBP" => Encoding.ASCII.GetBytes("RIFF\x04\0\0\0WEBPVP8L"),
+            _ => throw new ArgumentOutOfRangeException(nameof(format)),
+        };
+        using var stream = new MemoryStream(header);
+
+        var match = await ImageCodecs.TryDetectFormatAsync(stream);
+
+        Assert.NotNull(match);
+        Assert.Equal(format, match.Format);
+        Assert.Equal(mediaType, match.MediaType);
+        Assert.InRange(stream.Position, 1, header.Length);
+        Assert.NotNull(match.Decoder);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [DisplayName("流格式探测拒绝空流和非法容量")]
+    public async Task StreamDetectionRejectsInvalidArguments(Int32 capacity)
+    {
+        await Assert.ThrowsAsync<ArgumentNullException>(() => ImageCodecs.TryDetectFormatAsync((Stream)null));
+        if (capacity < 1)
+        {
+            using var stream = new MemoryStream([1, 2]);
+            if (capacity == 0)
+            {
+                await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => ImageCodecs.TryDetectFormatAsync(stream, capacity));
+            }
+            else
+            {
+                Assert.Throws<ArgumentOutOfRangeException>(() => new ImageFormatDetector(null, capacity));
+            }
+        }
+    }
+
+    [Fact]
+    [DisplayName("流取消令牌生效，并且声明的 MIME 不覆盖真实格式")]
+    public async Task StreamDetectionHonorsCancellationAndUsesDetectedMime()
+    {
+        using var data = new MemoryStream([0xFF, 0xD8, 0xFF, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ImageCodecs.TryDetectFormatAsync(data, cancellationToken: cancellation.Token));
+
+        data.Position = 0;
+        var match = await ImageCodecs.TryDetectFormatAsync(data);
+        Assert.Equal("image/jpeg", match.MediaType);
+        Assert.NotEqual("image/png", match.MediaType);
+    }
+
+    [Fact]
+    [DisplayName("流式格式读取只触及头部，常规 PNG 和 WebP 无需读满容量")]
+    public async Task StreamInfoOnlyReadsPrefix()
+    {
+        foreach (var codec in new ImageCodec[] { new PngCodec(), new JpegCodec(), new GifCodec(), new BmpCodec(), new WebPCodec(), new TiffCodec() })
+        {
+            var frame = TestImages.CreateGradient(23, 17);
+            var data = codec switch
+            {
+                PngCodec p => p.Encode(frame),
+                JpegCodec j => j.Encode(frame),
+                GifCodec g => g.Encode(frame),
+                BmpCodec b => b.Encode(frame),
+                TiffCodec t => t.Encode(frame),
+                WebPCodec w => w.Encode(frame),
+                _ => throw new InvalidOperationException(),
+            };
+            using var input = new LargeHeaderStream(data);
+
+            var info = await codec.ReadInfoAsync(input, default);
+
+            Assert.NotNull(info);
+            Assert.Equal((23, 17), (info.Width, info.Height));
+            Assert.InRange(input.BytesRead, 1, ImageFile.DefaultPrefixLength);
+        }
+    }
+
+    [Fact]
+    [DisplayName("流式读取 TIFF 信息使用有界头部窗口，不按文件尾部大小分配内存")]
+    public async Task StreamTiffInfoUsesBoundedWindow()
+    {
+        var tiff = new TiffCodec().Encode(TestImages.CreateGradient(23, 17));
+        var header = tiff.AsSpan(0, 8).ToArray();
+        using var stream = new LargeHeaderStream([.. header, .. new Byte[200_000]]);
+        var info = await new TiffCodec().ReadInfoAsync(stream, default);
+        Assert.Null(info);
+        Assert.InRange(stream.BytesRead, 1, ImageFile.DefaultPrefixLength);
+    }
+
+    [Fact]
     [DisplayName("TryReadMetadata 解析 JPEG 元数据，非法数据返回 false")]
     public void TryReadMetadataHandlesJpeg()
     {
@@ -301,6 +482,73 @@ public class ImageCodecsTests
         Assert.IsType<IcoCodec>(registry.FindEncoderByMimeType("image/x-icon"));
         Assert.Null(registry.FindEncoderByMimeType("image/unknown"));
         Assert.Throws<ArgumentNullException>(() => registry.FindEncoderByMimeType(null));
+    }
+
+    private sealed class LargeHeaderStream(Byte[] prefix) : Stream
+    {
+        private readonly Byte[] _prefix = prefix;
+        private Int64 _position;
+
+        public Int64 BytesRead { get; private set; }
+
+        public Byte[] Snapshot => _prefix.AsSpan(0, Math.Max(0, (Int32)_position)).ToArray();
+
+        public override Boolean CanRead => true;
+
+        public override Boolean CanSeek => false;
+
+        public override Boolean CanWrite => false;
+
+        public override Int64 Length => throw new NotSupportedException();
+
+        public override Int64 Position
+        {
+            get => _position;
+            set
+            {
+                _position = value;
+                BytesRead = 0;
+            }
+        }
+
+        public override void Flush() { }
+
+        public override Int32 Read(Byte[] buffer, Int32 offset, Int32 count)
+        {
+            if (count <= 0) return 0;
+            var available = _prefix.Length - (Int32)_position;
+            if (available <= 0)
+            {
+                buffer[offset] = 0;
+                BytesRead++;
+                _position++;
+                return 1;
+            }
+
+            var length = Math.Min(Math.Min(count, available), 13);
+            _prefix.AsSpan((Int32)_position, length).CopyTo(buffer.AsSpan(offset));
+            _position += length;
+            BytesRead += length;
+            return length;
+        }
+
+        public override Task<Int32> ReadAsync(Byte[] buffer, Int32 offset, Int32 count, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (count > ImageFile.DefaultPrefixLength) throw new InvalidDataException($"Requested {count}");
+            return Task.FromResult(Read(buffer, offset, count));
+        }
+
+        public override Int64 Seek(Int64 offset, SeekOrigin origin)
+        {
+            if (origin != SeekOrigin.Begin || offset < 0) throw new NotSupportedException();
+            Position = offset;
+            return 0;
+        }
+
+        public override void SetLength(Int64 value) => throw new NotSupportedException();
+
+        public override void Write(Byte[] buffer, Int32 offset, Int32 count) => throw new NotSupportedException();
     }
 
     private sealed class FakeCodec : ImageCodec

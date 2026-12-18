@@ -18,6 +18,9 @@ public sealed class AvifDecoder : ImageDecoder
     /// <summary>支持的扩展名</summary>
     public override IReadOnlyList<String> Extensions { get; } = [".avif"];
 
+    /// <inheritdoc />
+    public override String MediaType => "image/avif";
+
     /// <summary>能力标志</summary>
     public override ImageCodecCapabilities Capabilities => ImageCodecCapabilities.Decode | ImageCodecCapabilities.Info | ImageCodecCapabilities.DecodeToBuffer;
     #endregion

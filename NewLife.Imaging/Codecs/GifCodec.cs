@@ -18,6 +18,9 @@ public sealed partial class GifCodec : ImageCodec
     /// <summary>支持的扩展名列表</summary>
     public override IReadOnlyList<String> Extensions { get; } = ["gif"];
 
+    /// <inheritdoc />
+    public override String MediaType => "image/gif";
+
     /// <summary>能力标志</summary>
     public override ImageCodecCapabilities Capabilities => ImageCodecCapabilities.Decode | ImageCodecCapabilities.Encode | ImageCodecCapabilities.Info | ImageCodecCapabilities.Metadata | ImageCodecCapabilities.DecodeToBuffer | ImageCodecCapabilities.Frames;
     #endregion
@@ -61,6 +64,41 @@ public sealed partial class GifCodec : ImageCodec
     /// <param name="info">解析得到的文件头信息</param>
     /// <returns>解析成功时返回 true</returns>
     public override Boolean TryReadInfo(ReadOnlySpan<Byte> data, out ImageFileInfo info) => GifDecoder.TryReadInfo(data, out info);
+
+    /// <summary>不解码 GIF，仅根据有界文件头返回屏幕信息；需要全片帧数时用 TryReadInfo 读取完整数据</summary>
+    /// <param name="stream">图像流</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>逻辑屏幕宽高有效时返回信息，FrameCount 为 1；宽高无效或文件头不足时为空</returns>
+    public override async Task<ImageFileInfo> ReadInfoAsync(Stream stream, CancellationToken cancellationToken = default)
+    {
+        if (stream == null) throw new ArgumentNullException(nameof(stream));
+
+        var header = ArrayPool<Byte>.Shared.Rent(13);
+        try
+        {
+            var read = 0;
+            while (read < 13)
+            {
+                var count = await stream.ReadAsync(header, read, 13 - read, cancellationToken).ConfigureAwait(false);
+                if (count <= 0) break;
+
+                read += count;
+            }
+
+            if (read < 13 || header[0] != (Byte)'G' || header[1] != (Byte)'I' || header[2] != (Byte)'F' || header[3] != (Byte)'8' ||
+                header[4] is not ((Byte)'7' or (Byte)'9') || header[5] != (Byte)'a') return null;
+
+            var width = header[6] | header[7] << 8;
+            var height = header[8] | header[9] << 8;
+            if (width <= 0 || height <= 0) return null;
+
+            return new ImageFileInfo(width, height, "GIF", 1, (header[10] & 7) + 1);
+        }
+        finally
+        {
+            ArrayPool<Byte>.Shared.Return(header);
+        }
+    }
 
     /// <summary>读取 GIF 动画元数据</summary>
     /// <param name="data">GIF 数据</param>

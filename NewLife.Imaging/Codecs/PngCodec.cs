@@ -19,6 +19,9 @@ public sealed partial class PngCodec : ImageCodec, IImageFrameDecoder, IImageFra
     /// <summary>支持的扩展名列表</summary>
     public override IReadOnlyList<String> Extensions { get; } = ["png"];
 
+    /// <inheritdoc />
+    public override String MediaType => "image/png";
+
     /// <summary>能力标志</summary>
     public override ImageCodecCapabilities Capabilities => ImageCodecCapabilities.Decode | ImageCodecCapabilities.Encode | ImageCodecCapabilities.Info | ImageCodecCapabilities.Metadata | ImageCodecCapabilities.DecodeToBuffer | ImageCodecCapabilities.Frames;
     #endregion

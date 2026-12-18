@@ -33,9 +33,39 @@ public sealed class WindowsImagingCodec : ImageCodec
     /// <summary>支持的扩展名列表</summary>
     public override IReadOnlyList<String> Extensions { get; }
 
+    /// <inheritdoc />
+    public override String MediaType => _format switch
+    {
+        "jpeg" => "image/jpeg",
+        "png" => "image/png",
+        "gif" => "image/gif",
+        "bmp" => "image/bmp",
+        "tiff" => "image/tiff",
+        "heic" => "image/heic",
+        "avif" => "image/avif",
+        _ => null,
+    };
+
     /// <summary>能力标志</summary>
     public override ImageCodecCapabilities Capabilities =>
         ImageCodecCapabilities.Decode | ImageCodecCapabilities.Info | (_canEncode ? ImageCodecCapabilities.Encode : 0);
+
+    /// <summary>从流预读文件头，不要求 Seek，也不使用系统像素解码</summary>
+    /// <param name="stream">图像流</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>可由当前格式头解析的模型信息；无法识别或仅支持系统完整头时返回空</returns>
+    public override async Task<ImageFileInfo> ReadInfoAsync(Stream stream, CancellationToken cancellationToken = default)
+    {
+        if (stream == null) throw new ArgumentNullException(nameof(stream));
+
+        if (_format == "png") return await new PngCodec().ReadInfoAsync(stream, cancellationToken).ConfigureAwait(false);
+        if (_format == "jpeg") return await new JpegCodec().ReadInfoAsync(stream, cancellationToken).ConfigureAwait(false);
+        if (_format == "gif") return await new GifCodec().ReadInfoAsync(stream, cancellationToken).ConfigureAwait(false);
+        if (_format == "bmp") return await new BmpCodec().ReadInfoAsync(stream, cancellationToken).ConfigureAwait(false);
+        if (_format == "tiff") return await new TiffCodec().ReadInfoAsync(stream, cancellationToken).ConfigureAwait(false);
+
+        return null;
+    }
 
     /// <summary>当前系统是否可用</summary>
     public static Boolean IsSupported => OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041);

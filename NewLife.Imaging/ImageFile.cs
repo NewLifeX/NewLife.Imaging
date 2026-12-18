@@ -103,16 +103,15 @@ public static class ImageFile
     #region 信息
     /// <summary>读取文件头信息，不解码像素</summary>
     /// <param name="path">文件路径</param>
-    /// <returns>文件头信息；无法识别时返回空</returns>
+    /// <returns>文件头信息；无法识别或不在 64KB 文件头窗口内时返回空，不回读整个文件</returns>
+    /// <remarks>要识别格式本身只需几个字节，用 ImageCodecs.TryDetectFormatAsync 可指定预读容量。此方法返回尺寸、格式等模型，不会返回 MIME。</remarks>
     public static ImageFileInfo GetInfo(String path)
     {
         if (path == null) throw new ArgumentNullException(nameof(path));
 
         using var stream = File.OpenRead(path);
         var prefix = ReadPrefix(stream, DefaultPrefixLength);
-        if (ImageCodecs.TryReadInfo(prefix, out var info)) return info;
-
-        return ImageCodecs.TryReadInfo(File.ReadAllBytes(path), out info) ? info : null;
+        return ImageCodecs.TryReadInfo(prefix, out var info) ? info : null;
     }
 
     /// <summary>读取元数据，不解码像素</summary>

@@ -47,6 +47,13 @@ public interface IImageCodecInfo
     /// <summary>支持的扩展名，不含前导点，例如 png</summary>
     IReadOnlyList<String> Extensions { get; }
 
+    /// <summary>该编解码器主要对应的规范 MIME；未声明时为 null，不按扩展名填充或猜测</summary>
+#if NETCOREAPP3_0_OR_GREATER
+    String MediaType => null;
+#else
+    String MediaType { get; }
+#endif
+
     /// <summary>能力标志</summary>
     ImageCodecCapabilities Capabilities { get; }
 }

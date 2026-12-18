@@ -18,6 +18,9 @@ public sealed class HeicDecoder : ImageDecoder
     /// <summary>支持的扩展名</summary>
     public override IReadOnlyList<String> Extensions { get; } = [".heic", ".heif"];
 
+    /// <inheritdoc />
+    public override String MediaType => "image/heic";
+
     /// <summary>能力标志</summary>
     public override ImageCodecCapabilities Capabilities =>
         ImageCodecCapabilities.Decode | ImageCodecCapabilities.Info | ImageCodecCapabilities.Metadata | ImageCodecCapabilities.DecodeToBuffer;
