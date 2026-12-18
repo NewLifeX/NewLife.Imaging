@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Text;
 using NewLife.Imaging;
 using NewLife.Imaging.Codecs;
 using Xunit;
@@ -94,6 +95,106 @@ public class ImageCodecsTests
         Assert.Equal("PNG", format);
         Assert.False(ImageCodecs.TryDetectFormat([0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10], out format));
         Assert.Null(format);
+    }
+
+    [Fact]
+    [DisplayName("RIFF/WEBP 头可直接识别，普通 RIFF 文件及其它格式不误报")]
+    public void WebPSignatureDoesNotNeedPayload()
+    {
+        var codec = new WebPCodec();
+        var registry = new ImageCodecRegistry(true);
+        var header = Encoding.ASCII.GetBytes("RIFF\x04\0\0\0WEBPVP8L");
+        var riff = Encoding.ASCII.GetBytes("RIFF\x04\0\0\0WAVEfmt ");
+        var actual = TestImages.CreateGradient(4, 4);
+        Byte[][] webp = [codec.Encode(actual), codec.Encode(actual, new WebpEncodeOptions { Lossless = false })];
+
+        Assert.True(codec.TryDetectFormat(header, out var format));
+        Assert.Equal("WEBP", format);
+        Assert.True(registry.TryDetectFormat(header, out format));
+        Assert.Equal("WEBP", format);
+        Assert.Equal("WEBP", ImageCodecs.DetectFormat(header));
+        Assert.False(codec.CanDecode(header));
+        Assert.False(codec.TryReadInfo(header, out _));
+        Assert.Equal("WEBP", ImageCodecs.DetectFormat(header));
+        var unregistered = new ImageCodecRegistry();
+        unregistered.RegisterDecoder(codec);
+        Assert.False(unregistered.TryDetectFormat(riff, out format));
+        Assert.Null(format);
+
+        foreach (var data in webp)
+        {
+            Assert.True(registry.TryDetectFormat(data, out format));
+            Assert.Equal("WEBP", format);
+            Assert.True(codec.CanDecode(data));
+            Assert.NotNull(codec.Decode(data));
+        }
+
+        var other = new ImageCodecRegistry();
+        other.RegisterDecoder(codec);
+        var png = new PngCodec().Encode(actual);
+        Assert.False(other.TryDetectFormat(png, out format));
+        Assert.Null(format);
+    }
+
+    [Fact]
+    [DisplayName("编码的 WebP 可同时按图像格式和字节签名识别")]
+    public void EncodedWebPIsRecognizedByBothEntryPoints()
+    {
+        var codec = new WebPCodec();
+        var full = codec.Encode(TestImages.CreateGradient(4, 4));
+        var registry = new ImageCodecRegistry();
+        registry.Register(codec);
+
+        Assert.True(codec.CanDecode(full));
+        Assert.True(registry.TryDetectFormat(full, out var format));
+        Assert.Equal("WEBP", format);
+        Assert.Equal("WEBP", ImageCodecs.DetectFormat(full));
+        var png = new PngCodec().Encode(TestImages.CreateGradient(4, 4));
+        Assert.False(registry.TryDetectFormat(png, out format));
+        Assert.Null(format);
+    }
+
+    [Fact]
+    [DisplayName("JPEG XL 容器探测不读图像载荷，裸码流仍需两字节签名")]
+    public void JpegXlSignatureDoesNotNeedPayload()
+    {
+        var codec = new JxlDecoder();
+        var full = new Byte[12];
+        full[3] = 0x0C;
+        Encoding.ASCII.GetBytes("JXL ").CopyTo(full, 4);
+        full[8] = 0x0D;
+        full[9] = 0x0A;
+        full[10] = 0x87;
+        full[11] = 0x0A;
+        var shortSignature = full.AsSpan(0, 10).ToArray();
+
+        Assert.True(codec.TryDetectFormat(full, out var format));
+        Assert.Equal("JXL", format);
+        Assert.False(codec.TryDetectFormat(shortSignature, out format));
+        Assert.Null(format);
+        var registry = new ImageCodecRegistry();
+        registry.RegisterDecoder(codec);
+        Assert.True(registry.TryDetectFormat(full, out _));
+        if (LibJxlDecoder.IsAvailable) Assert.True(new LibJxlDecoder().TryDetectFormat(full, out _));
+        Assert.False(codec.TryDetectFormat(full.AsSpan(0, 8), out _));
+    }
+
+    [Fact]
+    [DisplayName("异常超大 WebP 块长不触发整数溢出，格式识别只承诺文件头")]
+    public void WebPOverflowingChunkLengthDoesNotThrow()
+    {
+        var data = new Byte[64];
+        Encoding.ASCII.GetBytes("RIFF\0\0\0\0WEBPVP8L").CopyTo(data, 0);
+        Encoding.ASCII.GetBytes("EXIF").CopyTo(data, 12);
+        data[16] = 255;
+        data[17] = 255;
+        data[18] = 255;
+        data[19] = 127;
+        var registry = new ImageCodecRegistry();
+        registry.RegisterDecoder(new WebPCodec());
+        var format = "sentinel";
+        Assert.True(registry.TryDetectFormat(data, out format));
+        Assert.Equal("WEBP", format);
     }
 
     [Fact]

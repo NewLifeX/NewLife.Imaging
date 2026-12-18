@@ -226,11 +226,19 @@ internal static class WebPDecoder
         }
     }
 
+    /// <summary>检查是否为 RIFF/WEBP 容器，不检查载荷完整性</summary>
+    /// <param name="data">图像数据，仅需 RIFF/WEBP 文件头</param>
+    /// <returns>具有文件头特征时返回 true</returns>
+    public static Boolean HasSignature(ReadOnlySpan<Byte> data) =>
+        data.Length >= 12 &&
+        data[0] == 'R' && data[1] == 'I' && data[2] == 'F' && data[3] == 'F' &&
+        data[8] == 'W' && data[9] == 'E' && data[10] == 'B' && data[11] == 'P';
+
     public static Boolean IsLossless(ReadOnlySpan<Byte> data)
     {
         if (IsDirectLossless(data)) return true;
 
-        return TryReadExtendedInfo(data, out _, out _) && TryFindChunk(data, "VP8L", out _, out _);
+        return TryReadExtendedInfo(data, out _, out _) && TryGetChunk(data, "VP8L", out _);
     }
 
     /// <summary>检查数据是否为带 VP8 有损关键帧的 WebP</summary>
@@ -240,7 +248,7 @@ internal static class WebPDecoder
     {
         if (IsDirectLossy(data)) return true;
 
-        return TryReadExtendedInfo(data, out _, out _) && TryFindChunk(data, "VP8 ", out _, out _);
+        return TryReadExtendedInfo(data, out _, out _) && TryGetChunk(data, "VP8 ", out _);
     }
 
     private static Boolean IsDirectLossless(ReadOnlySpan<Byte> data) =>
@@ -308,10 +316,14 @@ internal static class WebPDecoder
             if (length < 0 || position + 8L + length > end) return false;
             if (data[position] == id[0] && data[position + 1] == id[1] && data[position + 2] == id[2] && data[position + 3] == id[3])
             {
+                if (length > Int32.MaxValue - 8) return false;
+                if ((length & 1) != 0 && position + 8L + length + 1 > end) return false;
                 chunk = data.Slice(position, 8 + length + (length & 1));
                 payload = data.Slice(position + 8, length);
                 return true;
             }
+
+            if (length > Int32.MaxValue - 8) return false;
             position += 8 + length + (length & 1);
         }
 

@@ -62,9 +62,9 @@ public class AvifDecoderTests
     [InlineData("avif", "mif1", "AVIF")]
     [InlineData("mif1", "avif", "AVIF")]
     [InlineData("mif1", "avifmiaf", "AVIF")]
-    [InlineData("mif1", "miaf", "HEIC")]
-    [InlineData("mif1", "msf1", "HEIC")]
-    [InlineData("msf1", "mif1", "HEIC")]
+    [InlineData("mif1", "miaf", null)]
+    [InlineData("mif1", "msf1", null)]
+    [InlineData("msf1", "mif1", null)]
     [InlineData("heic", "mif1", "HEIC")]
     [InlineData("heic", "avif", "AVIF")]
     [InlineData("mp41", "mif1", null)]
@@ -95,7 +95,7 @@ public class AvifDecoderTests
     }
 
     [Fact]
-    [DisplayName("品牌识别接受不超过输入长度的短 ftyp 盒并拒绝截断声明")]
+    [DisplayName("品牌识别接受短 ftyp 和前导前缀，不被截断声明改变已识别的品牌")]
     public void ContainerHeaderLengthIsBounded()
     {
         var header = new Byte[24];
@@ -104,10 +104,27 @@ public class AvifDecoderTests
         Encoding.ASCII.GetBytes("avifmif1").CopyTo(header, 16);
         Assert.True(AvifDecoder.CanDecode(header));
         Assert.False(HeicDecoder.CanDecode(header));
-        Assert.False(AvifDecoder.CanDecode(header.AsSpan(0, 20)));
+        Assert.True(AvifDecoder.CanDecode(header.AsSpan(0, 20)));
         Assert.False(HeicDecoder.CanDecode(header.AsSpan(0, 20)));
-        Assert.False(ImageCodecs.TryDetectFormat(header.AsSpan(0, 20), out var format));
-        Assert.Null(format);
+#if WINDOWS
+        var windowsAvif = WindowsImagingCodec.Create("avif");
+        var windowsHeic = WindowsImagingCodec.Create("heic");
+        if (windowsAvif != null) Assert.True(windowsAvif.TryDetectFormat(header, out var windowsFormat) && windowsFormat == "AVIF");
+        if (windowsHeic != null) Assert.False(windowsHeic.TryDetectFormat(header, out _));
+#endif
+        Assert.True(ImageCodecs.TryDetectFormat(header.AsSpan(0, 20), out var format));
+        Assert.Equal("AVIF", format);
+        header[0] = header[1] = header[2] = header[3] = 0;
+        Assert.True(AvifDecoder.CanDecode(header));
+        Assert.False(HeicDecoder.CanDecode(header));
+        Assert.True(ImageCodecs.TryDetectFormat(header, out format));
+        Assert.Equal("AVIF", format);
+
+        var prefixed = new Byte[16 + header.Length];
+        header.CopyTo(prefixed, 16);
+        Assert.True(AvifDecoder.CanDecode(prefixed));
+        Assert.False(HeicDecoder.CanDecode(prefixed));
+        Assert.Equal("AVIF", ImageCodecs.DetectFormat(prefixed));
     }
 
     [Fact]

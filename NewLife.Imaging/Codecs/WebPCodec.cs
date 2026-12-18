@@ -24,18 +24,23 @@ public sealed partial class WebPCodec : ImageCodec, IImageFrameDecoder, IImageFr
     #endregion
 
     #region 识别
-    /// <summary>检查数据是否为可解码的 WebP</summary>
+    /// <summary>检查数据是否带有可解码的 WebP 帧或动画块</summary>
     /// <param name="data">待检测的图像数据</param>
-    /// <returns>是 VP8/VP8L WebP 数据时返回 true</returns>
+    /// <returns>是 VP8/VP8L WebP 数据时返回 true；仅有 RIFF/WEBP 文件头时返回 false</returns>
     public Boolean CanDecode(ReadOnlySpan<Byte> data) => WebPDecoder.IsLossless(data) || WebPDecoder.IsLossy(data) || WebPDecoder.IsAnimation(data);
+
+    /// <summary>检查 RIFF/WEBP 数据签名，不解码图像帧</summary>
+    /// <param name="data">图像数据，至少包含 RIFF/WEBP 文件头</param>
+    /// <returns>具有文件头特征时返回 true；不保证图像载荷完整或可解码</returns>
+    public static Boolean HasSignature(ReadOnlySpan<Byte> data) => WebPDecoder.HasSignature(data);
 
     /// <summary>识别实际格式</summary>
     /// <param name="data">待检测的图像数据</param>
     /// <param name="format">识别出的实际格式</param>
-    /// <returns>可识别时返回 true</returns>
+    /// <returns>具有 RIFF/WEBP 文件头时返回 true，不解码图像帧</returns>
     public override Boolean TryDetectFormat(ReadOnlySpan<Byte> data, out String format)
     {
-        if (WebPDecoder.IsLossless(data) || WebPDecoder.IsLossy(data) || WebPDecoder.IsAnimation(data))
+        if (WebPDecoder.HasSignature(data))
         {
             format = "WEBP";
             return true;

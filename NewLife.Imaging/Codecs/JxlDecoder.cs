@@ -20,7 +20,7 @@ public sealed class JxlDecoder : ImageDecoder
     /// <summary>能力标志</summary>
     public override ImageCodecCapabilities Capabilities => ImageCodecCapabilities.Decode;
 
-    /// <summary>识别 JXL 裸码流与容器</summary>
+    /// <summary>识别 JXL 裸码流与带完整签名的容器，不检验图像载荷</summary>
     /// <param name="data">输入字节</param>
     /// <param name="format">识别出的格式名</param>
     /// <returns>是 JPEG XL 时返回 true</returns>
@@ -36,7 +36,8 @@ public sealed class JxlDecoder : ImageDecoder
         }
 
         if (data.Length >= 12 && data[0] == 0 && data[1] == 0 && data[2] == 0 && data[3] == 0x0C &&
-            data[4] == (Byte)'J' && data[5] == (Byte)'X' && data[6] == (Byte)'L' && data[7] == (Byte)' ')
+            data[4] == (Byte)'J' && data[5] == (Byte)'X' && data[6] == (Byte)'L' && data[7] == (Byte)' ' &&
+            data[8] == 0x0D && data[9] == 0x0A && data[10] == 0x87 && data[11] == 0x0A)
         {
             format = "JXL";
 

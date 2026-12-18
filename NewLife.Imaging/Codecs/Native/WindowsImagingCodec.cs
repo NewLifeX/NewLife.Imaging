@@ -105,6 +105,8 @@ public sealed class WindowsImagingCodec : ImageCodec
     public override Boolean TryDetectFormat(ReadOnlySpan<Byte> data, out String format)
     {
         format = null;
+        if (_format is "heic" or "avif")
+            return Heif.HeifImageSignature.TryDetect(data, out format) && format == _format.ToUpperInvariant();
         if (!Match(data)) return false;
 
         format = _format.ToUpperInvariant();
@@ -131,23 +133,9 @@ public sealed class WindowsImagingCodec : ImageCodec
                        (data[0] == (Byte)'M' && data[1] == (Byte)'M' && data[2] == 0 && data[3] == 42);
             case "ico":
                 return data[0] == 0 && data[1] == 0 && data[2] == 1 && data[3] == 0;
-            case "heic":
-            case "avif":
-                return IsFtypBrand(data, _format);
             default:
                 return false;
         }
-    }
-
-    private static Boolean IsFtypBrand(ReadOnlySpan<Byte> data, String format)
-    {
-        if (data.Length < 12) return false;
-        if (data[4] != (Byte)'f' || data[5] != (Byte)'t' || data[6] != (Byte)'y' || data[7] != (Byte)'p') return false;
-
-        var brand = System.Text.Encoding.ASCII.GetString(data.Slice(8, 4).ToArray());
-        if (format == "avif") return brand is "avif" or "avis";
-
-        return brand is "heic" or "heix" or "hevc" or "hevx" or "heim" or "heis" or "mif1" or "msf1";
     }
     #endregion
 

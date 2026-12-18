@@ -45,9 +45,7 @@ public sealed class LibWebPDecoder : ImageDecoder, IImageFrameDecoder
     public override Boolean TryDetectFormat(ReadOnlySpan<Byte> data, out String format)
     {
         format = null;
-        if (data.Length < 12) return false;
-        if (data[0] != (Byte)'R' || data[1] != (Byte)'I' || data[2] != (Byte)'F' || data[3] != (Byte)'F') return false;
-        if (data[8] != (Byte)'W' || data[9] != (Byte)'E' || data[10] != (Byte)'B' || data[11] != (Byte)'P') return false;
+        if (!WebPCodec.HasSignature(data)) return false;
 
         // 缺少 libwebpdemux 时，动画 WebP 仍由主包 WebPCodec 承接
         if (IsAnimation(data) && !IsAnimationAvailable) return false;

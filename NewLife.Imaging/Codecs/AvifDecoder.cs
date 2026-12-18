@@ -41,7 +41,7 @@ public sealed class AvifDecoder : ImageDecoder
     public static Boolean CanDecode(ReadOnlySpan<Byte> data) =>
         HeifImageSignature.TryDetect(data, out var format) && format == "AVIF";
 
-    /// <summary>识别实际格式</summary>
+    /// <summary>识别实际格式；可从前导空字节后的短文件类型盒中识别 AVIF 品牌</summary>
     /// <param name="data">待检测的图像数据</param>
     /// <param name="format">识别出的实际格式</param>
     /// <returns>可识别时返回 true</returns>

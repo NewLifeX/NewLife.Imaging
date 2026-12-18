@@ -40,8 +40,11 @@ public sealed class AniCodec : ImageCodec, IImageFrameDecoder, IImageFrameEncode
     /// <returns>可识别时返回 true</returns>
     public override Boolean TryDetectFormat(ReadOnlySpan<Byte> data, out String format)
     {
-        format = CanDecode(data) ? "ANI" : null;
-        return format != null;
+        format = null;
+        if (!CanDecode(data)) return false;
+
+        format = "ANI";
+        return true;
     }
 
     /// <summary>将 ANI 解码为第一帧</summary>

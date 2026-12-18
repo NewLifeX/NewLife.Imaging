@@ -49,8 +49,7 @@ public sealed class MacImageIOCodec : ImageDecoder
         if (data[0] == (Byte)'G' && data[1] == (Byte)'I' && data[2] == (Byte)'F') { format = "GIF"; return true; }
         if (data[0] == (Byte)'B' && data[1] == (Byte)'M') { format = "BMP"; return true; }
         if ((data[0] == (Byte)'I' && data[1] == (Byte)'I' && data[2] == 42) || (data[0] == (Byte)'M' && data[1] == (Byte)'M' && data[3] == 42)) { format = "TIFF"; return true; }
-        if (data[0] == (Byte)'R' && data[1] == (Byte)'I' && data[2] == (Byte)'F' && data[3] == (Byte)'F' &&
-            data[8] == (Byte)'W' && data[9] == (Byte)'E' && data[10] == (Byte)'B' && data[11] == (Byte)'P') { format = "WEBP"; return true; }
+        if (WebPCodec.HasSignature(data)) { format = "WEBP"; return true; }
 
         return false;
     }

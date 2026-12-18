@@ -304,6 +304,7 @@ public sealed class ImageCodecRegistry
     /// <param name="data">图像数据，只需包含待识别格式所需的头部特征</param>
     /// <param name="format">识别出的实际格式名，如 JPEG、PNG；未识别时为 null</param>
     /// <returns>有解码器认出该数据时返回 true；不校验像素完整性或可解码性</returns>
+    /// <remarks>枚举带解码能力的注册项；识别到首个匹配项即返回。调用方的识别器抛异常时异常会继续抛出。</remarks>
     /// <example>
     /// <code>
     /// var data = File.ReadAllBytes("upload.bin");

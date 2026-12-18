@@ -335,12 +335,24 @@ public static class ImageCodecs
     /// <param name="data">图像数据，只需包含待识别格式所需的头部特征</param>
     /// <param name="format">识别出的实际格式名，如 JPEG、PNG；未识别时为 null</param>
     /// <returns>有解码器认出该数据时返回 true；不校验像素完整性或可解码性</returns>
+    /// <remarks>数据头解析遇到损坏、索引越界、参数或溢出异常时视为未识别并返回 false；不吞掉无可用内存等系统错误。</remarks>
     /// <example>
     /// <code>
     /// if (ImageCodecs.TryDetectFormat(bytes, out var format)) Console.WriteLine($"Detected {format}");
     /// </code>
     /// </example>
-    public static Boolean TryDetectFormat(ReadOnlySpan<Byte> data, out String format) => Default.TryDetectFormat(data, out format);
+    public static Boolean TryDetectFormat(ReadOnlySpan<Byte> data, out String format)
+    {
+        try
+        {
+            return Default.TryDetectFormat(data, out format);
+        }
+        catch (Exception ex) when (ex is InvalidDataException || ex is ArgumentException || ex is IndexOutOfRangeException || ex is OverflowException)
+        {
+            format = null;
+            return false;
+        }
+    }
 
     /// <summary>判断数据是否为已注册解码器可识别的图像</summary>
     /// <param name="data">图像数据</param>
